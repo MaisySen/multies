@@ -203,7 +203,9 @@ export function followUpPresets(now: Date = new Date(), hour = 9): FollowUpPrese
   const in3Days = setHourOnDate(now, 3, hour, 0);
   const in1Week = setHourOnDate(now, 7, hour, 0);
   const in1Month = new Date(now.getTime());
-  in1Month.setMonth(in1Month.getMonth() + 1);
+  // Clamp the 29th–31st to the last day of the target month.
+  in1Month.setMonth(now.getMonth() + 2, 0);
+  in1Month.setDate(Math.min(now.getDate(), in1Month.getDate()));
   in1Month.setHours(hour, 0, 0, 0);
   const someday = setHourOnDate(now, 14, hour, 0);
 
@@ -216,7 +218,7 @@ export function followUpPresets(now: Date = new Date(), hour = 9): FollowUpPrese
     },
     {
       id: "today_5pm",
-      label: "Today 5:00 PM",
+      label: today5pm > now ? "Today 5:00 PM" : "In 2 hours",
       sublabel: formatPresetSublabel(todayTarget),
       iso: todayTarget.toISOString(),
     },
@@ -246,7 +248,7 @@ export function followUpPresets(now: Date = new Date(), hour = 9): FollowUpPrese
     },
     {
       id: "someday",
-      label: "Someday",
+      label: "In 2 weeks",
       sublabel: formatPresetSublabel(someday),
       iso: someday.toISOString(),
     },

@@ -1,7 +1,7 @@
 /**
  * Logic DAG & Step-Through Simulator for Forms Engine v2.
  * Renders every block as an @xyflow/react node and every logic/jump rule as an animated edge,
- * provides a full rule editor (all/any conditions, all 8 LogicAction types), and runs
+ * provides a full rule editor (all/any conditions and actions), and runs
  * evaluateFormGraph live with zero submission quota burn.
  */
 import { useMemo, useState, type CSSProperties } from "react";
@@ -56,6 +56,7 @@ const LOGIC_OPS: Array<{ value: LogicOp; label: string }> = [
 const ACTION_TYPES: Array<{ value: LogicAction["type"]; label: string }> = [
   { value: "show_block", label: "Show block" },
   { value: "hide_block", label: "Hide block" },
+  { value: "hide_submit", label: "Hide Submit" },
   { value: "require_block", label: "Require block" },
   { value: "hide_choices", label: "Hide choices" },
   { value: "jump_to", label: "Jump to block" },
@@ -76,6 +77,8 @@ function defaultAction(type: LogicAction["type"], blocks: FormBlockV2[], outcome
   const firstId = blocks[0]?.id ?? "";
   const lastId = blocks[blocks.length - 1]?.id ?? firstId;
   switch (type) {
+    case "hide_submit":
+      return { type };
     case "show_block":
       return { type: "show_block", blockId: lastId };
     case "hide_block":
@@ -99,6 +102,8 @@ function defaultAction(type: LogicAction["type"], blocks: FormBlockV2[], outcome
 
 function actionLabel(act: LogicAction): string {
   switch (act.type) {
+    case "hide_submit":
+      return "hide Submit";
     case "show_block":
       return "show";
     case "hide_block":
@@ -452,7 +457,7 @@ export function LogicDagSimulator({
             </div>
           </div>
           <p className="mt-1 text-[11.5px] text-muted">
-            Runs deterministic graph evaluation locally with zero submission quota burn.
+            Try different answers here. No responses will be recorded.
           </p>
 
           {/* Computed Live Outputs */}
@@ -464,6 +469,11 @@ export function LogicDagSimulator({
                 Visible: {evalResult.visibleBlockIds.length}/{definition.blocks.length}
               </Badge>
             </div>
+            {definition.logic.some(r => r.actions.some(a => a.type === "hide_submit")) && (
+              <p role="status" className="break-words" data-testid="simulate-submit">
+                {evalResult.submissionBlock ? <>Submit hidden · {evalResult.submissionBlock.message}</> : "Submit visible"}
+              </p>
+            )}
             {Object.entries(evalResult.variables).filter(([k]) => k !== "score" && k !== "price_cents").length > 0 && (
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {Object.entries(evalResult.variables)
@@ -576,7 +586,7 @@ export function LogicDagSimulator({
               </div>
               <div className="space-y-1.5">
                 {simHiddenRows.map((row, idx) => (
-                  <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-1.5">
+                  <div key={idx} className="grid grid-cols-1 gap-1.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                     <Input
                       value={row.key}
                       onChange={(e) =>
@@ -680,7 +690,7 @@ export function LogicDagSimulator({
                           ? currentValStr.split(",").map((s) => s.trim()).filter(Boolean)
                           : [];
                       return (
-                        <div key={cIdx} className="grid grid-cols-[1fr_140px_1fr_auto] items-center gap-1.5">
+                        <div key={cIdx} className="grid grid-cols-1 items-center gap-1.5 sm:grid-cols-[minmax(0,1fr)_140px_minmax(0,1fr)_auto]">
                           <Select
                             aria-label="Condition source"
                             value={cond.source}
@@ -834,6 +844,18 @@ export function LogicDagSimulator({
                           ))}
                         </Select>
 
+                        {act.type === "hide_submit" && (
+                          <label className="min-w-0 basis-full space-y-1 text-xs">
+                            <span>Explain how to continue</span>
+                            <Input
+                              value={act.message ?? ""}
+                              placeholder="This form can’t be submitted with the current answers."
+                              maxLength={240}
+                              onChange={e => updateAction(rule, aIdx, { ...act, message: e.target.value })}
+                            />
+                            <span className="block text-muted">Replaces Submit while this rule matches. Changing the answer restores the button.</span>
+                          </label>
+                        )}
                         {(act.type === "show_block" || act.type === "hide_block" || act.type === "require_block") && (
                           <Select
                             aria-label="Target block"

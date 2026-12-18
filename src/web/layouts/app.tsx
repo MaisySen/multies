@@ -649,7 +649,7 @@ export function AppLayout() {
           {/* R46 mobile: phones get the tab bar (More opens the menu); a tablet keeps the menu button here. */}
           <button type="button" className="hidden h-11 w-11 shrink-0 place-items-center rounded-full text-brand-hover transition-colors hover:bg-hover md:grid" onClick={() => setDrawer(true)} aria-label={tr("shell.open_navigation")}><IconMenu className="h-[22px] w-[22px]" /></button>
           <div className="min-w-0"><WorkspaceSwitcher current={organization} variant="chip" compact={!!barTitle} /></div>
-          {barTitle && <span className="pointer-events-none absolute left-1/2 top-[env(safe-area-inset-top)] flex h-12 max-w-[46%] -translate-x-1/2 animate-fade-in items-center text-[16px] font-semibold tracking-[-0.01em] text-fg" aria-hidden data-testid="bar-title"><span className="truncate">{barTitle}</span></span>}
+          {barTitle && <span className="pointer-events-none flex h-12 min-w-0 flex-1 animate-fade-in items-center justify-center px-1 text-[16px] font-semibold tracking-[-0.01em] text-fg" aria-hidden data-testid="bar-title"><span className="truncate">{barTitle}</span></span>}
           <div className="ml-auto flex shrink-0 items-center">
             <ChecklistRing />
             <button

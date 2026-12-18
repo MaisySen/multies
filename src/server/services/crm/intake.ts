@@ -55,7 +55,7 @@ function parseSkippedOffDuty(raw: string | null | undefined): string[] {
 export async function ingestLead(
   deps: Deps,
   orgId: string,
-  input: LeadIntakeInput & { displayName?: string | null },
+  input: LeadIntakeInput & { displayName?: string | null; allowNameOnly?: boolean },
 ): Promise<LeadIntakeResult> {
   const source = input.source?.trim();
   const externalEventId = input.externalEventId?.trim();
@@ -140,7 +140,8 @@ export async function ingestLead(
   const phoneE164 = normalizePhoneE164(input.phone, input.defaultCountryCode);
   const email = input.email?.trim().toLowerCase() || null;
 
-  if (!phoneE164 && !email) {
+  const nameOnly = !input.phone?.trim() && !email && source === "multies_form" && input.allowNameOnly === true && !!input.name?.trim();
+  if (!phoneE164 && !email && !nameOnly) {
     throw new HttpError(
       422,
       "validation_failed",
@@ -228,7 +229,7 @@ export async function ingestLead(
     notes: input.notes,
   });
 
-  if (input.consent) {
+  if (input.consent && !nameOnly) {
     await recordConsent(deps, {
       orgId,
       contactId: dedupe.canonicalContactId,
@@ -350,7 +351,7 @@ export async function ingestLead(
   }
 
   // Non-blocking Inbound Auto-Responder hook for newly created canonical leads.
-  if (dedupe.outcome === "NEW") {
+  if (dedupe.outcome === "NEW" && !nameOnly) {
     try {
       const { getCrmAutomationSettings } = await import("./metadata");
       const autoCfg = await getCrmAutomationSettings(deps, orgId);

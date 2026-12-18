@@ -1183,6 +1183,9 @@ export function FormBlockField({
 
   useEffect(() => {
     if (!autoFocus || !isTypeform || disabled) return;
+    // A touch choice can advance while the gesture is still active. Focusing
+    // a text input here would open the keyboard before the next prompt is visible.
+    if (window.matchMedia?.("(pointer: coarse)").matches) return;
     const el = focusableRef.current;
     if (!el) return;
     const id = window.requestAnimationFrame(() => {
@@ -1231,7 +1234,7 @@ export function FormBlockField({
         data-testid={`v2-block-${block.id}`}
       >
         <IconShieldCheck className="h-4 w-4 shrink-0 text-ok" aria-hidden="true" />
-        <span>{label || "Your progress up to this point is saved automatically."}</span>
+        <span>{label || "Progress checkpoint"}</span>
       </div>
     );
   }
@@ -3025,7 +3028,7 @@ export function FormBlockField({
 
   const hasCardMedia = Boolean(blockMediaUrl && !suppressStageMedia);
   const questionCore = (
-    <div className={isTypeform ? "relative space-y-2" : "space-y-2.5"}>
+    <div data-question-id={block.id} data-invalid-question={error ? block.id : undefined} tabIndex={-1} className={isTypeform ? "relative space-y-2" : "space-y-2.5"}>
       {hasCardMedia && blockMediaLayout === "stack" && (
         <div
           className="mb-4 aspect-[21/9] max-h-[280px] w-full overflow-hidden rounded-2xl border border-line bg-bg sm:aspect-[16/7]"

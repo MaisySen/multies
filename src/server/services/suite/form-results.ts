@@ -4,9 +4,10 @@
  * export, and setting one question's logic and rules. Reads go page by page so a busy form never
  * pulls every row in one statement, and nothing here writes except form_logic_set.
  */
-import { and, asc, desc, eq, gte, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, isNull, lt, sql, type SQL } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { formSubmissions, formUploads, forms } from "../../db/schema";
+import { submissionEvent, submissionContact } from "./response-contact";
+import { contacts, leadEvents, formSubmissions, formUploads, forms } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import { inIds } from "../../lib/sql-chunks";
 import { answerList, isLayout, isUpload, MULTI_SEPARATOR, normaliseLogic, normaliseRules, ratingRange, UPLOAD_ID, type FieldLogic, type FieldRules } from "@/shared/form-logic";
@@ -25,7 +26,7 @@ export const RESULTS_PAGE = 500;
 /** A summary or export looks at the newest this many responses at most. */
 export const RESULTS_SCAN_MAX = 10_000;
 
-export interface ResponsesQuery { q?: string; from?: string; to?: string; sort?: string; dir?: "asc" | "desc"; limit?: number; offset?: number }
+export interface ResponsesQuery { filter?: "human" | "favorited"; q?: string; from?: string; to?: string; sort?: string; dir?: "asc" | "desc"; limit?: number; offset?: number }
 
 async function formFor(deps: Deps, orgId: string, id: string) {
   const f = await deps.db.select().from(forms).where(and(eq(forms.orgId, orgId), eq(forms.id, id), isNull(forms.deletedAt))).get();
@@ -43,11 +44,13 @@ function day(v: string | undefined, end = false): Date | undefined {
 
 function where(formId: string, q: ResponsesQuery): SQL {
   const parts: SQL[] = [eq(formSubmissions.formId, formId), isNull(formSubmissions.deletedAt)];
+  if (q.filter === "human") parts.push(sql`coalesce(${formSubmissions.isHuman}, 1) <> 0`);
+  if (q.filter === "favorited") parts.push(sql`${formSubmissions.favoritedAt} is not null`);
   const from = day(q.from), to = day(q.to, true);
   if (from) parts.push(gte(formSubmissions.createdAt, from));
   if (to) parts.push(lt(formSubmissions.createdAt, to));
   const term = (q.q ?? "").trim().slice(0, 100);
-  if (term) parts.push(containsText(formSubmissions.data, term));
+  if (term) parts.push(sql`(${containsText(formSubmissions.data, term)} or ${formSubmissions.id} = ${term})`);
   return and(...parts)!;
 }
 
@@ -102,13 +105,24 @@ function formatSummaryAnswer(v: unknown): string {
   return String(v);
 }
 
-function present(s: typeof formSubmissions.$inferSelect, shareToken?: string) {
+function responseRows(deps: Deps) {
+  return deps.db.select({ ...getTableColumns(formSubmissions), contactId: contacts.id, contactState: contacts.leadState })
+    .from(formSubmissions)
+    .leftJoin(leadEvents, submissionEvent)
+    .leftJoin(contacts, submissionContact);
+}
+
+function present(s: typeof formSubmissions.$inferSelect & { contactId: string | null; contactState: string | null }, shareToken?: string) {
   return {
     id: s.id,
     answers: JSON.parse(s.data) as Record<string, unknown>,
     hidden: parseHidden(s.meta),
     score: s.score ?? null,
     reviewState: s.reviewState ?? "new",
+    // An email match alone is not proof of identity. This staging record is
+    // hidden from contact search until a human chooses merge or keep separate.
+    contactId: s.contactState === "DEDUPE_REVIEW" ? null : s.contactId,
+    reviewContactId: s.contactState === "DEDUPE_REVIEW" ? s.contactId : null,
     entityType: s.entityType ?? null,
     entityId: s.entityId ?? null,
     variables: parseJsonRecord<Record<string, number>>(s.variablesJson),
@@ -129,6 +143,18 @@ function present(s: typeof formSubmissions.$inferSelect, shareToken?: string) {
   };
 }
 
+/** One form lookup and the newest visible response ID. No answers, totals,
+ * CRM joins or signed links are needed to detect an arrival. */
+export async function newestResponse(deps: Deps, orgId: string, id: string) {
+  const row = await deps.db.select({ id: formSubmissions.id }).from(forms)
+    .leftJoin(formSubmissions, and(eq(formSubmissions.formId, forms.id),
+      eq(formSubmissions.orgId, orgId), isNull(formSubmissions.deletedAt)))
+    .where(and(eq(forms.orgId, orgId), eq(forms.id, id), isNull(forms.deletedAt)))
+    .orderBy(desc(formSubmissions.createdAt), desc(formSubmissions.id)).limit(1).get();
+  if (!row) throw notFound("Form");
+  return row;
+}
+
 /** One page of responses, newest first unless sorted by a question (sort: "createdAt" or a field id). */
 export async function formResponses(deps: Deps, orgId: string, formId: string, q: ResponsesQuery = {}) {
   const { fields: allFields } = await formFor(deps, orgId, formId);
@@ -145,7 +171,7 @@ export async function formResponses(deps: Deps, orgId: string, formId: string, q
       : [dir(sql`lower(coalesce(json_extract(${formSubmissions.data}, ${`$.${sortField.id}`}), ''))`), dir(formSubmissions.id)])
     : [dir(formSubmissions.createdAt), dir(formSubmissions.id)];
   const [rows, total] = await Promise.all([
-    deps.db.select().from(formSubmissions).where(w).orderBy(...order).limit(limit).offset(offset),
+    responseRows(deps).where(w).orderBy(...order).limit(limit).offset(offset),
     deps.db.select({ n: sql<number>`count(*)` }).from(formSubmissions).where(w).get(),
   ]);
   const responses = await Promise.all(
@@ -161,9 +187,7 @@ export async function formResponses(deps: Deps, orgId: string, formId: string, q
 
 export async function getFormResponseDetail(deps: Deps, orgId: string, formId: string, submissionId: string) {
   await formFor(deps, orgId, formId);
-  const sub = await deps.db
-    .select()
-    .from(formSubmissions)
+  const sub = await responseRows(deps)
     .where(and(eq(formSubmissions.id, submissionId), eq(formSubmissions.formId, formId), eq(formSubmissions.orgId, orgId), isNull(formSubmissions.deletedAt)))
     .get();
   if (!sub) throw notFound("Response");

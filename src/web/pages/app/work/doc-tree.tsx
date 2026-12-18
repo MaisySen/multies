@@ -2,8 +2,9 @@
  * R24.5 Docs page tree (left sidebar with sub pages, drag to reorder or nest, and a keyboard menu),
  * breadcrumbs, the "Linked from" section and the page link picker ([[ or the toolbar button).
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
+import { useMediaQuery } from "@/web/lib/use-compact";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DndContext, KeyboardSensor, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import type { Editor } from "@tiptap/react";
@@ -11,6 +12,7 @@ import { IconArrowDown, IconArrowUp, IconChevronRight, IconDocs, IconIndent, Ico
 import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
+import { Dialog } from "@/web/components/ui/dialog";
 import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { cn } from "@/web/lib/cn";
@@ -84,6 +86,27 @@ function readCollapsed(): Set<string> {
 
 /** The left sidebar: pages and sub pages. */
 export function DocTreeSidebar({ currentId }: { currentId?: string }) {
+  const visible = useMediaQuery("(min-width: 64rem)");
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [currentId, visible]);
+  if (visible) return <PageTree currentId={currentId} />;
+  return (
+    <>
+      <button type="button" className="inline-flex min-h-11 items-center gap-2 self-start text-sm text-muted hover:text-fg" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <IconDocs className="size-4" />{tr("docs.pages")}<IconChevronRight className="size-4" />
+      </button>
+      {open && <Dialog open onClose={() => setOpen(false)} title={tr("docs.pages")}>
+        <div onClick={(e) => { if ((e.target as Element).closest("a")) setOpen(false); }}>
+          <PageTree currentId={currentId} />
+        </div>
+      </Dialog>}
+    </>
+  );
+}
+
+const PageTree = memo(PageTreeContents);
+
+function PageTreeContents({ currentId }: { currentId?: string }) {
   const q = useDocTree();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -134,11 +157,11 @@ export function DocTreeSidebar({ currentId }: { currentId?: string }) {
   };
 
   return (
-    <nav aria-label={tr("docs.pages")} className="w-60 shrink-0 max-lg:hidden" data-testid="doc-tree">
+    <nav aria-label={tr("docs.pages")} className="w-full min-w-0 shrink-0 lg:w-60" data-testid="doc-tree">
       <div className="mb-2 flex items-center justify-between px-2">
         <span className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("docs.pages")}</span>
         {/* PAR1: the same words as the Docs page's own button (a top level page is a new doc), so it reads the same on a phone. */}
-        <button type="button" aria-label={tr("mywork.new_doc")} title={tr("mywork.new_doc")} onClick={() => void addPage(null)} className="rounded-md p-1 text-muted hover:bg-hover hover:text-fg"><IconPlus className="h-4 w-4" /></button>
+        <button type="button" aria-label={tr("mywork.new_doc")} title={tr("mywork.new_doc")} onClick={() => void addPage(null)} className="rounded-md p-1 text-muted hover:bg-hover hover:text-fg max-lg:size-11"><IconPlus className="h-4 w-4" /></button>
       </div>
       {q.isPending ? <div className="space-y-2 px-2">{[0, 1, 2].map((i) => <div key={i} className="h-5 animate-pulse rounded bg-elevated" />)}</div>
         : q.isError ? <div className="px-2"><LoadErrorInline onRetry={() => void q.refetch()} /></div>
@@ -185,20 +208,23 @@ function TreeItem({ node, siblings, index, parent, currentId, collapsed, toggle,
   const trash = useTrashAction(trashKind ?? "table", node.id, node.title || "Untitled");
   return (
     <li role="treeitem" aria-expanded={hasKids ? open : undefined} aria-selected={active} aria-level={node.depth}>
+      {/* The draggable row and nested pages are separate groups. Supply the
+          tree item's own text so child page names aren't read as part of it. */}
+      <span className="sr-only">{node.title || tr("docs.untitled")}</span>
       <Gap id={node.id} />
       <div ref={(el) => { drop.setNodeRef(el); drag.setNodeRef(el); }} style={style} {...drag.listeners} {...drag.attributes} role="group" aria-roledescription="draggable page"
         data-testid={`tree-row-${node.title}`}
         className={cn("group flex items-center gap-0.5 rounded-md py-0.5 pr-1", active ? "bg-brand/10 text-fg" : "text-muted hover:bg-hover hover:text-fg",
           drop.isOver && !drag.isDragging && "ring-2 ring-brand/50", drag.isDragging && "opacity-70 shadow-pop bg-elevated")}>
         <button type="button" onClick={() => toggle(node.id)} aria-label={open ? tr("docs.collapse_title", { title: node.title }) : tr("docs.expand_title", { title: node.title })} tabIndex={hasKids ? 0 : -1}
-          className={cn("rounded p-0.5 text-subtle hover:text-fg", !hasKids && "invisible")}>
+          className={cn("grid size-6 shrink-0 place-items-center rounded text-subtle hover:text-fg max-lg:size-11 pointer-coarse:size-11", !hasKids && "invisible")}>
           <IconChevronRight className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-90")} />
         </button>
-        <Link to={`/app/docs/${node.id}`} draggable={false} className={cn("flex min-w-0 flex-1 items-center gap-1.5 py-0.5", active && "font-medium")}>
+        <Link to={`/app/docs/${node.id}`} draggable={false} className={cn("flex min-w-0 flex-1 items-center gap-1.5 py-0.5 max-lg:min-h-11", active && "font-medium")}>
           {node.kind === "whiteboard" ? <IconShapes className="h-3.5 w-3.5 shrink-0" aria-label={tr("docs.whiteboard")} /> : <IconDocs className="h-3.5 w-3.5 shrink-0" />}<span className="truncate">{node.title || tr("docs.untitled")}</span>
         </Link>
-        <div className="opacity-0 focus-within:opacity-100 group-hover:opacity-100" onPointerDown={(e) => e.stopPropagation()}>
-          <Menu align="end" trigger={<button type="button" aria-label={tr("docs.page_actions_for_title", { title: node.title })} className="rounded p-0.5 text-subtle hover:text-fg"><IconMore className="h-4 w-4" /></button>}>
+        <div className="shrink-0 opacity-0 focus-within:opacity-100 group-hover:opacity-100 max-lg:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100" onPointerDown={(e) => e.stopPropagation()}>
+          <Menu align="end" trigger={<button type="button" aria-label={tr("docs.page_actions_for_title", { title: node.title || tr("docs.untitled") })} className="grid size-6 place-items-center rounded text-subtle hover:text-fg max-lg:size-11 pointer-coarse:size-11"><IconMore className="h-4 w-4" /></button>}>
             <MenuItem icon={<IconPlus />} onSelect={() => { if (node.depth >= MAX_DEPTH) toast.error(`Pages nest at most ${MAX_DEPTH} levels deep.`); else void addPage(node.id); }}>{tr("docs.add_sub_page")}</MenuItem>
             <MenuItem icon={<IconArrowUp />} onSelect={() => { if (prev) void move(node.id, { beforeId: prev.id }); }}>{tr("tasks.move_up")}</MenuItem>
             <MenuItem icon={<IconArrowDown />} onSelect={() => { if (next) void move(node.id, { afterId: next.id }); }}>{tr("tasks.move_down")}</MenuItem>
@@ -311,7 +337,7 @@ export function PageLinkPicker({ editor, open, onClose, selfId }: { editor: Edit
     onClose();
   };
   return (
-    <div role="dialog" aria-label={tr("docs.link_a_page_or_task")} className="absolute left-0 top-full z-30 mt-1 w-80 rounded-xl border border-line bg-elevated p-2 shadow-pop" data-testid="page-link-picker">
+    <div role="dialog" aria-label={tr("docs.link_a_page_or_task")} className="absolute left-0 top-full z-30 mt-1 w-80 max-w-[calc(100vw-3rem)] rounded-xl border border-line bg-elevated p-2 shadow-pop" data-testid="page-link-picker">
       <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setSel(0); }} placeholder={tr("docs.find_a_page_or_task")} aria-label={tr("docs.find_a_page_or_task")}
         onKeyDown={(e) => {
           if (e.key === "Escape") { e.preventDefault(); onClose(); editor?.commands.focus(); }

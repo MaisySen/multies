@@ -41,6 +41,7 @@ export interface DedupeReviewItem {
 }
 
 export interface DedupeReviewCardProps {
+  reviewContactId?: string | null;
   onResolved?: (outcomeId: string, resolution: "merge" | "keep_separate") => void;
   className?: string;
 }
@@ -101,7 +102,7 @@ function FieldRow({
   );
 }
 
-export function DedupeReviewCard({ onResolved, className }: DedupeReviewCardProps) {
+export function DedupeReviewCard({ onResolved, className, reviewContactId }: DedupeReviewCardProps) {
   const qc = useQueryClient();
   const [activeId, setActiveId] = useState<string | null>(null);
 
@@ -125,6 +126,8 @@ export function DedupeReviewCard({ onResolved, className }: DedupeReviewCardProp
           : "Incoming lead kept as a separate contact.",
       );
       void qc.invalidateQueries({ queryKey: ["crm-dedupe-review"] });
+      void qc.invalidateQueries({ queryKey: ["forms-v2-responses"] });
+      void qc.invalidateQueries({ queryKey: ["form-response"] });
       void qc.invalidateQueries({ queryKey: ["crm-leads"] });
       void qc.invalidateQueries({ queryKey: ["contacts"] });
       onResolved?.(vars.id, vars.resolution);
@@ -154,15 +157,16 @@ export function DedupeReviewCard({ onResolved, className }: DedupeReviewCardProp
     );
   }
 
-  const items = reviewQuery.data?.items ?? [];
+  const queue = reviewQuery.data?.items ?? [];
+  const items = reviewContactId ? queue.filter(item => item.incomingContact?.id === reviewContactId) : queue;
 
   if (items.length === 0) {
     return (
       <Card className={className}>
         <EmptyState
           icon={<IconCheckCircle />}
-          title="No duplicate leads waiting for review"
-          body="Exact phone matches merge automatically. Email-only collisions appear here so you never overwrite the wrong phone owner."
+          title={reviewContactId ? "This match is no longer waiting for review" : "No duplicate leads waiting for review"}
+          body={reviewContactId ? "Return to the form response to see its current contact." : "Exact phone matches merge automatically. Email matches need review."}
         />
       </Card>
     );

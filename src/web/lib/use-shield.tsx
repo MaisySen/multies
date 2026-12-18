@@ -11,6 +11,14 @@ import { SHIELD_HONEYPOT_NAME, SHIELD_MIN_FILL_MS, SHIELD_TTL_MS, solveWork, typ
 type Job = { at: number; done: Promise<{ challenge: ShieldChallenge; nonce: number } | null> };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Read the clock after the shield finishes. Forms also enforce a minimum time
+ * when the challenge is disabled, including quick taps on single-question forms. */
+export async function formElapsedMs(openedAt: number): Promise<number> {
+  const remaining = SHIELD_MIN_FILL_MS - (Date.now() - openedAt);
+  if (remaining > 0) await wait(remaining + 10);
+  return Date.now() - openedAt;
+}
+
 /** R93: `path` picks the shield endpoint (forms use /pub/forms/shield); `enabled` false makes it a no op. */
 export function useShield(form: string, path = "/pub/booking/shield", enabled = true) {
   const [hp, setHp] = useState("");

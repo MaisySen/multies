@@ -33,6 +33,7 @@ export function routeForPush(d: PushData): string | null {
   if (d.type === "thread_mention") return d.mid ? `/thread/${encodeURIComponent(d.mid)}` : "/notifications";
   if (d.type === "approval.requested") return d.id ? `/approval/${id}` : "/review";
   if (d.type.startsWith("task.")) return `/task/${id}`;
+  if (d.type === "doc.mentioned" || d.type === "doc.commented") return id ? `/doc/comments/${id}` : "/docs";
   if (d.type === "automation.email" && d.id.startsWith("msg_")) return `/thread/${id}`;
   if (d.type === "automation.status") return "/automations";
   if (d.type.startsWith("social.")) return "/social";
@@ -41,6 +42,7 @@ export function routeForPush(d: PushData): string | null {
     d.type === "lead.assigned" ||
     d.type === "lead.escalated" ||
     d.type === "lead.content_viewed" ||
+    d.type === "lead.follow_up_due" ||
     d.type === "sequence.step_due" ||
     d.type === "sequence.completed"
   ) {
@@ -96,6 +98,9 @@ export function fallbackText(type: string): PushText {
     case "lead.assigned": return { title: "Lead assigned to you", body: "Tap to view and follow up.", channel };
     case "lead.escalated": return { title: "Lead escalated", body: "Needs immediate follow-up.", channel };
     case "lead.content_viewed": return { title: "Lead viewed your content", body: "Tap to see what they read.", channel };
+    case "lead.follow_up_due": return { title: "Contact follow-up due", body: "Tap to open the contact.", channel };
+    case "doc.mentioned": return { title: "You were mentioned in a Doc", body: "Tap to read the comment.", channel };
+    case "doc.commented": return { title: "New Doc comment", body: "Tap to read the conversation.", channel };
     case "sequence.step_due": return { title: "Follow-up step due", body: "Tap to send the next touch.", channel };
     case "sequence.completed": return { title: "Sequence completed", body: "Tap to review next steps.", channel };
     default: return { title: "Multies", body: "Something new is waiting for you.", channel };

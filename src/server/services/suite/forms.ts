@@ -10,6 +10,7 @@ import { randomToken } from "../../lib/crypto";
 import { HttpError, notFound } from "../../lib/errors";
 import { assertWritable, createdBy, iso, recordWrite, sortableId, type SuiteActor } from "./common";
 import { hashFormSenderIp, loadPublicFormBySlug } from "../forms/common";
+import { mappedLeadName } from "../forms/lead-name";
 import { createTask, getProject, parseAssignee, validateAssignee } from "./tasks";
 import { requireShield } from "../spam-shield";
 import { releaseCap, reserveCap, td7Completed, td7Guard, td7Public } from "../forms-td7/pro"; // TD7
@@ -510,6 +511,9 @@ export async function submitForm(deps: Deps, slug: string, raw: Record<string, u
 
     collectedHidden = collectV2Hidden(v2Def, meta.hidden, plus?.hiddenFields ?? []);
     v2Eval = evaluateFormGraph(v2Def, raw, collectedHidden, { validateRequired: true });
+    if (v2Eval.submissionBlock) {
+      throw new HttpError(422, "submission_blocked", v2Eval.submissionBlock.message);
+    }
     const firstErrId = v2Def.blocks.find((b) => v2Eval!.errors[b.id])?.id ?? Object.keys(v2Eval.errors)[0];
     if (firstErrId) {
       throw new HttpError(400, "validation_failed", v2Eval.errors[firstErrId], { field: firstErrId, fields: v2Eval.errors });
@@ -597,7 +601,10 @@ async function saveSubmission(
     if (crmV2On) {
       const emailVal = emailField ? stringAnswers[emailField.id].trim().toLowerCase() : null;
       const phoneVal = phoneField ? stringAnswers[phoneField.id].trim() : null;
-      if (!emailVal && !phoneVal) {
+      const nameOnly = !emailVal && !phoneVal && v2Def
+        ? v2Def.actions.filter(node => !node.when).map(node => mappedLeadName(v2Def, storedAnswers, node)).find(Boolean)
+        : undefined;
+      if (!emailVal && !phoneVal && !nameOnly) {
         const fallback = fields.find((x) => x.type === "email") ?? fields.find((x) => x.type === "phone");
         throw new HttpError(
           422,
@@ -613,7 +620,8 @@ async function saveSubmission(
         formId: f.id,
         submissionId: `form:${sid}`,
         answers: storedAnswers,
-        name: nameField && stringAnswers[nameField.id] ? stringAnswers[nameField.id] : undefined,
+        name: nameOnly || (nameField && stringAnswers[nameField.id] ? stringAnswers[nameField.id] : undefined),
+        allowNameOnly: !!nameOnly,
         email: emailVal,
         phone: phoneVal,
         ...(consentChannel ? { consentChannel } : {}),
@@ -732,7 +740,11 @@ async function saveSubmission(
   const pdfUrl = pdfToken ? `${deps.config.appUrl}/api/public/forms/pdf/${encodeURIComponent(pdfToken)}` : undefined;
   if (v2Def && v2Eval) {
     const { executePostSubmitActions } = await import("../forms/actions");
+    // Workers keep the request alive via waitUntil. The long-lived Node server
+    // can run the same caught promise in the background without blocking submit.
+    const deferWebhook = meta.defer ?? (deps.runtime === "node" ? (work: Promise<unknown>) => { void work; } : undefined);
     const executed = await executePostSubmitActions(deps, {
+      deferWebhook,
       orgId: f.orgId, formId: f.id, submissionId: sid, definition: v2Def, answers: storedAnswers, hidden, evaluated: v2Eval,
     });
     if (v2Def.actions?.length) {
@@ -745,6 +757,7 @@ async function saveSubmission(
     if (f.webhookUrl) {
       const { enqueueFormWebhookV2 } = await import("../forms/webhooks");
       await enqueueFormWebhookV2(deps, {
+        defer: deferWebhook,
         orgId: f.orgId, formId: f.id, submissionId: sid,
         payload: {
           event: "form.submitted",

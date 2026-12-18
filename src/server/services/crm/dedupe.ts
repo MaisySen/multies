@@ -395,6 +395,8 @@ export async function resolveDedupeReview(
       .where(and(eq(contacts.orgId, input.orgId), eq(contacts.id, incoming.id)));
 
     const enrich: Partial<typeof contacts.$inferInsert> = {};
+    // Preserve a follow-up set from an older client while the lead was in review.
+    if (!matched.followUpAt && incoming.followUpAt) enrich.followUpAt = incoming.followUpAt;
     if (!matched.name.trim() && incoming.name.trim()) {
       enrich.name = incoming.name.trim();
     }

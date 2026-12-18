@@ -51,6 +51,13 @@ export function sectionFor(pathname: string, sections: Section[] = activeSection
 /** P1 layout: the Social composer (the Create menu's Social post and shortcut P open it). */
 export const SOCIAL_NEW = "/app/social/new";
 
+export const CONTACT_TABS = { people: "People", companies: "Companies", portals: "Client portals", visits: "Visits", suggestions: "From mail" } as const;
+
+export function contactTabLabel(search: string) {
+  const tab = new URLSearchParams(search).get("tab");
+  return tab && Object.hasOwn(CONTACT_TABS, tab) ? CONTACT_TABS[tab as keyof typeof CONTACT_TABS] : CONTACT_TABS.people;
+}
+
 /** Settings sub pages read better than their slugs in the breadcrumb. */
 const SUB_LABEL: Record<string, string> = {
   account: "Account and security", team: "People", billing: "Plan and billing", branding: "Branding", appearance: "Appearance",
@@ -77,7 +84,8 @@ export function breadcrumbs(pathname: string, search: string, ctx: { projectName
   const hit = pageFor(pathname, sections);
   if (!hit) return [];
   const out: Crumb[] = [{ label: hit.section.label, to: hit.section.to }];
-  if (hit.page.label !== hit.section.label) out.push({ label: hit.page.label, to: hit.page.to });
+  const label = pathname === "/app/contacts" ? contactTabLabel(search) : hit.page.label;
+  if (label !== hit.section.label) out.push({ label, to: hit.page.to });
   const params = new URLSearchParams(search);
   if (hit.page.to === "/app/tasks" && params.get("project") && ctx.projectName) out.push({ label: ctx.projectName });
   const rest = pathname.slice(hit.page.to.length).split("/").filter(Boolean);

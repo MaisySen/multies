@@ -19,6 +19,7 @@ import {
   IconPlus,
   IconTrash,
 } from "@/web/components/ui/icon";
+import { handleTabKeys } from "@/web/lib/tab-keys";
 import { cn } from "@/web/lib/cn";
 
 export interface ShareFormV2ModalProps {
@@ -274,10 +275,10 @@ export function MultiesFormWidget() {
       description="Publish via direct link, 6 responsive embed modes, interactive email, QR code, or custom domain."
       footer={<Button variant="ghost" onClick={onClose}>Done</Button>}
     >
-      <div className="grid gap-6 md:grid-cols-[200px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-[200px_minmax(0,1fr)]">
         {/* Clean Left Navigation Rail */}
         <div
-          role="tablist"
+          role="tablist" onKeyDown={handleTabKeys}
           aria-label="Share options"
           className="flex gap-1 overflow-x-auto border-b border-line pb-3 md:flex-col md:border-b-0 md:border-r md:pb-0 md:pr-4"
         >
@@ -291,10 +292,11 @@ export function MultiesFormWidget() {
                 role="tab"
                 id={`share-v2-tab-${t.id}`}
                 aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 aria-controls={`share-v2-panel-${t.id}`}
                 onClick={() => setTab(t.id)}
                 className={cn(
-                  "flex shrink-0 items-start gap-2.5 rounded-xl px-3 py-2 text-left transition-colors",
+                  "flex min-h-11 shrink-0 items-start gap-2.5 rounded-xl max-md:items-center px-3 py-2 text-left transition-colors",
                   active ? "bg-brand-soft/60 text-fg" : "text-muted hover:bg-hover hover:text-fg",
                 )}
               >
@@ -361,7 +363,7 @@ export function MultiesFormWidget() {
 
               {/* Hidden Param & UTM Builder */}
               <div className="space-y-3 border-t border-line pt-5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-[13px] font-semibold text-fg">Hidden fields & UTM parameters</h3>
                     <p className="text-xs text-muted">Append query parameters to pre-populate hidden fields and attribution tags.</p>
@@ -373,7 +375,7 @@ export function MultiesFormWidget() {
                 </div>
                 <div className="space-y-2">
                   {hiddenParams.map((row) => (
-                    <div key={row.id} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
+                    <div key={row.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
                       <Input
                         value={row.key}
                         onChange={(e) => updateParamRow(row.id, "key", e.target.value)}
@@ -598,7 +600,7 @@ export function MultiesFormWidget() {
                   <div>
                     <h3 className="text-[15px] font-semibold text-fg">Scannable QR code</h3>
                     <p className="mt-1 text-xs leading-relaxed text-muted">
-                      Points directly to <span className="font-mono text-fg">{baseUrl}</span>. Ideal for print flyers, event signage, packaging, or presentation slides.
+                      Points directly to <span className="break-all font-mono text-fg">{baseUrl}</span>. Ideal for print flyers, event signage, packaging, or presentation slides.
                     </p>
                   </div>
                   <div className="flex flex-wrap justify-center gap-2 sm:justify-start">

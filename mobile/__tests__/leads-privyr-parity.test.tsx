@@ -18,6 +18,7 @@ import { nativeRoute } from "@/lib/nav-menu";
 import { resolveNativeIntentPath } from "@/lib/native-intent";
 import {
   followUpPresets,
+  parseFollowUp,
   humanLeadSource,
   humanLeadState,
   humanTimelineKind,
@@ -142,6 +143,14 @@ describe("parseSpeedToLeadKpis", () => {
 });
 
 describe("lead-format helpers", () => {
+  it("schedules local wall time and rejects invalid, past and overflowing dates", () => {
+    const now = new Date(2026, 1, 24, 12, 30);
+    expect(parseFollowUp("25022026", "1415", now)).toBe(new Date(2026, 1, 25, 14, 15).toISOString());
+    expect(parseFollowUp("25/02/2026", "09:05", now)).toBe(new Date(2026, 1, 25, 9, 5).toISOString());
+    expect(parseFollowUp("31/02/2026", "14:15", now)).toBeNull();
+    expect(parseFollowUp("24/02/2026", "12:30", now)).toBeNull();
+    expect(parseFollowUp("25/02/2026", "24:01", now)).toBeNull();
+  });
   it("humanizes raw lead sources, states, and timeline kinds with zero raw enums", () => {
     expect(humanLeadSource("meta_lead_ads")).toBe("Meta Lead Ads");
     expect(humanLeadSource("website_form")).toBe("Website Form");
@@ -160,7 +169,7 @@ describe("lead-format helpers", () => {
       "Tomorrow 9 AM",
       "In 3d",
       "Next week",
-      "Someday",
+      "In 30 days",
       "Clear",
     ]);
     expect(presets[presets.length - 1]?.iso).toBeNull();
@@ -471,6 +480,15 @@ describe("Native Privyr screens", () => {
     await waitFor(() =>
       expect(t.calls.some((c) => c.method === "PUT" && c.path === "/crm/leads/contacts/lead_1/follow-up")).toBe(true),
     );
+
+    await fireEvent.press(screen.getByText("Custom"));
+    await fireEvent.changeText(await screen.findByLabelText("Follow-up date"), "31022039");
+    expect(screen.getByText("Set follow-up")).toBeDisabled();
+    await fireEvent.changeText(screen.getByLabelText("Follow-up date"), "28122039");
+    await fireEvent.changeText(screen.getByLabelText("Follow-up time"), "1455");
+    await fireEvent.press(screen.getByText("Set follow-up"));
+    await waitFor(() => expect(t.calls.filter(c => c.path.endsWith("/follow-up")).at(-1)?.body)
+      .toEqual({ followUpAt: new Date(2039, 11, 28, 14, 55).toISOString() }));
 
     // Open Quick Response picker and verify @clientName merge
     await fireEvent.press(screen.getByTestId("contact-quick-response"));

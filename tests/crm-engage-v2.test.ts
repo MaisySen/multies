@@ -56,6 +56,10 @@ import {
   stopSequencesOnReply,
 } from "@/server/services/crm/sequences";
 import { listContactTimelineEvents } from "@/server/services/crm/timeline";
+import { setContactFollowUp, logContactActivity } from "@/server/services/crm/metadata";
+import { runDueJobs } from "@/server/services/jobs";
+import { listNotifications } from "@/server/services/suite/notify";
+import { webPushUrl } from "@/server/services/suite/web-push-r32";
 import {
   createContentFolder,
   createMessageTemplate,
@@ -141,6 +145,41 @@ async function setup(envOverrides: Record<string, string> = {}) {
 }
 
 describe("CRM Engagement v2 (Privyr T7, T8, T9, T11, Tracked Content, Dialer, AI Co-Pilot)", () => {
+  it("delivers one follow-up to its scheduler after rescheduling, and suppresses cleared and deleted contacts", async () => {
+    const t = await setup();
+    const { canonicalContactId: id } = await ingestLead(t.deps, t.orgId, {
+      source: "meta_lead_ads", externalEventId: "follow_up_1", name: "Workshop QA", email: "workshop@example.org",
+    });
+    const time = (seconds: number) => new Date(t.nowMs() + seconds * 1000).toISOString();
+    const set = (followUpAt: string | null) =>
+      setContactFollowUp(t.deps, t.orgId, id, { followUpAt, actorId: t.ownerId });
+    const alerts = async () => {
+      const ran = await runDueJobs(t.deps, 10, { types: ["crm.follow_up"] });
+      expect(ran.failed + ran.dead).toBe(0);
+      return (await listNotifications(t.deps, t.orgId, t.ownerId, { category: "due_soon" })).notifications;
+    };
+    await set(time(10));
+    await set(time(20));
+    await set(time(20));
+    t.advance(10_000);
+    expect(await alerts()).toHaveLength(0);
+    t.advance(10_000);
+    expect(await alerts()).toMatchObject([{ type: "lead.follow_up_due", entityId: id, link: "/app/contacts/" + id }]);
+    expect(await alerts()).toHaveLength(1);
+    expect(webPushUrl({ type: "lead.follow_up_due", id })).toBe("/app/contacts/" + id);
+    expect(webPushUrl({ type: "doc.commented", id: "doc_123" })).toBe("/app/docs/doc_123?comments=1");
+    await set(time(5));
+    await set(null);
+    t.advance(5000);
+    expect(await alerts()).toHaveLength(1);
+    await logContactActivity(t.deps, t.orgId, id, { kind: "note", summary: "Next steps", actorId: t.ownerId, followUpAt: time(5) });
+    t.advance(5000);
+    expect(await alerts()).toHaveLength(2);
+    await set(time(5));
+    await t.db.update(contacts).set({ deletedAt: t.deps.now() }).where(eq(contacts.id, id));
+    t.advance(5000);
+    expect(await alerts()).toHaveLength(2);
+  });
   it("T7: sequence enrollment schedules due steps, surfaces in listDueActions, and advances cleanly", async () => {
     const t = await setup();
 

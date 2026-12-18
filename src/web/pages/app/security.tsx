@@ -384,6 +384,7 @@ function DevicesSection() {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["sessions"] }); toast.success("Signed out everywhere else"); },
     onError: (e) => showError(e),
   });
+  const [expanded, setExpanded] = useState(false);
   const rows = (sessions.data ?? [])
     .map((s) => ({ ...s, device: describeUserAgent(s.userAgent) }))
     .sort((a, b) => Number(b.current) - Number(a.current) || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
@@ -398,18 +399,25 @@ function DevicesSection() {
         </div>
       ) : (
         <>
-          <ul className="divide-y divide-line border-y border-line" aria-label="Signed-in devices">
-            {rows.map((s) => (
+          <ul id="signed-in-devices" className="divide-y divide-line border-y border-line" aria-label="Signed-in devices">
+            {(expanded ? rows : rows.slice(0, 5)).map((s, index) => (
               <li key={s.id} className="flex items-center gap-3 px-3.5 py-3">
                 <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line bg-elevated text-muted">{s.device.mobile ? <IconSmartphone className="h-4 w-4" /> : <IconLaptop className="h-4 w-4" />}</div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 text-sm font-medium">{s.device.browser} on {s.device.os}{s.current && <Badge tone="ok">This device</Badge>}</div>
-                  <div className="truncate text-xs text-muted">{s.ipAddress || "Unknown IP"} · signed in {timeAgo(String(s.createdAt))} · active {timeAgo(String(s.updatedAt))}</div>
+                  <div id={`device-details-${index}`} className="break-words text-xs text-muted">{s.ipAddress || "Unknown IP"} · signed in {timeAgo(String(s.createdAt))} · active {timeAgo(String(s.updatedAt))}</div>
                 </div>
-                {!s.current && <Button size="sm" variant="ghost" loading={revoke.isPending && revoke.variables === s.id} onClick={() => revoke.mutate(s.id)} aria-label={`Sign out ${s.device.browser} on ${s.device.os}`}><IconLogOut className="h-3.5 w-3.5" />Sign out</Button>}
+                {!s.current && <Button size="sm" variant="ghost" loading={revoke.isPending && revoke.variables === s.id} onClick={() => revoke.mutate(s.id)} aria-label={`Sign out ${s.device.browser} on ${s.device.os}, session ${index + 1} of ${rows.length}`} aria-describedby={`device-details-${index}`}><IconLogOut className="h-3.5 w-3.5" />Sign out</Button>}
               </li>
             ))}
           </ul>
+          {rows.length > 5 && (
+            <div className="mt-3">
+              <Button size="sm" variant="secondary" aria-controls="signed-in-devices" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                {expanded ? "Show fewer sessions" : `Show all ${rows.length} sessions`}
+              </Button>
+            </div>
+          )}
           {others > 0 && (
             <Button
               className="mt-3"

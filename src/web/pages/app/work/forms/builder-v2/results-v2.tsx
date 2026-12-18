@@ -1,6 +1,6 @@
 /**
  * Results & Analytics Workspace for Forms Studio v2/v3.
- * Quiet 4-metric strip (Total vs Human, Completion Rate, Median Time, Favorited),
+ * Quiet 4-metric strip (Total vs Human, Completion Rate, Average Time, Favorited),
  * plus clean underline tabs:
  * - Responses & Conversations (searchable table, All | Human Only | Favorited filters,
  *   Favorite star toggle, CSV/XLSX export, SlideOverDrawer detail with metadata, PDF,
@@ -10,6 +10,8 @@
  * - Smart Insights (Workspace Cross-Form Sentiment & Themes + Per-Form Comparison)
  */
 import { useCallback, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { ResponseActions } from "./response-actions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Area,
@@ -25,6 +27,8 @@ import { isInputBlock, type FormDefinitionV2 } from "@/shared/form-engine-v2";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { timeAgo } from "@/web/lib/format";
+import { useDebounced } from "@/web/lib/search";
+import { handleTabKeys } from "@/web/lib/tab-keys";
 import { cn } from "@/web/lib/cn";
 import { Button } from "@/web/components/ui/button";
 import { Input } from "@/web/components/ui/input";
@@ -52,6 +56,10 @@ type DimensionKey = "source" | "browser" | "os" | "country" | "device" | "langua
 
 interface SubmissionRow {
   id: string;
+  entityType?: string | null;
+  entityId?: string | null;
+  contactId?: string | null;
+  reviewContactId?: string | null;
   answers: Record<string, unknown>;
   hidden?: Record<string, string>;
   utm?: Record<string, string>;
@@ -173,21 +181,18 @@ function formatDuration(ms: number | null | undefined): string {
   return `${mins}m ${rem}s`;
 }
 
-function formatCellValue(v: unknown): string {
+function formatCellValue(v: unknown, options?: FormDefinitionV2["blocks"][number]["options"]): string {
   if (v === undefined || v === null) return "";
   if (typeof v === "boolean") return v ? "Yes" : "No";
   if (typeof v === "string" && v.startsWith("data:image/")) return "Signature";
-  if (Array.isArray(v)) return v.map((x) => String(x)).join(", ");
+  if (Array.isArray(v)) return v.map(x => formatCellValue(x, options)).join(", ");
+  const choice = options?.find(o => (o.value ?? o.id) === v);
+  if (choice) return choice.label;
   if (typeof v === "object") return JSON.stringify(v);
   return String(v);
 }
 
-function computeMedian(values: number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
-}
+const PAGE_SIZE = 50;
 
 function getAppOrigin(): string {
   return typeof window !== "undefined" && window.location?.origin ? window.location.origin : "";
@@ -198,27 +203,79 @@ export function FormResultsV2Panel({
   definition,
   onShare,
   onPreview,
+  onEditQuestion,
 }: {
   formId: string;
   definition: FormDefinitionV2;
   onShare?: () => void;
   onPreview?: () => void;
+  onEditQuestion?: (id: string) => void;
 }) {
   const qc = useQueryClient();
   const [subTab, setSubTab] = useState<ResultsSubTab>("responses");
   const [filterMode, setFilterMode] = useState<ResponseFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [dimension, setDimension] = useState<DimensionKey>("source");
-  const [selectedRow, setSelectedRow] = useState<SubmissionRow | null>(null);
+  const [params, setParams] = useSearchParams();
+  const selectedId = params.get("response");
+  const setSelectedRow = (row: SubmissionRow | null) => {
+    const next = new URLSearchParams(params);
+    next.set("tab", "results");
+    if (row) next.set("response", row.id);
+    else next.delete("response");
+    setParams(next, { replace: true, preventScrollReset: true });
+  };
   const [togglingFavId, setTogglingFavId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [restoringId, setRestoringId] = useState<string | null>(null);
 
+  const term = useDebounced(searchQuery.trim(), 250);
+  const [position, setPosition] = useState({ term: "", filter: "all", offset: 0 });
+  const offset = position.term === term && position.filter === filterMode ? position.offset : 0;
+  const goTo = (next: number) => setPosition({ term, filter: filterMode, offset: Math.max(0, next) });
   const responsesQuery = useQuery({
-    queryKey: ["forms-v2-responses", formId],
-    queryFn: () => api.get<ResponsesApiPayload>(`/forms/${encodeURIComponent(formId)}/responses?limit=200`),
+    queryKey: ["forms-v2-responses", formId, filterMode, term, offset],
+    queryFn: () => {
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+      if (term) params.set("q", term);
+      if (filterMode !== "all") params.set("filter", filterMode);
+      return api.get<ResponsesApiPayload>(`/forms/${encodeURIComponent(formId)}/responses?${params}`);
+    },
   });
 
+  // Watch the newest ID only while looking at the live list. Keep search,
+  // older pages and an open response stable when another answer arrives.
+  const watchNewest = subTab === "responses" && !selectedId && !offset && !searchQuery.trim() && !term && filterMode === "all";
+  const latestId = responsesQuery.data?.responses[0]?.id ?? null;
+  useQuery({
+    queryKey: ["forms-v2-response-head", formId, latestId],
+    enabled: watchNewest && responsesQuery.isSuccess,
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: "always",
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const head = await api.get<{ id: string | null }>(`/forms/${encodeURIComponent(formId)}/response-head`);
+      if (!signal.aborted && head.id !== latestId) {
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["forms-v2-responses", formId] }),
+          qc.invalidateQueries({ queryKey: ["forms-v2-telemetry", formId] }),
+          qc.invalidateQueries({ queryKey: ["forms"] }),
+        ]);
+      }
+      return head;
+    },
+  });
+
+  // A link from Contacts can point to a response far beyond the current page.
+  const pageRow = responsesQuery.data?.responses.find(r => r.id === selectedId);
+  const detail = useQuery({
+    queryKey: ["form-response", formId, selectedId],
+    enabled: !!selectedId && !pageRow,
+    retry: false,
+    queryFn: () => api.get<{ response: SubmissionRow }>(
+      `/forms/${encodeURIComponent(formId)}/v2/responses/${encodeURIComponent(selectedId!)}`),
+  });
+  const selectedRow = pageRow ?? detail.data?.response ?? null;
   const telemetryQuery = useQuery({
     queryKey: ["forms-v2-telemetry", formId],
     queryFn: () => api.get<TelemetryV3Payload>(`/forms/${encodeURIComponent(formId)}/v2/telemetry`),
@@ -234,13 +291,7 @@ export function FormResultsV2Panel({
     queryKey: ["forms-v2-partials", formId],
     enabled: subTab === "partials",
     retry: false,
-    queryFn: async () => {
-      try {
-        return await api.get<{ partials: PartialItem[] }>(`/forms/${encodeURIComponent(formId)}/partials`);
-      } catch {
-        return { partials: [] as PartialItem[] };
-      }
-    },
+    queryFn: () => api.get<{ partials: PartialItem[] }>(`/forms/${encodeURIComponent(formId)}/partials`),
   });
 
   const trashQuery = useQuery({
@@ -258,6 +309,8 @@ export function FormResultsV2Panel({
     return map;
   }, [definition.blocks, responsesQuery.data?.fields]);
 
+  const questionById = useMemo(() => new Map(definition.blocks.map(b => [b.id, b])), [definition.blocks]);
+
   const answerColumns = useMemo(() => {
     const fromDef = definition.blocks
       .filter((b) => isInputBlock(b.type) && b.type !== "hidden")
@@ -266,31 +319,11 @@ export function FormResultsV2Panel({
     return (responsesQuery.data?.fields ?? []).map((f) => ({ id: f.id, label: f.label || f.id }));
   }, [definition.blocks, responsesQuery.data?.fields]);
 
-  const rawResponses = useMemo(() => responsesQuery.data?.responses ?? [], [responsesQuery.data?.responses]);
-
-  const filteredResponses = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return rawResponses.filter((row) => {
-      if (filterMode === "human" && row.isHuman === false) return false;
-      if (filterMode === "favorited" && !row.favoritedAt) return false;
-      if (!q) return true;
-      const hay = Object.values(row.answers).map(formatCellValue).join(" ").toLowerCase();
-      return hay.includes(q) || row.id.toLowerCase().includes(q);
-    });
-  }, [rawResponses, filterMode, searchQuery]);
-
-  const medianMs = useMemo(() => {
-    const durations = rawResponses
-      .map((r) => r.durationMs)
-      .filter((n): n is number => typeof n === "number" && n > 0);
-    return computeMedian(durations) ?? telemetryQuery.data?.avgDurationMs ?? null;
-  }, [rawResponses, telemetryQuery.data?.avgDurationMs]);
-
-  const totalCount = telemetryQuery.data?.totalResponses ?? responsesQuery.data?.total ?? rawResponses.length;
-  const humanCount =
-    telemetryQuery.data?.humanResponses ?? rawResponses.filter((r) => r.isHuman !== false).length;
-  const favoritedCount =
-    telemetryQuery.data?.favoritedCount ?? rawResponses.filter((r) => Boolean(r.favoritedAt)).length;
+  const filteredResponses = responsesQuery.data?.responses ?? [];
+  const matching = responsesQuery.data?.total ?? 0;
+  const totalCount = telemetryQuery.data?.totalResponses ?? (filterMode === "all" && !term ? matching : 0);
+  const humanCount = telemetryQuery.data?.humanResponses ?? 0;
+  const favoritedCount = telemetryQuery.data?.favoritedCount ?? 0;
   const rawCompletionRate = telemetryQuery.data?.dropOff.completionRate ?? 0;
   const completionRate = totalCount === 0 ? 0 : rawCompletionRate;
 
@@ -304,7 +337,7 @@ export function FormResultsV2Panel({
           `/forms/${encodeURIComponent(formId)}/v2/responses/${encodeURIComponent(row.id)}/favorite`,
           { favorited: nextFav },
         );
-        setSelectedRow((prev) => (prev && prev.id === row.id ? { ...prev, favoritedAt: res.favoritedAt } : prev));
+        qc.setQueryData(["form-response", formId, row.id], { response: { ...row, favoritedAt: res.favoritedAt } });
         void qc.invalidateQueries({ queryKey: ["forms-v2-responses", formId] });
         void qc.invalidateQueries({ queryKey: ["forms-v2-telemetry", formId] });
       } catch (err) {
@@ -321,7 +354,8 @@ export function FormResultsV2Panel({
     try {
       await api.del(`/forms/${encodeURIComponent(formId)}/v2/responses/${encodeURIComponent(sid)}`);
       toast.success("Moved to Trash (recoverable for 90 days)");
-      setSelectedRow((prev) => (prev?.id === sid ? null : prev));
+      if (selectedId === sid) setSelectedRow(null);
+      qc.removeQueries({ queryKey: ["form-response", formId, sid] });
       void qc.invalidateQueries({ queryKey: ["forms-v2-responses", formId] });
       void qc.invalidateQueries({ queryKey: ["forms-v2-telemetry", formId] });
       void qc.invalidateQueries({ queryKey: ["forms-v2-responses-trash", formId] });
@@ -352,17 +386,19 @@ export function FormResultsV2Panel({
 
   const telemetry = telemetryQuery.data;
   const activeDimensionBuckets = telemetry?.dimensions?.[dimension] ?? [];
-
-  if (responsesQuery.isError) {
-    return (
-      <div className="mx-auto max-w-5xl p-6">
-        <LoadError onRetry={() => void responsesQuery.refetch()} />
-      </div>
-    );
-  }
+  const fieldStats = useMemo(() => new Map(telemetry?.fields.map(field => [field.fieldId, field])), [telemetry]);
+  const questionReach = useMemo(() => {
+    const counts = new Map(telemetry?.dropOff.reachByField.map(r => [r.fieldId, r.reached]));
+    return answerColumns.map(({ id, label }) => ({ id, label, count: counts.get(id) ?? 0 }));
+  }, [answerColumns, telemetry]);
+  const maxReach = useMemo(() => telemetry ? Math.max(
+    1, telemetry.dropOff.views, telemetry.dropOff.starts, telemetry.dropOff.completions,
+    ...questionReach.map(r => r.count),
+  ) : 1, [questionReach, telemetry]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6" data-testid="results-v2-panel">
+      {telemetryQuery.isError && subTab !== "analytics" && <LoadError onRetry={() => void telemetryQuery.refetch()} compact />}
       {/* Quiet 4-Metric Strip */}
       <QuietMetricStrip
         testId="results-metric-strip"
@@ -386,9 +422,9 @@ export function FormResultsV2Panel({
             active: subTab === "analytics",
           },
           {
-            id: "median_time",
-            label: "Median time",
-            value: formatDuration(medianMs),
+            id: "average_time",
+            label: "Average time",
+            value: formatDuration(telemetryQuery.data?.avgDurationMs ?? null),
           },
           {
             id: "favorited",
@@ -425,7 +461,7 @@ export function FormResultsV2Panel({
       />
 
       {/* Clean Underline Sub-Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line" role="tablist" data-tab-style="underline" aria-label="Results views">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line" role="tablist" onKeyDown={handleTabKeys} data-tab-style="underline" aria-label="Results views">
         <div className="flex flex-wrap items-center gap-6">
           {(
             [
@@ -443,6 +479,7 @@ export function FormResultsV2Panel({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 onClick={() => setSubTab(t.id)}
                 className={cn(
                   "relative pb-3 text-sm font-medium transition-colors",
@@ -462,10 +499,10 @@ export function FormResultsV2Panel({
       {subTab === "responses" && (
         <div className="space-y-4" data-testid="results-responses-view">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-lg bg-fill p-0.5 text-xs">
+            <div className="inline-flex flex-wrap rounded-lg bg-fill p-0.5 text-xs">
               {(
                 [
-                  { id: "all", label: `All (${rawResponses.length})` },
+                  { id: "all", label: `All (${totalCount})` },
                   { id: "human", label: `Human Only (${humanCount})` },
                   { id: "favorited", label: `Favorited (${favoritedCount})` },
                 ] as Array<{ id: ResponseFilter; label: string }>
@@ -473,9 +510,10 @@ export function FormResultsV2Panel({
                 <button
                   key={f.id}
                   type="button"
+                  aria-pressed={filterMode === f.id}
                   onClick={() => setFilterMode(f.id)}
                   className={cn(
-                    "rounded-md px-3 py-1 font-medium transition-colors",
+                    "rounded-md px-3 py-1 font-medium transition-colors max-sm:min-h-11",
                     filterMode === f.id ? "bg-surface text-fg shadow-xs" : "text-muted hover:text-fg",
                   )}
                   data-testid={`results-filter-${f.id}`}
@@ -485,37 +523,47 @@ export function FormResultsV2Panel({
               ))}
             </div>
 
-            <div className="relative w-full sm:w-64">
-              <IconSearch className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-subtle" />
-              <Input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search responses..."
-                aria-label="Search responses"
-                className="h-8 pl-8 text-xs"
-                data-testid="results-search-input"
-              />
+            <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
+              <Button variant="ghost" size="sm" className="shrink-0 max-sm:size-11" aria-label="Refresh responses" loading={responsesQuery.isFetching}
+                onClick={() => { void responsesQuery.refetch(); void telemetryQuery.refetch(); }}>
+                <IconRefresh className="h-4 w-4" /> <span className="hidden sm:inline">Refresh</span>
+              </Button>
+              <div className="relative min-w-0 flex-1 sm:w-64">
+                <IconSearch className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
+                <Input
+                  type="search"
+                  maxLength={100}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search responses..."
+                  aria-label="Search responses"
+                  className="h-11 pl-8 text-base sm:h-8 sm:text-xs"
+                  data-testid="results-search-input"
+                />
+              </div>
             </div>
           </div>
 
-          {responsesQuery.isPending ? (
+          {responsesQuery.isError ? (
+            <LoadError onRetry={() => void responsesQuery.refetch()} />
+          ) : responsesQuery.isPending || term !== searchQuery.trim() ? (
             <div className="space-y-2">
               <Skeleton className="h-10" />
               <Skeleton className="h-10" />
               <Skeleton className="h-10" />
             </div>
+          ) : filteredResponses.length === 0 && (term || offset || filterMode !== "all") ? (
+            <EmptyState icon={<IconSearch />} title="No matching responses"
+              body={offset ? "This page has no more responses." : "Try another search or clear the filters."}
+              action={<Button variant="secondary" onClick={() => { setSearchQuery(""); setFilterMode("all"); goTo(0); }}>Show all responses</Button>} />
           ) : filteredResponses.length === 0 ? (
             <div className="rounded-2xl border border-line bg-surface p-6 shadow-card">
               <EmptyState
                 icon={<IconChart className="h-6 w-6" />}
-                title={filterMode === "favorited" ? "No favorited responses yet" : "No responses yet"}
-                body={
-                  filterMode === "favorited"
-                    ? "Star responses to keep top leads or answers easy to revisit."
-                    : "Share your live link or preview the form to start collecting responses."
-                }
+                title="No responses yet"
+                body="Share the published form to collect responses. Preview answers won’t appear here."
                 action={
-                  filterMode !== "favorited" && (onShare || onPreview) ? (
+                  onShare || onPreview ? (
                     <div className="flex flex-wrap items-center justify-center gap-2">
                       {onShare && (
                         <Button size="sm" variant="primary" onClick={onShare} className="!bg-fg !text-bg hover:opacity-90">
@@ -536,8 +584,8 @@ export function FormResultsV2Panel({
             </div>
           ) : (
             <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-card">
-              <table className={tableStyles.table} data-testid="results-responses-table">
-                <thead className={tableStyles.head}>
+              <table className={cn(tableStyles.table, "max-sm:block")} data-testid="results-responses-table">
+                <thead className={cn(tableStyles.head, "max-sm:sr-only")}>
                   <tr>
                     <th className={cn(tableStyles.th, "w-9")} aria-label="Favorite" />
                     <th className={tableStyles.th}>Submitted</th>
@@ -550,7 +598,7 @@ export function FormResultsV2Panel({
                     <th className={cn(tableStyles.th, "text-right")}>Duration</th>
                   </tr>
                 </thead>
-                <tbody className={tableStyles.body}>
+                <tbody className={cn(tableStyles.body, "max-sm:block")}>
                   {filteredResponses.map((row) => {
                     const isFav = Boolean(row.favoritedAt);
                     const source = row.analyticsMeta?.source || row.utm?.utm_source || "direct";
@@ -558,7 +606,7 @@ export function FormResultsV2Panel({
                       <tr
                         key={row.id}
                         onClick={() => setSelectedRow(row)}
-                        className={cn(tableStyles.row, "cursor-pointer")}
+                        className={cn(tableStyles.row, "cursor-pointer max-sm:grid max-sm:grid-cols-[2.75rem_minmax(0,1fr)_auto] max-sm:items-center max-sm:gap-x-2 max-sm:px-3 max-sm:pb-3 max-sm:[&>td]:p-0")}
                         data-testid={`response-row-${row.id}`}
                       >
                         <td className={tableStyles.td}>
@@ -569,7 +617,7 @@ export function FormResultsV2Panel({
                             aria-label={isFav ? "Unfavorite response" : "Favorite response"}
                             aria-pressed={isFav}
                             className={cn(
-                              "inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-hover",
+                              "inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-hover max-sm:size-11",
                               isFav ? "text-warn" : "text-subtle hover:text-fg",
                             )}
                             data-testid={`response-favorite-${row.id}`}
@@ -579,19 +627,26 @@ export function FormResultsV2Panel({
                         </td>
                         <td className={cn(tableStyles.td, "whitespace-nowrap text-xs text-muted")}>
                           <div className="flex items-center gap-1.5">
-                            <span>{timeAgo(row.createdAt)}</span>
+                            <button type="button" className="text-left font-medium underline underline-offset-2 max-sm:min-h-11"
+                              onClick={e => { e.stopPropagation(); setSelectedRow(row); }}>
+                              <span className="sr-only">Open response submitted </span>{timeAgo(row.createdAt)}
+                            </button>
                             {row.isHuman === false && <Badge tone="neutral">Bot</Badge>}
                           </div>
                         </td>
-                        <td className={cn(tableStyles.td, "whitespace-nowrap text-xs text-muted")}>
+                        <td className={cn(tableStyles.td, "whitespace-nowrap text-xs text-muted max-sm:max-w-20 max-sm:truncate")}>
                           {source}
                         </td>
-                        {answerColumns.slice(0, 6).map((col) => (
-                          <td key={col.id} className={cn(tableStyles.td, "max-w-[200px] truncate text-xs text-fg")}>
-                            {formatCellValue(row.answers[col.id]) || <span className="text-subtle">-</span>}
-                          </td>
-                        ))}
-                        <td className={cn(tableStyles.td, "whitespace-nowrap text-right text-xs tabular-nums text-muted")}>
+                        {answerColumns.slice(0, 6).map((col) => {
+                          const value = formatCellValue(row.answers[col.id], questionById.get(col.id)?.options);
+                          return (
+                            <td key={col.id} className={cn(tableStyles.td, "max-w-[200px] truncate text-xs text-fg max-sm:col-span-3 max-sm:grid max-sm:max-w-none max-sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] max-sm:gap-3 max-sm:leading-6", !value && "max-sm:hidden")}>
+                              <span aria-hidden="true" className="truncate text-muted sm:hidden">{col.label}</span>
+                              <span className="truncate max-sm:font-medium">{value || <span className="text-subtle">-</span>}</span>
+                            </td>
+                          );
+                        })}
+                        <td className={cn(tableStyles.td, "whitespace-nowrap text-right text-xs tabular-nums text-muted max-sm:hidden")}>
                           {formatDuration(row.durationMs)}
                         </td>
                       </tr>
@@ -601,13 +656,18 @@ export function FormResultsV2Panel({
               </table>
             </div>
           )}
+          {matching > PAGE_SIZE && <nav aria-label="Response pages" className="flex flex-wrap items-center justify-between gap-2">
+            <Button variant="secondary" disabled={!offset} onClick={() => goTo(offset - PAGE_SIZE)}>Previous</Button>
+            <span role="status" className="text-sm">{offset + 1}–{offset + filteredResponses.length} of {matching}</span>
+            <Button variant="secondary" disabled={offset + PAGE_SIZE >= matching} onClick={() => goTo(offset + PAGE_SIZE)}>Next</Button>
+          </nav>}
         </div>
       )}
 
       {/* SUB-TAB 2: ANALYTICS (30-DAY CHART + DROP-OFF WATERFALL + 6 DIMENSIONS) */}
       {subTab === "analytics" && (
         <div className="space-y-8" data-testid="results-analytics-view">
-          {telemetryQuery.isPending || !telemetry ? (
+          {telemetryQuery.isError ? <LoadError onRetry={() => void telemetryQuery.refetch()} /> : telemetryQuery.isPending || !telemetry ? (
             <div className="space-y-4">
               <Skeleton className="h-56" />
               <Skeleton className="h-40" />
@@ -681,36 +741,29 @@ export function FormResultsV2Panel({
               {/* Question Drop-Off Waterfall */}
               <section className="space-y-3">
                 <div>
-                  <h2 className="text-sm font-semibold text-fg">Question drop-off waterfall</h2>
+                  <h2 className="text-sm font-semibold text-fg">Question reach and errors</h2>
                   <p className="text-xs text-muted">
-                    Track where respondents progress, hesitate, or abandon your form.
+                    Compare reach, time and validation errors. Branching can skip questions, so fewer views can be intentional.
                   </p>
                 </div>
                 <div className="space-y-2 border-y border-line py-4" data-testid="analytics-dropoff-waterfall">
                   {[
                     { id: "_views", label: "Form viewed", count: telemetry.dropOff.views },
                     { id: "_starts", label: "Form started", count: telemetry.dropOff.starts },
-                    ...telemetry.dropOff.reachByField.map((r) => ({
-                      id: r.fieldId,
-                      label: blockLabelMap.get(r.fieldId) ?? r.fieldId,
-                      count: r.reached,
-                    })),
+                    ...questionReach,
                     { id: "_completions", label: "Submitted", count: telemetry.dropOff.completions },
                   ].map((step) => {
-                    const maxVal = Math.max(
-                      1,
-                      telemetry.dropOff.views,
-                      telemetry.dropOff.starts,
-                      telemetry.dropOff.completions,
-                      ...telemetry.dropOff.reachByField.map((r) => r.reached),
-                    );
-                    const pct = Math.min(100, Math.round((step.count / maxVal) * 100));
-                    const fieldStat = telemetry.fields.find((f) => f.fieldId === step.id);
+                    const pct = Math.min(100, Math.round((step.count / maxReach) * 100));
+                    const fieldStat = fieldStats.get(step.id);
                     return (
-                      <div key={step.id} className="grid grid-cols-[180px_1fr_80px] items-center gap-3 text-xs">
-                        <span className="truncate font-medium text-fg" title={step.label}>
-                          {step.label}
-                        </span>
+                      <div key={step.id} className="grid grid-cols-[minmax(0,1.6fr)_minmax(32px,1fr)_minmax(48px,auto)] items-center gap-3 text-xs">
+                        <div className="min-w-0 [overflow-wrap:anywhere]">
+                          {onEditQuestion && questionById.has(step.id) ?
+                            <button type="button" className="min-h-11 text-left font-medium text-brand hover:underline"
+                              aria-label={`Edit ${step.label}`} onClick={() => onEditQuestion(step.id)}>{step.label} ↗</button>
+                            : <span className="font-medium text-fg">{step.label}</span>}
+                          {!!fieldStat?.errorCount && <p className="text-warn">{fieldStat.errorCount} validation {fieldStat.errorCount === 1 ? "error" : "errors"}</p>}
+                        </div>
                         <div className="h-2.5 overflow-hidden rounded-full bg-fill">
                           <div
                             className="h-full rounded-full bg-brand transition-all"
@@ -738,13 +791,14 @@ export function FormResultsV2Panel({
                     <h2 className="text-sm font-semibold text-fg">Audience breakdown</h2>
                     <p className="text-xs text-muted">Compare traffic across 6 respondent dimensions.</p>
                   </div>
-                  <div className="inline-flex flex-wrap rounded-lg bg-fill p-0.5 text-xs" role="tablist" aria-label="Breakdown dimensions">
+                  <div className="inline-flex flex-wrap rounded-lg bg-fill p-0.5 text-xs" role="tablist" onKeyDown={handleTabKeys} aria-label="Breakdown dimensions">
                     {DIMENSIONS.map((d) => (
                       <button
                         key={d.key}
                         type="button"
                         role="tab"
                         aria-selected={dimension === d.key}
+                        tabIndex={dimension === d.key ? 0 : -1}
                         onClick={() => setDimension(d.key)}
                         className={cn(
                           "rounded-md px-2.5 py-1 font-medium transition-colors",
@@ -804,7 +858,7 @@ export function FormResultsV2Panel({
             </Button>
           </div>
 
-          {insightsQuery.isPending ? (
+          {insightsQuery.isError ? <LoadError onRetry={() => void insightsQuery.refetch()} /> : insightsQuery.isPending ? (
             <div className="space-y-3">
               <Skeleton className="h-20" />
               <Skeleton className="h-44" />
@@ -906,7 +960,7 @@ export function FormResultsV2Panel({
       {/* SUB-TAB 4: PARTIALS */}
       {subTab === "partials" && (
         <div className="space-y-3" data-testid="results-partials-view">
-          {partialsQuery.isPending ? (
+          {partialsQuery.isError ? <LoadError onRetry={() => void partialsQuery.refetch()} /> : partialsQuery.isPending ? (
             <Skeleton className="h-24" />
           ) : (partialsQuery.data?.partials ?? []).length === 0 ? (
             <EmptyState
@@ -938,7 +992,7 @@ export function FormResultsV2Panel({
       {/* SUB-TAB 5: TRASH */}
       {subTab === "trash" && (
         <div className="space-y-3" data-testid="results-trash-view">
-          {trashQuery.isPending ? (
+          {trashQuery.isError ? <LoadError onRetry={() => void trashQuery.refetch()} /> : trashQuery.isPending ? (
             <Skeleton className="h-24" />
           ) : (trashQuery.data?.items ?? []).length === 0 ? (
             <EmptyState
@@ -955,7 +1009,7 @@ export function FormResultsV2Panel({
                       Deleted {timeAgo(item.deletedAt)}
                     </div>
                     <div className="truncate text-muted">
-                      {Object.values(item.answers).map(formatCellValue).filter(Boolean).slice(0, 3).join(" · ") ||
+                      {Object.values(item.answers).map(value => formatCellValue(value)).filter(Boolean).slice(0, 3).join(" · ") ||
                         item.id}
                     </div>
                   </div>
@@ -977,7 +1031,7 @@ export function FormResultsV2Panel({
 
       {/* SINGLE SUBMISSION DETAIL SLIDE-OVER DRAWER */}
       <SlideOverDrawer
-        open={selectedRow !== null}
+        open={!!selectedId}
         onClose={() => setSelectedRow(null)}
         size="lg"
         title="Submission details"
@@ -985,8 +1039,8 @@ export function FormResultsV2Panel({
         testId="submission-detail-drawer"
         footer={
           selectedRow && (
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            <div data-testid="submission-actions" className="flex w-full flex-wrap items-center justify-between gap-2 max-sm:[&_button]:min-h-11">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
                   variant="ghost"
@@ -999,18 +1053,11 @@ export function FormResultsV2Panel({
                 <a
                   href={`/api/forms/${encodeURIComponent(formId)}/v2/responses/${encodeURIComponent(selectedRow.id)}/pdf`}
                   download
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg hover:bg-hover"
+                  className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-xs font-medium text-fg hover:bg-hover max-sm:min-h-11"
                 >
                   <IconFilePdf className="h-3.5 w-3.5" />
-                  Download PDF
+                  <span><span className="max-sm:sr-only">Download </span>PDF</span>
                 </a>
-                {selectedRow.shareToken && (
-                  <CopyButton
-                    value={shareUrlForRow(selectedRow)}
-                    label="Copy Shareable Link"
-                    toastText="Shareable submission link copied"
-                  />
-                )}
               </div>
               <Button
                 size="sm"
@@ -1019,14 +1066,34 @@ export function FormResultsV2Panel({
                 onClick={() => void handleTrashSubmission(selectedRow.id)}
               >
                 <IconTrash className="h-3.5 w-3.5" />
-                Move to Trash
+                <span><span className="max-sm:sr-only">Move to </span>Trash</span>
               </Button>
             </div>
           )
         }
       >
+        {selectedId && !selectedRow && (detail.isError
+          ? <div role="alert"><p className="mb-3">This response could not be opened. It may have been removed.</p><Button onClick={() => void detail.refetch()}>Retry</Button></div>
+          : <Skeleton className="h-28" />)}
         {selectedRow && (
-          <div className="space-y-6">
+          <div className="space-y-6 [overflow-wrap:anywhere]">
+            {selectedRow.reviewContactId && (
+              <div className="rounded-lg border border-line bg-surface p-3 text-sm">
+                This email matches an existing contact. Review the match before scheduling a follow-up.
+                <Link className="flex min-h-11 items-center font-medium text-brand underline"
+                  to={`/app/leads?review=${encodeURIComponent(selectedRow.reviewContactId)}`}>Review duplicate</Link>
+              </div>
+            )}
+            <ResponseActions key={selectedRow.id} contactId={selectedRow.contactId}
+              taskId={selectedRow.entityType === "task" ? selectedRow.entityId : null} formTitle={definition.title}
+              answers={definition.blocks.flatMap(b => {
+                if (!isInputBlock(b.type) || ["hidden", "signature", "file", "payment"].includes(b.type)) return [];
+                const raw = selectedRow.answers[b.id];
+                if (raw == null || (typeof raw === "object" && !Array.isArray(raw))) return [];
+                if (Array.isArray(raw) && raw.some(item => typeof item === "object")) return [];
+                const value = formatCellValue(raw, b.options).trim();
+                return value && !value.startsWith("data:") ? [{ id: b.id, label: b.label || b.id, value }] : [];
+              })} />
             {/* Metadata Grid */}
             <div className="grid grid-cols-2 gap-3 border-y border-line py-3 text-xs sm:grid-cols-3">
               <div>
@@ -1038,7 +1105,7 @@ export function FormResultsV2Panel({
               <div>
                 <div className="text-subtle">Device</div>
                 <div className="mt-0.5 font-medium capitalize text-fg">
-                  {selectedRow.analyticsMeta?.device || "desktop"}
+                  {selectedRow.analyticsMeta?.device || "Unknown"}
                 </div>
               </div>
               <div>
@@ -1062,7 +1129,7 @@ export function FormResultsV2Panel({
               <div>
                 <div className="text-subtle">Verification</div>
                 <div className="mt-0.5 font-medium text-fg">
-                  {selectedRow.isHuman === false ? "Automated / Test" : "Verified Human"}
+                  {selectedRow.isHuman === false ? "Automated / Test" : "No automation detected"}
                 </div>
               </div>
             </div>
@@ -1096,7 +1163,7 @@ export function FormResultsV2Panel({
                       />
                     ) : (
                       <div className="mt-1 whitespace-pre-wrap text-sm text-fg">
-                        {formatCellValue(value) || <span className="text-subtle">No answer</span>}
+                        {formatCellValue(value, questionById.get(key)?.options) || <span className="text-subtle">No answer</span>}
                       </div>
                     )}
                   </div>

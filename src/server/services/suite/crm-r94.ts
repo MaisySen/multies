@@ -6,7 +6,8 @@
  */
 import { and, desc, eq, inArray, isNull, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { bookings, changes, companies, contacts, crmEntries, crmSegments, deals, formSubmissions, forms, meetings, messages } from "../../db/schema";
+import { submissionEvent, submissionContact } from "./response-contact";
+import { bookings, changes, companies, contacts, crmEntries, crmSegments, deals, formSubmissions, forms, leadEvents, meetings, messages } from "../../db/schema";
 import { badRequest, forbidden, notFound } from "../../lib/errors";
 import { addressNeedle, chunkIds, containsLower, endsWithLower, inIds } from "../../lib/sql-chunks";
 import { actorOf, assertWritable, createdBy, isWorkspaceAdmin, iso, parseDate, recordWrite, scopeOf, sortableId, withCaller, type SuiteActor } from "./common";
@@ -158,10 +159,12 @@ async function bookingSource(deps: Deps, orgId: string, s: Subject, cur: Cursor 
 
 async function formSource(deps: Deps, orgId: string, s: Subject, cur: Cursor | null, n: number): Promise<TimelineItem[]> {
   if (!s.contactIds.length) return [];
-  const rows = await deps.db.select({ id: formSubmissions.id, data: formSubmissions.data, createdAt: formSubmissions.createdAt, formId: formSubmissions.formId, entityId: formSubmissions.entityId, name: forms.name, fields: forms.fields })
-    .from(formSubmissions).innerJoin(forms, eq(forms.id, formSubmissions.formId))
-    .where(and(eq(formSubmissions.entityType, "contact"), inIds(formSubmissions.entityId, s.contactIds.slice(0, 200)), eq(formSubmissions.orgId, orgId), afterCur(formSubmissions.createdAt, formSubmissions.id, cur)))
-    .orderBy(desc(formSubmissions.createdAt)).limit(n + 1);
+  const rows = await deps.db.select({ id: formSubmissions.id, data: formSubmissions.data, createdAt: formSubmissions.createdAt, formId: formSubmissions.formId, entityId: contacts.id, name: forms.name, fields: forms.fields })
+    .from(formSubmissions).innerJoin(forms, and(eq(forms.id, formSubmissions.formId), eq(forms.orgId, orgId), isNull(forms.deletedAt)))
+    .leftJoin(leadEvents, submissionEvent)
+    .innerJoin(contacts, submissionContact)
+    .where(and(inIds(contacts.id, s.contactIds.slice(0, 200)), eq(formSubmissions.orgId, orgId), isNull(formSubmissions.deletedAt), afterCur(formSubmissions.createdAt, formSubmissions.id, cur)))
+    .orderBy(desc(formSubmissions.createdAt), desc(formSubmissions.id)).limit(n + 1);
   return rows.map((r) => ({ kind: "form" as const, id: r.id, at: r.createdAt.toISOString(), form: { id: r.id, formId: r.formId, formName: r.name, fields: formFields(r.fields, r.data) }, ...person(s, r.entityId) }));
 }
 

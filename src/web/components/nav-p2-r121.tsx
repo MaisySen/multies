@@ -32,16 +32,19 @@ export function MoreSheet({ sections, counts, active, canPost, onNavigate }: {
 }) {
   const layout = useLayout();
   const [open, setOpen] = useState<SectionId | null>(null);
+  const [returnTo, setReturnTo] = useState<SectionId | null>(null);
   const firstRef = useRef<HTMLElement | null>(null);
   const shown = withoutHidden(sections, layout.railHidden, active).filter((s) => s.id !== "workspace");
+  const pages = shown.flatMap((section) => section.pages);
+  const shortcuts = ["/app/one-inbox", "/app/forms"].flatMap((to) => pages.find((p) => p.to === to) ?? []);
   const settings = sections.find((s) => s.id === "workspace");
   const openSection = open ? sections.find((s) => s.id === open) : null;
-  // Moving in or out of a section's list puts focus on its first control, so a keyboard or screen reader follows.
+  // Back restores focus to the section the person just left.
   useEffect(() => { firstRef.current?.focus(); }, [open]);
   if (openSection) {
     return (
       <nav aria-label={tl("nav", openSection.label)} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3" data-testid="more-section">
-        <button type="button" ref={(el) => { firstRef.current = el; }} onClick={() => setOpen(null)} data-testid="more-back"
+        <button type="button" ref={(el) => { firstRef.current = el; }} onClick={() => { setReturnTo(open); setOpen(null); }} data-testid="more-back"
           className="mb-2 inline-flex min-h-11 items-center gap-1 rounded-lg px-1 text-[16px] text-brand-hover focus-visible:outline-2 focus-visible:outline-brand">
           <IconBack className="h-5 w-5" aria-hidden />All sections
         </button>
@@ -68,6 +71,22 @@ export function MoreSheet({ sections, counts, active, canPost, onNavigate }: {
   }
   return (
     <nav aria-label="App" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3" data-testid="more-sheet">
+      {shortcuts.length > 0 && (
+        <div className="mb-3 flex gap-2">
+          {shortcuts.map((p, i) => {
+            const Icon = NAV_ICONS[p.icon];
+            const count = counts[p.to];
+            return (
+              <NavLink key={p.to} to={p.to} onClick={onNavigate} ref={(el) => { if (i === 0 && !returnTo) firstRef.current = el; }}
+                className="flex min-h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-surface px-2 text-sm font-medium shadow-[var(--shadow-e1)] focus-visible:outline-2 focus-visible:outline-brand active:bg-hover">
+                <Icon className="h-5 w-5 shrink-0 text-brand-hover" aria-hidden />
+                <span className="truncate">{tl("nav", p.label)}</span>
+                {count && <Badge n={count.n} alert={!!count.alert} label={count.label} />}
+              </NavLink>
+            );
+          })}
+        </div>
+      )}
       <ul className="grid grid-cols-3 gap-2" data-testid="more-tiles">
         {shown.map((s, i) => {
           const Icon = NAV_ICONS[s.icon];
@@ -82,7 +101,7 @@ export function MoreSheet({ sections, counts, active, canPost, onNavigate }: {
             {b.n > 0 && <span data-badge={fmt(b.n)} className={cn("absolute right-1.5 top-1.5 min-w-[18px] rounded-full px-1 text-center text-[11px] font-semibold leading-[18px] tabular-nums before:content-[attr(data-badge)]",
               b.alert ? "bg-brand text-brand-fg" : "bg-fill text-muted")} aria-hidden />}
           </>);
-          const ref = (el: HTMLElement | null) => { if (i === 0) firstRef.current = el; };
+          const ref = (el: HTMLElement | null) => { if (returnTo === s.id || (!returnTo && !shortcuts.length && i === 0)) firstRef.current = el; };
           return (
             <li key={s.id}>
               {s.pages.length > 1

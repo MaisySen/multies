@@ -865,7 +865,7 @@ export function LeadDetailPanel({
   const phoneDisplay = contact.phoneE164 || contact.phone || "";
   const hasPhone = Boolean(phoneDisplay || contact.whatsappId);
   const hasEmail = Boolean(contact.email);
-  const presets = useMemo(() => followUpPresets(new Date(), followUpHour), [followUpHour]);
+  const presets = followUpPresets(new Date(), followUpHour);
 
   const openQuickSend = (tab: QuickSendTab, chan?: QuickSendChannel) => {
     setQuickSendTab(tab);
@@ -1007,7 +1007,7 @@ export function LeadDetailPanel({
       button={() => (
         <span
           className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:bg-hover",
+            "inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors hover:bg-hover",
             followUpSummary?.overdue
               ? "border-bad/35 bg-bad-soft/40 text-bad"
               : followUpSummary?.today
@@ -1020,14 +1020,14 @@ export function LeadDetailPanel({
         </span>
       )}
     >
-      <div className="space-y-3" data-testid="follow-up-popover">
+      <div className="max-h-[70dvh] space-y-3 overflow-y-auto" data-testid="follow-up-popover">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-fg">Schedule follow-up</span>
           <Select
             aria-label="Follow-up time"
             value={String(followUpHour)}
             onChange={(e) => setFollowUpHour(Number(e.target.value))}
-            className="h-7 !w-28 py-0 text-xs"
+            className="min-h-11 !w-28 py-0 text-sm"
           >
             {FOLLOW_UP_HOURS.map((h) => (
               <option key={h.hour} value={h.hour}>
@@ -1043,8 +1043,11 @@ export function LeadDetailPanel({
               key={p.id}
               type="button"
               disabled={followUpMutation.isPending}
-              onClick={() => followUpMutation.mutate(p.iso)}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-hover"
+              onClick={() => {
+                const fresh = followUpPresets(new Date(), followUpHour).find(option => option.id === p.id);
+                if (fresh) followUpMutation.mutate(fresh.iso);
+              }}
+              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-hover"
             >
               <span className="font-medium text-fg">{p.label}</span>
               <span className="text-[11px] text-subtle">{p.sublabel}</span>
@@ -1059,18 +1062,20 @@ export function LeadDetailPanel({
               aria-label="Custom follow-up date"
               value={customFollowUpDate}
               onChange={(e) => setCustomFollowUpDate(e.target.value)}
-              className="h-7 text-xs"
+              className="min-h-11 min-w-0 flex-1 text-sm"
             />
             <Button
               size="sm"
               variant="secondary"
-              className="h-7 px-2.5 text-xs"
+              className="min-h-11 min-w-11 px-2.5 text-sm"
               disabled={!customFollowUpDate || followUpMutation.isPending}
               onClick={() => {
                 const parsed = new Date(customFollowUpDate);
-                if (!Number.isNaN(parsed.getTime())) {
-                  followUpMutation.mutate(parsed.toISOString());
+                if (!(parsed.getTime() > Date.now())) {
+                  toast.error("Choose a future follow-up date and time.");
+                  return;
                 }
+                followUpMutation.mutate(parsed.toISOString());
               }}
             >
               Set
@@ -1081,7 +1086,7 @@ export function LeadDetailPanel({
               type="button"
               disabled={followUpMutation.isPending}
               onClick={() => followUpMutation.mutate(null)}
-              className="mt-2 w-full rounded-lg px-2 py-1.5 text-center text-xs font-medium text-bad transition-colors hover:bg-bad-soft"
+              className="mt-2 min-h-11 w-full rounded-lg px-2 py-1.5 text-center text-sm font-medium text-bad transition-colors hover:bg-bad-soft"
             >
               Clear follow-up
             </button>

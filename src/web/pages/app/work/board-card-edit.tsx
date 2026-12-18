@@ -17,7 +17,7 @@ import { isAgentLike, PRIORITY_COLOR, PRIORITY_LABEL, dueLabel, isOverdue, useAs
 
 const keep = { onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation(), onPointerDown: (e: React.PointerEvent) => e.stopPropagation() };
 const PRIORITIES: Priority[] = ["urgent", "high", "medium", "low", "none"];
-const chip = "inline-flex h-6 shrink-0 items-center whitespace-nowrap gap-1 rounded-md px-1.5 text-[11.5px] text-subtle transition-colors duration-100 hover:bg-hover hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand motion-reduce:transition-none";
+const chip = "inline-flex h-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center shrink-0 items-center whitespace-nowrap gap-1 rounded-md px-1.5 text-[11.5px] text-subtle transition-colors duration-100 hover:bg-hover hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand motion-reduce:transition-none";
 
 export function CardTitle({ t, onOpen }: { t: Task; onOpen?: () => void }) {
   const qc = useQueryClient();
@@ -93,10 +93,10 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
     save({ assignees: nextKeys }, (x) => ({ ...x, assignees: nextList, assignee: nextList[0] ?? null, assigneeId: nextKeys[0] ?? null }));
   };
   return (
-    <span {...keep} className="flex items-center gap-0.5" data-testid="card-quick-edits">
+    <span {...keep} className="flex min-w-0 flex-wrap items-center gap-0.5" data-testid="card-quick-edits">
       {/* The column already says the status, so its chip shows on hover or keyboard focus only (no extra ink at rest). */}
-      <span className="hidden group-focus-within:inline-flex group-hover:inline-flex">
-      <Menu align="start" label={`Status: ${t.statusName}`} trigger={
+      <span className="hidden pointer-coarse:inline-flex group-focus-within:inline-flex group-hover:inline-flex">
+      <Menu align="start" label={`Status: ${t.statusName} — ${t.title}`} trigger={
         <button type="button" className={chip} title={t.statusName} data-testid="card-status"><span className="h-2.5 w-2.5 rounded-full border-2" style={{ borderColor: t.statusColor }} /></button>}>
         {project.statuses.map((s) => (
           <MenuItem key={s.id} onSelect={() => s.id !== t.statusId && save({ statusId: s.id }, (x) => ({ ...x, statusId: s.id, statusName: s.name, statusColor: s.color, status: s.category }), `Moved to ${s.name}`)}
@@ -106,7 +106,7 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
         ))}
       </Menu>
       </span>
-      <Menu align="start" label={`Priority: ${PRIORITY_LABEL[t.priority]}`} trigger={
+      <Menu align="start" label={`Priority: ${PRIORITY_LABEL[t.priority]} — ${t.title}`} trigger={
         <button type="button" className={cn(chip, t.priority !== "none" && PRIORITY_COLOR[t.priority])} data-testid="card-priority">
           <IconFlag className="h-3 w-3" />{t.priority !== "none" && <span>{PRIORITY_LABEL[t.priority]}</span>}
         </button>}>
@@ -117,7 +117,7 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
         ))}
       </Menu>
       <span className="relative">
-        <button type="button" className={cn(chip, isOverdue(t) && "text-bad")} aria-label={t.due ? `Due ${dueLabel(t.due)}, change` : "Set a due date"} aria-expanded={dueOpen} onClick={() => setDueOpen((o) => !o)} data-testid="card-due">
+        <button type="button" className={cn(chip, isOverdue(t) && "text-bad")} aria-label={`${t.due ? `Due ${dueLabel(t.due)}, change` : "Set a due date"} for ${t.title}`} aria-expanded={dueOpen} onClick={() => setDueOpen((o) => !o)} data-testid="card-due">
           <IconCalendar className="h-3 w-3" />{t.due && <span>{dueLabel(t.due)}</span>}
         </button>
         {dueOpen && (
@@ -133,7 +133,7 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
           them as a whole word (WCAG 2.5.3). Not in brackets: axe drops parenthetical text before it compares, which is why
           R43's "Assignee: Ann Brown (AB)" still failed. */}
       <span ref={assignRef} className="relative">
-        <button type="button" className={chip} aria-label={assignLabel} aria-expanded={assignOpen} aria-haspopup="listbox" onClick={() => setAssignOpen((o) => !o)} data-testid="card-assignee">
+        <button type="button" className={chip} aria-label={`${assignLabel} — ${t.title}`} aria-expanded={assignOpen} aria-haspopup="listbox" onClick={() => setAssignOpen((o) => !o)} data-testid="card-assignee">
           {currentAssignees.length > 1 ? (
             <span className="inline-flex items-center">
               {currentAssignees.slice(0, 3).map((a, i) => (

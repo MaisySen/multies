@@ -7,6 +7,10 @@
  * - Logic DAG Simulator, Connect (1-click Integrations, Actions, Webhooks, Tracking/SEO/Reminders), Results (QuietMetricStrip, Favorites, 30-day Chart, 6 Dimensions, Smart Insights)
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EditorExit } from "../../editor-exit";
+import { useDialogs } from "@/web/components/ui/confirm";
+import { handleTabKeys } from "@/web/lib/tab-keys";
+import { useMediaQuery } from "@/web/lib/use-compact";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -154,7 +158,7 @@ function cleanBlockReferences(def: FormDefinitionV2, blockId: string): FormDefin
 export function FormStudioV2Page() {
   const { id: formId = "" } = useParams();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const qc = useQueryClient();
 
   const formQuery = useQuery({
@@ -170,10 +174,20 @@ export function FormStudioV2Page() {
   const [dirty, setDirty] = useState(false);
 
   const initialTabParam = searchParams.get("tab");
-  const [tab, setTab] = useState<StudioTab>(() => initialStudioTab(initialTabParam));
+  const tab = initialStudioTab(initialTabParam);
+  const setTab = (id: StudioTab) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("tab", id);
+    if (id !== "results") next.delete("response");
+    setSearchParams(next, { replace: true, preventScrollReset: true });
+  };
   const [canvasMode, setCanvasMode] = useState<CanvasMode>("document");
-  const [outlineOpen, setOutlineOpen] = useState(true);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const compact = useMediaQuery("(max-width: 63.999rem)");
+  const [outlinePinned, setOutlinePinned] = useState(true);
+  const [inspectorPinned, setInspectorPinned] = useState(true);
+  const [panel, setPanel] = useState<"outline" | "inspector" | null>(initialTabParam === "theme" ? "inspector" : null);
+  const outlineOpen = compact ? panel === "outline" : outlinePinned;
+  const inspectorOpen = compact ? panel === "inspector" : inspectorPinned;
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>(() =>
     initialTabParam === "theme" ? "design" : "question",
   );
@@ -203,6 +217,9 @@ export function FormStudioV2Page() {
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
   const [reviewBanner, setReviewBanner] = useState<string | null>(null);
 
+  const { confirm, dialogs } = useDialogs();
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [trashed, setTrashed] = useState(false);
   const savingRef = useRef(false);
   const definitionRef = useRef(definition);
   const draftVersionRef = useRef(draftVersion);
@@ -221,6 +238,7 @@ export function FormStudioV2Page() {
     setUndoStack([]);
     setPublishIssues([]);
     setConflictMsg(null);
+    setSaveError(null);
   }, [formQuery.data, hydratedId]);
 
   const handleRemoteChange = useCallback((remoteDef: FormDefinitionV2) => {
@@ -264,6 +282,7 @@ export function FormStudioV2Page() {
       if (!formId || savingRef.current) return false;
       savingRef.current = true;
       setSaving(true);
+      setSaveError(null);
       setConflictMsg(null);
       try {
         const snapshotToSave = definitionRef.current;
@@ -290,8 +309,8 @@ export function FormStudioV2Page() {
           setConflictMsg(
             err.message || "Another session saved a newer draft version. Reload to fetch the latest draft.",
           );
-        } else if (!opts.silent) {
-          showError(err as Error);
+        } else {
+          setSaveError("Couldn’t save the draft. Your edits are still here. Check your connection and retry.");
         }
         return false;
       } finally {
@@ -304,26 +323,18 @@ export function FormStudioV2Page() {
 
   // Debounced 1.5s autosave
   useEffect(() => {
-    if (!dirty || !hydratedId || saving || publishing || conflictMsg) return;
+    if (!dirty || !hydratedId || saving || publishing || conflictMsg || saveError || trashed) return;
     const timer = window.setTimeout(() => {
       void saveDraft({ silent: true });
     }, AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [dirty, definition, hydratedId, saving, publishing, conflictMsg, saveDraft]);
+  }, [dirty, definition, hydratedId, saving, publishing, conflictMsg, saveDraft, saveError, trashed]);
 
-  // Warn before closing with unsaved edits
-  useEffect(() => {
-    if (!dirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty]);
+  const exitGuard = <EditorExit pending={dirty && !trashed} error={conflictMsg || saveError}
+    retry={conflictMsg ? undefined : () => void saveDraft({ silent: true })} />;
 
   const handlePublish = async () => {
-    if (!formId) return;
+    if (!formId || publishing || savingRef.current || conflictMsg) return;
     const localIssues = validateDefinitionV2(definition, { forPublish: true });
     if (localIssues.length > 0) {
       setPublishIssues(localIssues);
@@ -337,6 +348,10 @@ export function FormStudioV2Page() {
       if (dirty) {
         const ok = await saveDraft({ silent: true });
         if (!ok) return;
+        if (definition !== definitionRef.current) {
+          toast.info("The draft changed while saving. Review the latest edits before publishing.");
+          return;
+        }
       }
       const res = await api.post<{ publishedVersion: number; versionId: string }>(
         `/forms/${encodeURIComponent(formId)}/v2/publish`,
@@ -358,6 +373,8 @@ export function FormStudioV2Page() {
 
   const handleRestoreVersion = async (ver: number) => {
     if (!formId) return;
+    if (savingRef.current || publishing) return;
+    if (!(await confirm({ title: `Restore version ${ver}?`, description: "This replaces the current draft. The published form stays live.", confirmLabel: "Restore draft" }))) return;
     setRestoringVersion(ver);
     try {
       const res = await api.post<{ draftVersion: number; restoredFrom: number }>(
@@ -369,6 +386,8 @@ export function FormStudioV2Page() {
       setDraftVersion(res.draftVersion);
       setPublishedVersion(fresh.publishedVersion);
       setDirty(false);
+      setSaveError(null);
+      setConflictMsg(null);
       collab.broadcastDefinition(fresh.definition);
       toast.success(`Restored v${ver} into draft v${res.draftVersion}`);
       void qc.invalidateQueries({ queryKey: ["form-v2-versions", formId] });
@@ -435,9 +454,11 @@ export function FormStudioV2Page() {
   };
 
   const handleTrashForm = async () => {
-    if (!formId) return;
+    if (!formId || savingRef.current || publishing) return;
+    if (!(await confirm({ title: "Move this form to Trash?", description: "People will no longer be able to respond. Unsaved edits will be lost.", confirmLabel: "Move to Trash", tone: "danger" }))) return;
     try {
       await api.post(`/forms/${encodeURIComponent(formId)}/v2/trash`, {});
+      setTrashed(true);
       toast.success("Form moved to Trash");
       void qc.invalidateQueries({ queryKey: ["forms"] });
       void navigate("/app/forms");
@@ -447,9 +468,10 @@ export function FormStudioV2Page() {
   };
 
   const reloadFromServer = async () => {
-    setHydratedId(null);
-    setConflictMsg(null);
-    await formQuery.refetch();
+    if (!(await confirm({ title: "Reload the latest draft?", description: "This discards your unsaved changes on this device.", confirmLabel: "Discard and reload", tone: "danger" }))) return;
+    const result = await formQuery.refetch();
+    if (result.error) showError(result.error);
+    else setHydratedId(null);
   };
 
   const studioTabs = useMemo<Array<{ id: StudioTab; label: string; srSuffix?: string }>>(
@@ -482,6 +504,15 @@ export function FormStudioV2Page() {
   const meta = formQuery.data;
   const translationsMap = parseTranslationsMapSafe(meta.settings.translationsJson);
 
+  const editQuestion = (id: string) => {
+    setFullPreviewOpen(false);
+    setTab("build");
+    setSelectedBlockId(id);
+    setInspectorTab("question");
+    setInspectorPinned(true);
+    setPanel(compact ? "inspector" : null);
+  };
+
   const isPublishedLive = publishedVersion > 0 && !dirty && draftVersion <= publishedVersion;
   const statusLabel = saving
     ? "Saving..."
@@ -491,21 +522,29 @@ export function FormStudioV2Page() {
         ? "Draft changes"
         : "Draft";
 
+  const saveWarning = saveError && (
+    <div role="alert" className="flex shrink-0 items-center justify-between gap-3 bg-bad-soft px-3 py-2 text-sm text-bad">
+      <span>{saveError}</span>
+      <Button variant="secondary" onClick={() => void saveDraft()}>Retry</Button>
+    </div>
+  );
+
   // Full-Canvas Interactive Preview Mode
   if (fullPreviewOpen) {
     return (
-      <div className="flex min-h-full flex-col bg-bg" data-testid="form-studio-full-preview">
-        <header className="sticky top-0 z-20 flex h-[52px] items-center justify-between gap-3 border-b border-line bg-surface px-4">
-          <div className="flex min-w-0 items-center gap-2">
+      <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-bg" data-testid="form-studio-full-preview">
+        {exitGuard}{saveWarning}
+        <header className="sticky top-0 z-20 flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-x-3 border-b border-line bg-surface px-3 max-sm:[&_button]:min-h-11">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <Button size="sm" variant="ghost" onClick={() => setFullPreviewOpen(false)}>
               <IconBack className="h-3.5 w-3.5" />
               Back to editor
             </Button>
-            <span className="text-line-strong">/</span>
-            <span className="truncate text-xs font-medium text-fg">{definition.title || meta.name}</span>
+            <span className="hidden text-line-strong sm:inline">/</span>
+            <span className="hidden truncate text-xs font-medium text-fg sm:inline">{definition.title || meta.name}</span>
           </div>
           <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-lg bg-fill p-0.5 text-xs">
+            <div className="hidden rounded-lg bg-fill p-0.5 text-xs sm:inline-flex">
               <button
                 type="button"
                 onClick={() => setPreviewDevice("desktop")}
@@ -539,7 +578,8 @@ export function FormStudioV2Page() {
           </div>
         </header>
 
-        <div className="flex flex-1 justify-center p-4 sm:p-8">
+        <p className="bg-brand-soft px-3 py-2 text-center text-sm text-fg">Preview only. Answers won’t be submitted.</p>
+        <div className="flex flex-1 justify-center p-2 sm:p-8">
           <div
             className={cn(
               "w-full overflow-hidden rounded-2xl border border-line bg-surface shadow-sm transition-all",
@@ -548,6 +588,7 @@ export function FormStudioV2Page() {
           >
             <UnifiedFormRenderer
               key={`full-${previewResetKey}`}
+              onEditQuestion={editQuestion}
               slug={meta.slug}
               definition={definition}
               translations={translationsMap}
@@ -563,18 +604,18 @@ export function FormStudioV2Page() {
 
   return (
     <div className="studio-warm-shell flex h-full min-h-0 flex-col overflow-hidden" data-testid="form-studio-v2">
-      {/* SINGLE CALM 52px IMMERSIVE STUDIO HEADER */}
-      <header className="z-20 flex h-[52px] shrink-0 items-center justify-between gap-3 border-b border-line/80 bg-[var(--studio-bg)] px-3 sm:px-4">
+      {dialogs}{exitGuard}{saveWarning}
+      <header className="z-20 flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-line/80 bg-[var(--studio-bg)] px-2 sm:px-3 xl:h-[52px] xl:flex-nowrap">
         {/* Left: Multies Logo + Back + Outline Toggle + Inline Title + Whisper Status */}
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="flex min-h-11 min-w-0 flex-1 items-center gap-1 max-sm:basis-full">
           <img
             src="/brand/multies-logo-512.png"
             alt="Multies"
-            className="mr-0.5 h-6 w-6 shrink-0 rounded-md object-contain"
+            className="mr-0.5 hidden h-6 w-6 shrink-0 rounded-md object-contain 2xl:block"
           />
           <Link
             to="/app/forms"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg max-xl:h-11 max-xl:w-11"
             aria-label="Back to forms"
             title="Back to forms"
           >
@@ -584,9 +625,10 @@ export function FormStudioV2Page() {
           {tab === "build" && (
             <button
               type="button"
-              onClick={() => setOutlineOpen((v) => !v)}
+              aria-pressed={outlineOpen}
+              onClick={() => compact ? setPanel(outlineOpen ? null : "outline") : setOutlinePinned((v) => !v)}
               className={cn(
-                "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
+                "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors max-xl:h-11 max-xl:w-11",
                 outlineOpen ? "bg-fill/80 text-fg" : "text-muted hover:bg-hover hover:text-fg",
               )}
               aria-label="Toggle outline rail"
@@ -604,11 +646,12 @@ export function FormStudioV2Page() {
             value={definition.title}
             onChange={(e) => commitDefinition({ ...definition, title: e.target.value }, { recordUndo: false })}
             aria-label="Studio form title"
-            className="min-w-[100px] max-w-[260px] truncate rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[14px] font-semibold tracking-tight text-fg transition-colors hover:border-line/80 focus:border-brand focus:bg-surface focus:outline-none"
+            className="min-w-0 max-w-[260px] flex-1 truncate max-sm:h-11 max-sm:text-base rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[14px] font-semibold tracking-tight text-fg transition-colors hover:border-line/80 focus:border-brand focus:bg-surface focus:outline-none"
           />
 
           <span
-            className="hidden shrink-0 items-center gap-1.5 pl-1 text-[11.5px] font-medium text-subtle sm:inline-flex"
+            role="status"
+            className="inline-flex shrink-0 items-center gap-1.5 pl-1 text-[11.5px] font-medium text-subtle sm:max-lg:hidden"
             data-testid="version-pill"
           >
             <span
@@ -626,7 +669,8 @@ export function FormStudioV2Page() {
           role="tablist"
           data-tab-style="underline"
           aria-label="Form studio sections"
-          className="flex shrink-0 items-center gap-1"
+          onKeyDown={handleTabKeys}
+          className="order-last flex shrink-0 basis-full items-center justify-center xl:order-none xl:basis-auto"
         >
           {studioTabs.map((t) => {
             const active = tab === t.id;
@@ -636,9 +680,10 @@ export function FormStudioV2Page() {
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setTab(t.id)}
+                tabIndex={active ? 0 : -1}
+                onClick={() => { setTab(t.id); setPanel(null); }}
                 className={cn(
-                  "relative flex h-[52px] items-center px-3.5 text-[13px] transition-colors",
+                  "relative flex h-11 flex-1 items-center justify-center px-1 text-[13px] transition-colors sm:px-3.5 xl:h-[52px]",
                   active ? "font-semibold text-fg" : "font-medium text-muted hover:text-fg",
                 )}
                 data-testid={`studio-tab-${t.id}`}
@@ -652,13 +697,14 @@ export function FormStudioV2Page() {
         </nav>
 
         {/* Right: Inspector Toggle, AI Copilot, Preview, Share, Publish, Overflow */}
-        <div className="flex flex-1 items-center justify-end gap-1.5">
+        <div className="flex shrink-0 items-center justify-end gap-1.5 max-sm:w-full max-sm:justify-between max-sm:gap-0 max-xl:[&>button]:min-h-11 max-xl:[&>button]:min-w-11 max-xl:[&>button]:px-2">
           {tab === "build" && (
             <button
               type="button"
-              onClick={() => setInspectorOpen((v) => !v)}
+              aria-pressed={inspectorOpen}
+              onClick={() => compact ? setPanel(inspectorOpen ? null : "inspector") : setInspectorPinned((v) => !v)}
               className={cn(
-                "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
+                "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors max-xl:h-11 max-xl:w-11",
                 inspectorOpen ? "bg-fill/80 text-fg" : "text-muted hover:bg-hover hover:text-fg",
               )}
               aria-label="Toggle right inspector"
@@ -674,10 +720,12 @@ export function FormStudioV2Page() {
             variant={aiOpen ? "secondary" : "ghost"}
             onClick={() => setAiOpen((v) => !v)}
             className="text-xs"
+            aria-label="AI Copilot"
+            title="AI Copilot"
             data-testid="studio-ai-toggle"
           >
             <IconSparkle className="h-3.5 w-3.5 text-brand-hover" />
-            <span className="hidden lg:inline">AI Copilot</span>
+            <span className="hidden 2xl:inline">AI Copilot</span>
           </Button>
 
           <Button
@@ -685,6 +733,8 @@ export function FormStudioV2Page() {
             variant="ghost"
             onClick={() => setFullPreviewOpen(true)}
             className="text-xs"
+            aria-label="Preview"
+            title="Preview"
             data-testid="studio-preview-btn"
           >
             <IconEye className="h-3.5 w-3.5" />
@@ -696,6 +746,8 @@ export function FormStudioV2Page() {
             variant="secondary"
             onClick={() => setShareOpen(true)}
             className="text-xs"
+            aria-label="Share"
+            title="Share"
             data-testid="studio-share-btn"
           >
             <IconShare className="h-3.5 w-3.5" />
@@ -706,6 +758,7 @@ export function FormStudioV2Page() {
             size="sm"
             variant="primary"
             loading={publishing}
+            disabled={saving || !!conflictMsg || restoringVersion !== null}
             onClick={() => void handlePublish()}
             className="!bg-fg !text-bg shadow-xs hover:opacity-90"
             data-testid="studio-publish-btn"
@@ -749,7 +802,7 @@ export function FormStudioV2Page() {
               Export JSON
             </MenuItem>
             <MenuItem icon={<IconTrash />} danger onSelect={() => void handleTrashForm()}>
-              Delete form
+              Move to Trash
             </MenuItem>
           </Menu>
         </div>
@@ -814,6 +867,12 @@ export function FormStudioV2Page() {
         {/* TAB 1: SPATIAL 3-PANE BUILD WORKSPACE */}
         {tab === "build" && (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+            {compact && panel && (
+              <div className="flex shrink-0 items-center justify-between border-b border-line bg-surface px-3 text-sm">
+                <strong>{outlineOpen ? "Questions" : "Question settings"}</strong>
+                <Button variant="ghost" size="sm" className="min-h-11" onClick={() => setPanel(null)}>Back to canvas</Button>
+              </div>
+            )}
             {/* Left Outline Rail (240px, collapsible) */}
             {outlineOpen && (
               <OutlineRail
@@ -822,6 +881,7 @@ export function FormStudioV2Page() {
                 onSelectBlock={(id) => {
                   setSelectedBlockId(id);
                   setInspectorTab("question");
+                  setPanel(null);
                 }}
                 onChangeBlocks={(blocks) => commitDefinition({ ...definition, blocks })}
                 onRequestDeleteBlock={(block) => void handleRequestDeleteBlock(block)}
@@ -832,6 +892,7 @@ export function FormStudioV2Page() {
             <section
               className={cn(
                 "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden transition-colors",
+                compact && panel && "hidden",
                 canvasMode === "document" ? "bg-[var(--studio-paper)]" : "studio-dot-grid",
               )}
               aria-label="Form canvas"
@@ -999,6 +1060,7 @@ export function FormStudioV2Page() {
         {tab === "results" && (
           <div className="min-h-0 flex-1 overflow-y-auto bg-bg">
             <FormResultsV2Panel
+              onEditQuestion={editQuestion}
               formId={formId}
               definition={definition}
               onShare={() => setShareOpen(true)}

@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useShield } from "@/web/lib/use-shield";
+import { formElapsedMs, useShield } from "@/web/lib/use-shield";
 import { pickHidden } from "@/shared/forms-plus";
 import { api, ApiError } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
@@ -227,7 +227,7 @@ export function PublicFormTd2({ slug, form, oneAtATime: forceOne, embed }: { slu
     try {
       const sendable = Object.fromEntries(Object.entries(all).filter(([k]) => states.shown.has(k) && !states.disabled.has(k)));
       const hidden = form.plus ? pickHidden(form.plus.hiddenFields, new URLSearchParams(window.location.search)) : undefined;
-      const r = await shield.send((sh) => api.post<{ ok: boolean; message: string }>(`/public/forms/${slug}`, { ...td7Body(slug), answers: sendable, website: trap, elapsedMs: Date.now() - opened.current, hidden, shield: sh ? { ...sh, hp: trap } : undefined }));
+      const r = await shield.send(async (sh) => api.post<{ ok: boolean; message: string }>(`/public/forms/${slug}`, { ...td7Body(slug), answers: sendable, website: trap, elapsedMs: await formElapsedMs(opened.current), hidden, shield: sh ? { ...sh, hp: trap } : undefined }));
       setDone(r.message);
       void qc.invalidateQueries({ queryKey: ["public-form", slug] });
     } catch (e) {

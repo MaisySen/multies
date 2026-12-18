@@ -45,7 +45,7 @@ export interface Comment { id: string; body: string; author: { type: string; id:
 export interface ActivityEntry { id: string; actor: { type: string; id: string | null; name: string | null }; verb: string; data: Record<string, unknown>; at: string }
 export interface ThreadMessage { id: string; mailboxId: string; direction: "inbound" | "outbound"; from: { address: string; name: string }; subject: string; date: string; latestText: string; byAgent: boolean }
 export interface Contact {
-  id: string; name: string; email: string; phone: string | null; title: string | null; notes: string; source: string;
+  id: string; name: string; displayName?: string | null; email: string; phone: string | null; title: string | null; notes: string; source: string;
   company: { id: string; name: string; domain: string | null } | null; ownerUserId?: string | null; messageCount: number; firstContactAt: string | null; lastContactAt: string | null; version: number;
 }
 export interface TaskDetail {

@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { api, ApiError, errorMessage } from "@/web/lib/api";
-import { useShield } from "@/web/lib/use-shield";
+import { formElapsedMs, useShield } from "@/web/lib/use-shield";
 import { Logo } from "@/web/components/logo";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
@@ -94,6 +94,7 @@ export interface UnifiedFormRendererProps {
   hasPassword?: boolean;
   onUnlocked?: (res: { definition: FormDefinitionV2; translations?: FormTranslationsMap; password: string }) => void;
   onSubmitted?: (result: UnifiedSubmitResult) => void;
+  onEditQuestion?: (id: string) => void;
 }
 
 interface QueuedSubmission {
@@ -190,13 +191,25 @@ function readLocalJson<T>(key: string): T | null {
   }
 }
 
-function writeLocalJson(key: string, value: unknown): void {
-  if (typeof window === "undefined") return;
+function writeLocalJson(key: string, value: unknown): boolean {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    // Storage quota or private browsing; ignore gracefully.
+    return false;
   }
+}
+
+// Keep uploads, signatures, payments and inactive branches out of shareable drafts.
+function resumableAnswers(blocks: FormBlockV2[], answers: Record<string, unknown>) {
+  const result: Record<string, unknown> = {};
+  for (const block of blocks) {
+    if (["file", "signature", "payment", "hidden"].includes(block.type)) continue;
+    for (const key of [block.id, block.id + "__other"]) {
+      if (Object.hasOwn(answers, key)) result[key] = answers[key];
+    }
+  }
+  return result;
 }
 
 function removeLocalKey(key: string): void {
@@ -473,7 +486,53 @@ function groupBlocksIntoRows(blocks: FormBlockV2[]): DocumentRowGroup[] {
   return rows;
 }
 
-export function UnifiedFormRenderer({
+// Reminder links carry a signed server token. Resolve it before mounting the
+// editor so an outstanding restore can never replace a respondent's edits.
+export function UnifiedFormRenderer(props: UnifiedFormRendererProps) {
+  const [token, setToken] = useState(() => {
+    if (typeof window === "undefined" || props.previewMode || props.locked || props.hasPassword || props.isClosed) return null;
+    const value = parseHashParams(window.location.hash).get("resume");
+    return value?.startsWith("fpt_") && value.includes(".") ? value : null;
+  });
+  const [restored, setRestored] = useState<Record<string, unknown> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const { slug } = props;
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    void api.post<{ answers: Record<string, unknown> }>(
+      `/public/forms/${encodeURIComponent(slug)}/v2/partial/load`, { resume: token }, { background: true },
+    ).then(({ answers }) => { if (active) setRestored(answers); })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [attempt, slug, token]);
+
+  if (token && !restored) {
+    return <div className="mx-auto max-w-lg space-y-4 p-6 text-fg">
+      {failed ? <>
+        <p role="alert">Could not restore your answers. Check your connection or try a newer link.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => { setFailed(false); setAttempt((n) => n + 1); }}>Try again</Button>
+          <Button variant="secondary" onClick={() => {
+            const url = new URL(window.location.href);
+            const params = parseHashParams(url.hash);
+            params.delete("resume");
+            url.hash = params.toString();
+            window.history.replaceState(window.history.state, "", url);
+            setRestored({});
+            setToken(null);
+          }}>Start fresh</Button>
+        </div>
+      </> : <p role="status">Restoring your answers…</p>}
+    </div>;
+  }
+  return <FormSession {...props} restored={restored} resumeToken={token} />;
+}
+
+function FormSession({
+  restored: savedProgress,
+  resumeToken,
   slug,
   definition,
   hidden: hiddenProp,
@@ -489,7 +548,8 @@ export function UnifiedFormRenderer({
   hasPassword: hasPasswordProp,
   onUnlocked,
   onSubmitted,
-}: UnifiedFormRendererProps) {
+  onEditQuestion,
+}: UnifiedFormRendererProps & { restored: Record<string, unknown> | null; resumeToken: string | null }) {
   const [unlockedDef, setUnlockedDef] = useState<FormDefinitionV2 | null>(null);
   const [verifiedPassword, setVerifiedPassword] = useState<string | null>(null);
   const [passwordInput, setPasswordInput] = useState("");
@@ -586,19 +646,16 @@ export function UnifiedFormRenderer({
   }, [effectiveDef.blocks, hiddenProp]);
 
   // Initial answers from #resume= hash, localStorage draft, and URL prefill_<id>
+  const allowResume = settings.allowSaveResume && !previewMode && !hasPasswordProp && !lockedProp;
   const [answers, setAnswers] = useState<Record<string, unknown>>(() => {
-    const saved = previewMode ? null : readLocalJson<Record<string, unknown>>(draftStorageKey(slug));
-    const base: Record<string, unknown> = saved && typeof saved === "object" ? { ...saved } : {};
-    if (typeof window !== "undefined") {
-      if (!previewMode) {
-        const hashParams = parseHashParams(window.location.hash);
-        const resumeToken = hashParams.get("resume");
-        if (resumeToken) {
-          const restored = decodeResumePayload(resumeToken);
-          if (restored) {
-            Object.assign(base, restored);
-          }
-        }
+    const base: Record<string, unknown> = {};
+    if (typeof window !== "undefined" && !previewMode) {
+      if (savedProgress) {
+        Object.assign(base, resumableAnswers(definition.blocks, savedProgress));
+      } else if (allowResume) {
+        const token = parseHashParams(window.location.hash).get("resume");
+        const restored = token ? decodeResumePayload(token) : readLocalJson<Record<string, unknown>>(draftStorageKey(slug));
+        if (restored && typeof restored === "object") Object.assign(base, resumableAnswers(definition.blocks, restored));
       }
       const sp = new URLSearchParams(window.location.search);
       for (const b of definition.blocks) {
@@ -622,12 +679,18 @@ export function UnifiedFormRenderer({
     typeof navigator === "undefined" ? true : navigator.onLine !== false,
   );
   const [queued, setQueued] = useState<QueuedSubmission | null>(() =>
-    previewMode ? null : readLocalJson<QueuedSubmission>(queueStorageKey(slug)),
+    previewMode || lockedProp || !settings.allowOfflineQueue ? null : readLocalJson<QueuedSubmission>(queueStorageKey(slug)),
   );
   const [reducedMotion, setReducedMotion] = useState(false);
   const [uploadingBlocks, setUploadingBlocks] = useState<Record<string, boolean>>({});
   const [verifiedEmails, setVerifiedEmails] = useState<Record<string, string>>({});
   const [resumeCopied, setResumeCopied] = useState(false);
+  const [resumeFallback, setResumeFallback] = useState<string | null>(null);
+  useEffect(() => {
+    setResumeFallback(null);
+    setResumeCopied(false);
+  }, [answers]);
+  const sending = useRef(false);
   const [abuseOpen, setAbuseOpen] = useState(false);
   const [abuseReason, setAbuseReason] = useState<string>(ABUSE_REASONS[0]);
   const [abuseDetails, setAbuseDetails] = useState("");
@@ -641,7 +704,9 @@ export function UnifiedFormRenderer({
   const focusTimesRef = useRef<Record<string, number>>({});
   const autoAdvanceTimerRef = useRef<number | null>(null);
   const resumeTimerRef = useRef<number | null>(null);
-  const lastPartialRef = useRef<string | null>(null);
+  const partialToken = useRef(resumeToken);
+  const checkpoint = useRef<Promise<void> | null>(null);
+  const [checkpointFailed, setCheckpointFailed] = useState(false);
   const funnelSentRef = useRef<{ view: boolean; start: boolean; reached: Set<string> }>({
     view: false,
     start: false,
@@ -692,12 +757,6 @@ export function UnifiedFormRenderer({
     };
   }, [blockSearchIndexing, previewMode]);
 
-  // Persist draft answers to localStorage
-  useEffect(() => {
-    if (previewMode || submittedResult || isFormClosed) return;
-    writeLocalJson(draftStorageKey(slug), answers);
-  }, [answers, isFormClosed, previewMode, slug, submittedResult]);
-
   // Live graph evaluation
   const evaluated = useMemo(
     () => evaluateFormGraph(effectiveDef, answers, mergedHidden),
@@ -711,6 +770,27 @@ export function UnifiedFormRenderer({
     () => effectiveDef.blocks.filter((b) => visibleSet.has(b.id) && b.type !== "end_screen"),
     [effectiveDef.blocks, visibleSet],
   );
+
+  useEffect(() => {
+    if (previewMode || isPasswordLocked) return;
+    const key = draftStorageKey(slug);
+    if (!allowResume || submittedResult || isFormClosed) {
+      removeLocalKey(key);
+      return;
+    }
+    // Defer both serialization and storage until the respondent pauses typing.
+    const persist = () => {
+      const draft = resumableAnswers(visibleBlocks, answers);
+      if (Object.keys(draft).length) writeLocalJson(key, draft);
+      else removeLocalKey(key);
+    };
+    const timer = window.setTimeout(persist, 350);
+    window.addEventListener("pagehide", persist);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pagehide", persist);
+    };
+  }, [allowResume, answers, isFormClosed, isPasswordLocked, previewMode, slug, submittedResult, visibleBlocks]);
 
   const endScreens = useMemo(
     () => effectiveDef.blocks.filter((b) => b.type === "end_screen"),
@@ -820,7 +900,7 @@ export function UnifiedFormRenderer({
   useEffect(() => {
     if (previewMode || !online || isFormClosed || submittedResult) return;
     for (const blk of currentBlocks) {
-      if (!blk.id || blk.type === "hidden" || blk.type === "divider") continue;
+      if (!blk.id || !isInputBlock(blk.type) || blk.type === "hidden") continue;
       if (funnelSentRef.current.reached.has(blk.id)) continue;
       funnelSentRef.current.reached.add(blk.id);
       sendFunnel("reach", blk.id);
@@ -950,12 +1030,37 @@ export function UnifiedFormRenderer({
     [answers, effectiveDef, mergedHidden, previewMode, requiredSet, verifiedEmails, visibleBlocks],
   );
 
+  const revealQuestion = useCallback((fields: Record<string, string>) => {
+    const page = pages.findIndex((blocks) => blocks.some((b) => fields[b.id]));
+    if (page >= 0 && page !== clampedStep) {
+      setNavDir(page < clampedStep ? "backward" : "forward");
+      setStepIdx(page);
+    }
+    window.requestAnimationFrame(() => {
+      const groups = rootRef.current?.querySelectorAll<HTMLElement>("[data-question-id]");
+      const group = groups && Array.from(groups).find(el => Object.hasOwn(fields, el.dataset.questionId ?? ""));
+      if (!group) return;
+      const control = group.querySelector<HTMLElement>('input:not([type="hidden"],[disabled]),textarea:not([disabled]),select:not([disabled]),button:not([disabled])');
+      (control ?? group).focus({ preventScroll: true });
+      group.scrollIntoView({ block: "center" });
+    });
+  }, [clampedStep, pages]);
+
+  const cancelAdvance = useCallback(() => {
+    if (autoAdvanceTimerRef.current !== null) window.clearTimeout(autoAdvanceTimerRef.current);
+    autoAdvanceTimerRef.current = null;
+  }, []);
+
   // Submit implementation (also used for offline retry queue flush)
   const executeSubmission = useCallback(
     async (payload: QueuedSubmission): Promise<boolean> => {
+      if (sending.current || previewMode || isPasswordLocked || isFormClosed || submittedResult) return false;
+      sending.current = true;
       setSubmitting(true);
       setSubmitError(null);
       try {
+        // Complete any checkpoint first so a fast submit can cancel its reminder.
+        if (checkpoint.current) await checkpoint.current;
         const deviceTag =
           typeof window === "undefined"
             ? "desktop"
@@ -969,15 +1074,16 @@ export function UnifiedFormRenderer({
           _device: deviceTag,
           _locale: selectedLocale || "en",
         };
-        const res = await shield.send((sh) =>
+        const res = await shield.send(async (sh) =>
           api.post<UnifiedSubmitResult>(
             `/public/forms/${encodeURIComponent(slug)}`,
             {
               ...td7Body(slug),
+              ...(partialToken.current ? { td7Resume: partialToken.current } : {}),
               answers: payload.answers,
               hidden: enrichedHidden,
               website: trap,
-              elapsedMs: payload.elapsedMs,
+              elapsedMs: await formElapsedMs(payload.queuedAt - payload.elapsedMs),
               password: verifiedPassword ?? undefined,
               shield: sh ? { ...sh, hp: trap } : undefined,
             },
@@ -1006,6 +1112,7 @@ export function UnifiedFormRenderer({
       } catch (err) {
         if (err instanceof ApiError && err.fields && Object.keys(err.fields).length > 0) {
           setErrors(err.fields);
+          revealQuestion(err.fields);
           for (const fieldId of Object.keys(err.fields)) {
             sendTelemetry(fieldId, { hasError: true });
           }
@@ -1014,6 +1121,7 @@ export function UnifiedFormRenderer({
         }
         return false;
       } finally {
+        sending.current = false;
         setSubmitting(false);
       }
     },
@@ -1025,6 +1133,10 @@ export function UnifiedFormRenderer({
       evaluated.variables,
       onSubmitted,
       previewMode,
+      revealQuestion,
+      isPasswordLocked,
+      isFormClosed,
+      submittedResult,
       selectedLocale,
       sendTelemetry,
       shield,
@@ -1039,10 +1151,7 @@ export function UnifiedFormRenderer({
     if (typeof window === "undefined") return;
     const handleOnline = () => {
       setOnline(true);
-      const pending = readLocalJson<QueuedSubmission>(queueStorageKey(slug));
-      if (pending && !previewMode) {
-        void executeSubmission(pending);
-      }
+      if (queued && !previewMode && settings.allowOfflineQueue) void executeSubmission(queued);
     };
     const handleOffline = () => setOnline(false);
     window.addEventListener("online", handleOnline);
@@ -1051,11 +1160,13 @@ export function UnifiedFormRenderer({
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, [executeSubmission, previewMode, slug]);
+  }, [executeSubmission, previewMode, queued, settings.allowOfflineQueue]);
 
   // Final submit handler
   const handleSubmit = useCallback(async () => {
+    cancelAdvance();
     if (submitting) return;
+    if (evaluated.submissionBlock) return;
     if (Object.values(uploadingBlocks).some(Boolean)) {
       setSubmitError("Wait for file uploads to finish before submitting.");
       return;
@@ -1068,11 +1179,7 @@ export function UnifiedFormRenderer({
       for (const fid of Object.keys(allErrors)) {
         sendTelemetry(fid, { hasError: true });
       }
-      const firstErrIdx = pages.findIndex((p) => p.some((b) => allErrors[b.id]));
-      if (firstErrIdx >= 0 && firstErrIdx !== clampedStep) {
-        setNavDir(firstErrIdx < clampedStep ? "backward" : "forward");
-        setStepIdx(firstErrIdx);
-      }
+      revealQuestion(allErrors);
       return;
     }
 
@@ -1105,7 +1212,10 @@ export function UnifiedFormRenderer({
 
     if (!online) {
       if (settings.allowOfflineQueue !== false) {
-        writeLocalJson(queueStorageKey(slug), payload);
+        if (!writeLocalJson(queueStorageKey(slug), payload)) {
+          setSubmitError("Could not save offline. Keep this page open and submit when you reconnect.");
+          return;
+        }
         setQueued(payload);
         setSubmitError(null);
       } else {
@@ -1117,7 +1227,8 @@ export function UnifiedFormRenderer({
     await executeSubmission(payload);
   }, [
     answers,
-    clampedStep,
+    cancelAdvance,
+    evaluated.submissionBlock,
     evaluated.outcome,
     evaluated.redirectUrl,
     evaluated.variables,
@@ -1125,7 +1236,7 @@ export function UnifiedFormRenderer({
     mergedHidden,
     onSubmitted,
     online,
-    pages,
+    revealQuestion,
     previewMode,
     sendTelemetry,
     settings.allowOfflineQueue,
@@ -1136,22 +1247,36 @@ export function UnifiedFormRenderer({
     visibleSet,
   ]);
 
-  // Trigger silent partial checkpoint when passing a partial_submit_point
+  // Only the visible answers before an explicit checkpoint belong in its draft.
+  // Reuse its signed token when the respondent goes back and changes a branch.
   const maybeRecordPartial = useCallback(
     (passedBlocks: FormBlockV2[]) => {
-      if (previewMode || !online) return;
-      const point = passedBlocks.find((b) => b.type === "partial_submit_point");
-      if (!point || lastPartialRef.current === point.id) return;
-      lastPartialRef.current = point.id;
-      void api
-        .post(`/public/forms/${encodeURIComponent(slug)}/partial`, { ...td7Body(slug), answers }, { background: true })
-        .catch(() => {});
+      if (previewMode || lockedProp || hasPasswordProp || isFormClosed) return;
+      const point = [...passedBlocks].reverse().find((b) => b.type === "partial_submit_point");
+      if (!point) return;
+      if (!online) { setCheckpointFailed(true); return; }
+      const draft = resumableAnswers(visibleBlocks.slice(0, visibleBlocks.indexOf(point)), answers);
+      const previous = checkpoint.current;
+      checkpoint.current = (async () => {
+        if (previous) await previous;
+        try {
+          const saved = await api.post<{ resume: string }>(
+            `/public/forms/${encodeURIComponent(slug)}/v2/partial`,
+            { answers: draft, resume: partialToken.current }, { background: true },
+          );
+          partialToken.current = saved.resume;
+          setCheckpointFailed(false);
+        } catch {
+          setCheckpointFailed(true);
+        }
+      })();
     },
-    [answers, online, previewMode, slug],
+    [answers, hasPasswordProp, isFormClosed, lockedProp, online, previewMode, slug, visibleBlocks],
   );
 
   // Navigation helpers
   const goNext = useCallback(() => {
+    cancelAdvance();
     if (isLastStep) {
       void handleSubmit();
       return;
@@ -1159,6 +1284,7 @@ export function UnifiedFormRenderer({
     const stepErrors = validateScope(currentBlocks);
     if (Object.keys(stepErrors).length > 0) {
       setErrors((prev) => ({ ...prev, ...stepErrors }));
+      revealQuestion(stepErrors);
       for (const fid of Object.keys(stepErrors)) {
         sendTelemetry(fid, { hasError: true });
       }
@@ -1167,15 +1293,19 @@ export function UnifiedFormRenderer({
     maybeRecordPartial(currentBlocks);
     setNavDir("forward");
     setStepIdx((prev) => Math.min(pages.length - 1, prev + 1));
-  }, [currentBlocks, handleSubmit, isLastStep, maybeRecordPartial, pages.length, sendTelemetry, validateScope]);
+  }, [cancelAdvance, currentBlocks, handleSubmit, isLastStep, maybeRecordPartial, pages.length, revealQuestion, sendTelemetry, validateScope]);
 
   const goBack = useCallback(() => {
+    cancelAdvance();
     setNavDir("backward");
     setStepIdx((prev) => Math.max(0, prev - 1));
-  }, []);
+  }, [cancelAdvance]);
 
   const handleRetake = useCallback(() => {
-    removeLocalKey(draftStorageKey(slug));
+    partialToken.current = null;
+    checkpoint.current = null;
+    setCheckpointFailed(false);
+    if (!previewMode) removeLocalKey(draftStorageKey(slug));
     setAnswers({});
     setErrors({});
     setVerifiedEmails({});
@@ -1184,23 +1314,24 @@ export function UnifiedFormRenderer({
     setNavDir("forward");
     setStepIdx(0);
     openedAtRef.current = Date.now();
-  }, [slug]);
+  }, [previewMode, slug]);
 
   const handleSaveAndResume = useCallback(async () => {
-    if (typeof window === "undefined") return;
-    const encoded = encodeResumePayload(answers);
-    if (!encoded) return;
-    const resumeUrl = `${window.location.origin}${window.location.pathname}${window.location.search}#resume=${encoded}`;
-    try {
-      window.history.replaceState(null, "", `#resume=${encoded}`);
-    } catch {
-      // Ignore history restriction inside sandboxed iframes.
+    if (!allowResume) return;
+    const encoded = encodeResumePayload(resumableAnswers(visibleBlocks, answers));
+    if (!encoded) {
+      setSubmitError("Could not create a resume link. Keep this page open to continue.");
+      return;
     }
+    const resumeUrl = `${window.location.origin}${window.location.pathname}#resume=${encoded}`;
     try {
-      await navigator.clipboard?.writeText(resumeUrl);
+      await navigator.clipboard.writeText(resumeUrl);
     } catch {
-      // Clipboard API unavailable; URL hash is still updated.
+      setResumeFallback(resumeUrl);
+      setResumeCopied(false);
+      return;
     }
+    setResumeFallback(null);
     setResumeCopied(true);
     if (resumeTimerRef.current !== null) {
       window.clearTimeout(resumeTimerRef.current);
@@ -1209,26 +1340,19 @@ export function UnifiedFormRenderer({
       setResumeCopied(false);
       resumeTimerRef.current = null;
     }, 3000);
-  }, [answers]);
+  }, [allowResume, answers, visibleBlocks]);
 
+  // A choice schedules before React has committed the new answer. Validate the latest step.
+  const nextStep = useRef(goNext);
+  useEffect(() => { nextStep.current = goNext; }, [goNext]);
   const scheduleAutoAdvance = useCallback(() => {
-    if (!settings.autoAdvance || settings.layout === "page") return;
-    // Do not auto-advance a grouped multi-question step after answering only one child block
-    if (currentBlocks.length > 1) return;
-    if (autoAdvanceTimerRef.current !== null) {
-      window.clearTimeout(autoAdvanceTimerRef.current);
-    }
-    const delay = reducedMotion ? 40 : 240;
+    if (!settings.autoAdvance || settings.layout === "page" || currentBlocks.length !== 1) return;
+    cancelAdvance();
     autoAdvanceTimerRef.current = window.setTimeout(() => {
       autoAdvanceTimerRef.current = null;
-      if (isLastStep) {
-        void handleSubmit();
-      } else {
-        setNavDir("forward");
-        setStepIdx((prev) => Math.min(pages.length - 1, prev + 1));
-      }
-    }, delay);
-  }, [currentBlocks.length, handleSubmit, isLastStep, pages.length, reducedMotion, settings.autoAdvance, settings.layout]);
+      nextStep.current();
+    }, reducedMotion ? 40 : 240);
+  }, [cancelAdvance, currentBlocks.length, reducedMotion, settings.autoAdvance, settings.layout]);
 
   useEffect(() => {
     return () => {
@@ -1243,18 +1367,22 @@ export function UnifiedFormRenderer({
 
   // Typeform-grade keyboard parity for one_at_a_time layout
   useEffect(() => {
-    if (settings.layout !== "one_at_a_time" || submittedResult || isFormClosed) return;
+    if (settings.layout !== "one_at_a_time" || submittedResult || isFormClosed || isPasswordLocked || abuseOpen) return;
     const activeBlock = currentBlocks.length === 1 ? currentBlocks[0] : null;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target;
+      if (e.isComposing || e.defaultPrevented || !(target instanceof HTMLElement)) return;
+      if (!rootRef.current?.contains(target) && (previewMode || target !== document.body)) return;
+      if (target.closest("[data-resume-controls], [role=dialog], [contenteditable=true], select")) return;
       const editable = isEditableElement(target);
       const isTextarea = target instanceof HTMLElement && target.tagName === "TEXTAREA";
 
-      // Ctrl+Enter / Cmd+Enter always submits
+      // With a conditional block, keep navigating until the explanation is visible.
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        void handleSubmit();
+        if (evaluated.submissionBlock) goNext();
+        else void handleSubmit();
         return;
       }
 
@@ -1355,8 +1483,12 @@ export function UnifiedFormRenderer({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
     answers,
+    abuseOpen,
+    isPasswordLocked,
+    previewMode,
     currentBlocks,
     evaluated.hiddenChoices,
+    evaluated.submissionBlock,
     goBack,
     goNext,
     handleSubmit,
@@ -1408,6 +1540,30 @@ export function UnifiedFormRenderer({
     ro.observe(el);
     return () => ro.disconnect();
   }, [slug]);
+
+  // Mobile Chrome shrinks the visual viewport, but not the layout viewport,
+  // when the keyboard opens. Keep the active control above the keyboard.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    let frame = 0;
+    const adjust = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (!(active instanceof HTMLElement) || !rootRef.current?.contains(active) ||
+            !active.matches("input, textarea, [contenteditable=true]")) return;
+        const bottom = viewport.offsetTop + viewport.height;
+        if (bottom >= window.innerHeight - 80) return;
+        const overflow = active.getBoundingClientRect().bottom + 20 - bottom;
+        if (overflow <= 0) return;
+        const scroller = active.closest('[data-testid="form-studio-full-preview"]');
+        (scroller ?? window).scrollBy({ top: overflow, behavior: "instant" });
+      });
+    };
+    viewport.addEventListener("resize", adjust);
+    return () => { viewport.removeEventListener("resize", adjust); cancelAnimationFrame(frame); };
+  }, []);
 
   // WebMCP registration when enabled
   const webMcpSchema = useMemo(
@@ -1558,7 +1714,9 @@ export function UnifiedFormRenderer({
     <FormBlockField
       key={block.id}
       slug={slug}
-      block={block}
+      block={block.type === "partial_submit_point" && !hasPasswordProp && !lockedProp && !isLastStep
+        ? { ...block, label: `${block.label || "Progress checkpoint"}. Continuing saves the answers above with the form owner.${settings.partialReminderDelayMinutes ? " You may receive a reminder by email." : ""}` }
+        : block}
       allBlocks={effectiveDef.blocks}
       value={answers[block.id]}
       otherValue={typeof answers[`${block.id}__other`] === "string" ? String(answers[`${block.id}__other`]) : undefined}
@@ -1599,6 +1757,24 @@ export function UnifiedFormRenderer({
   );
 
   const showAbuseReport = settings.enableAbuseReport !== false && !previewMode && Boolean(slug);
+
+  const blocked = isLastStep && evaluated.submissionBlock;
+  const blockingQuestion = blocked && visibleBlocks.find(b => b.id === blocked.sourceId && isInputBlock(b.type));
+  const submissionNotice = blocked && (
+    <div role="status" data-testid="v2-submit-blocked" className="min-w-0 flex-1 basis-full rounded-lg border border-current/20 px-4 py-3 text-sm [overflow-wrap:anywhere]">
+      <p>{blocked.message}</p>
+      {blockingQuestion && (
+        <button type="button" className="mt-1 min-h-11 text-start font-semibold underline underline-offset-4"
+          aria-label={blockingQuestion.label ? `Review answer to “${blockingQuestion.label}”` : "Review answer"}
+          onClick={() => {
+            cancelAdvance();
+            revealQuestion({ [blockingQuestion.id]: blocked.message });
+          }}>
+          Review answer
+        </button>
+      )}
+    </div>
+  );
 
   const handleSubmitAbuse = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1725,10 +1901,11 @@ export function UnifiedFormRenderer({
   };
 
   const renderSaveResumeButton = () => {
-    if (!settings.allowSaveResume || previewMode || submittedResult || isFormClosed || isWelcomeOnly) {
+    if (!allowResume || submittedResult || isFormClosed || isWelcomeOnly) {
       return null;
     }
     return (
+      <div data-resume-controls="" className="max-w-xs text-[12px]">
       <button
         type="button"
         onClick={() => void handleSaveAndResume()}
@@ -1738,6 +1915,11 @@ export function UnifiedFormRenderer({
         <IconBookmark className="h-3.5 w-3.5" aria-hidden="true" />
         {resumeCopied ? "Resume link copied" : "Save and resume later"}
       </button>
+      <p>Keep this link private. It contains your answers, except files, signatures and payments.</p>
+      {resumeFallback && <label className="mt-1 block" role="status">Copy your private resume link
+        <input readOnly value={resumeFallback} onFocus={(e) => e.target.select()} className="block w-full rounded border p-2 text-base" />
+      </label>}
+      </div>
     );
   };
 
@@ -1770,6 +1952,7 @@ export function UnifiedFormRenderer({
 
   const renderBanners = () => (
     <>
+      {checkpointFailed && !submittedResult && <p role="alert" className="mb-4 text-sm text-warn">Progress could not be saved. Keep this page open to finish your response.</p>}
       {(!online || queued) && (
         <div
           role="status"
@@ -1947,7 +2130,8 @@ export function UnifiedFormRenderer({
                   stageVariant: "document",
                 })}
                 {activeBlock.type !== "welcome_screen" && (
-                  <div className="mt-4 flex items-center justify-between gap-2">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                    {submissionNotice}
                     {clampedStep > 0 ? (
                       <button
                         type="button"
@@ -1961,7 +2145,7 @@ export function UnifiedFormRenderer({
                     ) : (
                       <span />
                     )}
-                    <button
+                    {!blocked && <button
                       type="button"
                       disabled={submitting}
                       onClick={goNext}
@@ -1969,9 +2153,9 @@ export function UnifiedFormRenderer({
                       style={primaryCta.style}
                       data-testid={isLastStep ? "v2-submit-btn" : "v2-next-btn"}
                     >
-                      {submitting ? "Sending..." : isLastStep ? "Submit" : "Send"}
+                      {submitting ? "Sending..." : isLastStep ? settings.submitButtonText?.trim() || "Submit" : "Send"}
                       {!isLastStep && <IconArrowRight className="h-4 w-4" aria-hidden="true" />}
-                    </button>
+                    </button>}
                   </div>
                 )}
               </div>
@@ -2034,7 +2218,7 @@ export function UnifiedFormRenderer({
 
           {!isWelcomeOnly && (
             <div className="flex flex-wrap items-center gap-3.5 pt-2">
-              <button
+              {submissionNotice || <button
                 type="submit"
                 disabled={submitting}
                 className={`inline-flex items-center gap-2 text-[15px] font-semibold shadow-sm transition-opacity hover:opacity-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${primaryCta.shapeClass}`}
@@ -2043,9 +2227,9 @@ export function UnifiedFormRenderer({
               >
                 <span>{okLabel}</span>
                 {!submitting && !isLastStep && <IconCheck className="h-4 w-4" aria-hidden="true" />}
-              </button>
+              </button>}
 
-              {effectiveButtonWidthMode !== "full" && (
+              {!blocked && effectiveButtonWidthMode !== "full" && (
                 <span className="hidden items-center gap-1 text-[12.5px] opacity-60 sm:inline-flex">
                   <span>press</span>
                   <strong className="font-semibold">{isTextareaPrimary ? "Ctrl + Enter" : "Enter"}</strong>
@@ -2073,6 +2257,7 @@ export function UnifiedFormRenderer({
             ? "flex flex-col gap-3 pt-4"
             : "flex flex-wrap items-center justify-between gap-3 pt-4";
 
+    const issues = currentBlocks.filter(block => errors[block.id]);
     return (
       <form
         noValidate
@@ -2105,6 +2290,23 @@ export function UnifiedFormRenderer({
           </div>
         )}
 
+        {issues.length > 0 && (
+          <div className="rounded-xl border border-bad/35 bg-bad-soft px-4 py-3 text-sm text-bad" data-testid="form-error-summary">
+            <p role="status" className="font-semibold">
+              {issues.length === 1 ? "1 question needs attention" : `${issues.length} questions need attention`}
+            </p>
+            <ul className="mt-1 max-h-[30dvh] overflow-y-auto">
+              {issues.map(block => (
+                <li key={block.id}>
+                  <button type="button" className="min-h-11 w-full break-words py-2 text-left underline underline-offset-4"
+                    onClick={() => revealQuestion({ [block.id]: errors[block.id] })}>
+                    {block.label || errors[block.id]}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="space-y-7">
           {documentRows.map((row) =>
             row.columnGroupId && row.blocks.length > 1 ? (
@@ -2145,6 +2347,7 @@ export function UnifiedFormRenderer({
 
         {!isWelcomeOnly && (
           <div className={footerAlignClass}>
+            {submissionNotice}
             {hasBackButton && (
               <button
                 type="button"
@@ -2157,7 +2360,7 @@ export function UnifiedFormRenderer({
                 Back
               </button>
             )}
-            <button
+            {!blocked && <button
               type="submit"
               disabled={submitting}
               className={`inline-flex items-center justify-center gap-2 text-[14.5px] font-semibold shadow-sm transition-opacity hover:opacity-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
@@ -2168,7 +2371,7 @@ export function UnifiedFormRenderer({
             >
               {submitting ? "Submitting..." : isLastStep ? (settings.submitButtonText?.trim() || "Submit") : "Continue"}
               {!isLastStep && <IconArrowRight className="h-4 w-4" aria-hidden="true" />}
-            </button>
+            </button>}
             {renderSaveResumeButton()}
           </div>
         )}
@@ -2270,7 +2473,7 @@ export function UnifiedFormRenderer({
           />
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || !!blocked}
             onClick={goNext}
             aria-label="Next question"
             className="inline-flex h-9 w-9 items-center justify-center transition-opacity hover:opacity-90 disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
@@ -2347,7 +2550,37 @@ export function UnifiedFormRenderer({
 
   const rootBgColor = urlOptions.transparentBackground ? "transparent" : theme.backgroundColor;
 
+  const questions = previewMode && onEditQuestion
+    ? effectiveDef.blocks.filter(b => isInputBlock(b.type) && b.type !== "hidden")
+    : [];
+  const shown = questions.filter(b => visibleSet.has(b.id));
+  const complete = shown.filter(b => {
+    const value = answers[b.id];
+    return Array.isArray(value) ? value.length > 0 : value != null && String(value).trim() !== "";
+  }).length;
+
   return (
+    <>
+    {!!questions.length && onEditQuestion && <details data-testid="preview-path" className="border-b border-line bg-surface text-sm text-fg">
+      <summary className="min-h-11 cursor-pointer px-4 py-3 font-medium hover:bg-hover">
+        Test path <span aria-live="polite" className="ml-2 text-xs font-normal text-muted">{complete} of {shown.length} answered · {questions.length - shown.length} skipped{evaluated.submissionBlock && " · Submit hidden"}</span>
+      </summary>
+      <div className="max-h-[36dvh] overflow-auto border-t border-line px-4">
+        {questions.map(b => {
+          const label = b.label || b.ref || b.id;
+          const skip = !visibleSet.has(b.id);
+          return <div key={b.id} className="flex min-h-11 items-center gap-3 border-b border-line last:border-0">
+            <div className="min-w-0 flex-1 py-2 [overflow-wrap:anywhere]">
+              <p className={skip ? "text-muted" : "font-medium"}>{label}</p>
+              <p className="text-xs text-muted">{skip ? "Skipped by logic" : requiredSet.has(b.id) ? "Required" : "Optional"}
+                {!skip && !!errors[b.id] && <span className="text-bad"> · {errors[b.id]}</span>}</p>
+            </div>
+            <button type="button" className="min-h-11 px-2 font-medium text-brand hover:underline"
+              aria-label={`Edit ${label}`} onClick={() => onEditQuestion(b.id)}>Edit</button>
+          </div>;
+        })}
+      </div>
+    </details>}
     <div
       ref={rootRef}
       dir={isRtl ? "rtl" : "ltr"}
@@ -2448,7 +2681,7 @@ export function UnifiedFormRenderer({
         /* True full-viewport Experience-Mode Typeform stage with 6 per-question media layouts */
         <div
           className={`relative flex w-full flex-col ${
-            !embed && !previewMode ? "min-h-dvh" : "min-h-[540px]"
+            !embed && !previewMode ? "min-h-dvh" : previewMode ? "min-h-[340px] sm:min-h-[540px]" : "min-h-[540px]"
           }`}
           data-media-layout={stageMediaLayout ?? undefined}
           style={stageBackdropScrim ? stageBackdropScrim.surfaceStyle : undefined}
@@ -2530,7 +2763,7 @@ export function UnifiedFormRenderer({
               </div>
             </main>
           ) : (
-            <main className="relative z-10 mx-auto flex w-full max-w-[720px] flex-1 flex-col justify-center px-6 py-12 sm:px-14">
+            <main className={`relative z-10 mx-auto flex w-full max-w-[720px] flex-1 flex-col px-6 sm:px-14 ${previewMode ? "justify-start py-5 sm:justify-center sm:py-12" : "justify-center py-12"}`}>
               {renderBanners()}
               {renderFormBody()}
             </main>
@@ -2683,5 +2916,6 @@ export function UnifiedFormRenderer({
         </Dialog>
       )}
     </div>
+    </>
   );
 }

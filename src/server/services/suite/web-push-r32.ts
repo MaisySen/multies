@@ -74,6 +74,10 @@ export function webPushUrl(e: WebPushEvent): string {
   if (e.type === "message.received") return `/app/mail?m=${id}`;
   if (e.type === "thread_mention") return e.mid ? `/app/inbox?thread=${id}&m=${encodeURIComponent(e.mid)}` : `/app/inbox?thread=${id}`;
   if (e.type.startsWith("task") || e.type.startsWith("comment")) return `/app/tasks?task=${id}`;
+  if (e.type === "doc.mentioned" || e.type === "doc.commented") return `/app/docs/${id}?comments=1`;
+  if (e.type.startsWith("lead.") || e.type === "sequence.step_due" || e.type === "sequence.completed") {
+    return id ? `/app/contacts/${id}` : "/app/contacts";
+  }
   if (e.type.startsWith("chat") || e.type === "call.started") return "/app/chat";
   if (e.type.startsWith("approval")) return "/app/approvals";
   if (e.type.startsWith("meeting")) return `/app/meetings/${id}`;

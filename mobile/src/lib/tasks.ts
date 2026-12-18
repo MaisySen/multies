@@ -11,6 +11,40 @@ export const STATUSES: { id: TaskStatus; label: string }[] = [
   { id: "done", label: tr("m.tasks.done") },
 ];
 
+export function visibleTaskSelection(ids: string[], tasks: readonly Pick<Task, "id">[]) {
+  if (!ids.length) return ids;
+  const visible = new Set(tasks.map((task) => task.id));
+  return ids.filter((id) => visible.has(id));
+}
+
+// Prefer the exact project status. Legacy or moved tasks have only a category
+// we can rely on. Put each in the first matching column, once.
+export function taskColumns<T extends Pick<Task, "statusId" | "status">>(
+  tasks: readonly T[],
+  statuses?: readonly { id: string; name: string; category: TaskStatus; color: string | null }[],
+) {
+  type Column = { key: string; title: string; category: TaskStatus; statusId?: string; color: string | null; items: T[] };
+  const columns: Column[] = (statuses ?? []).map((s) => ({
+    key: s.id, title: s.name, category: s.category, statusId: s.id, color: s.color, items: [],
+  }));
+  const byId = new Map(columns.map((col) => [col.key, col]));
+  const byCategory = new Map<TaskStatus, Column>();
+  for (const col of columns) if (!byCategory.has(col.category)) byCategory.set(col.category, col);
+  for (const s of STATUSES) {
+    if (byCategory.has(s.id)) continue;
+    const col: Column = { key: s.id, title: s.label, category: s.id, color: null, items: [] };
+    byCategory.set(s.id, col);
+    if (!statuses?.length) columns.push(col);
+  }
+  for (const item of tasks) {
+    const col = (item.statusId ? byId.get(item.statusId) : undefined) ?? byCategory.get(item.status);
+    if (!col) continue;
+    if (statuses?.length && !col.statusId && !col.items.length) columns.push(col);
+    col.items.push(item);
+  }
+  return columns;
+}
+
 export const PRIORITIES: { id: Priority; label: string }[] = [
   { id: "none", label: tr("m.tasks.none") },
   { id: "low", label: tr("m.tasks.low") },

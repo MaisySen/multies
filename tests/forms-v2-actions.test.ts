@@ -27,6 +27,7 @@ import type { SuiteActor } from "@/server/services/suite/common";
 import { createTable } from "@/server/services/tables-r125";
 import { setAiTrust } from "@/server/services/ai-trust-td1";
 import { executePostSubmitActions } from "@/server/services/forms/actions";
+import { mappedLeadName } from "@/server/services/forms/lead-name";
 import {
   configureFormStripeConnect,
   createFormPaymentIntent,
@@ -129,6 +130,19 @@ async function seedForm(
 }
 
 describe("Forms v2 post-submit actions", () => {
+  it("requires an enabled lead mapping and a stored short text answer for name-only intake", () => {
+    const def = makeDefinition();
+    const config = { allowNameOnly: true, nameField: "full_name" };
+    const action = { id: "lead", type: "lead_upsert" as const, enabled: true, config };
+    const answers = { full_name: "  Pat  ", work_email: "other@example.test" };
+    expect(mappedLeadName(def, answers, action)).toBe("Pat");
+    expect(mappedLeadName(def, answers, { ...action, enabled: false })).toBe("");
+    expect(mappedLeadName(def, answers, { ...action, config: { nameField: "full_name" } })).toBe("");
+    expect(mappedLeadName(def, answers, { ...action, config: { ...config, nameField: "work_email" } })).toBe("");
+    expect(mappedLeadName(def, {}, action)).toBe("");
+    expect(mappedLeadName(def, { full_name: "  " }, action)).toBe("");
+  });
+
   it("runs lead_upsert (create + update), quote_invoice with computed priceCents, and table_sync", async () => {
     const ctx = await setup();
     const tbl = await createTable(ctx.deps, ctx.actor, { title: "Intake Tracker" });
@@ -306,6 +320,15 @@ describe("Forms v2 post-submit actions", () => {
 });
 
 describe("Forms v2 Stripe Connect payments", () => {
+  it("does not start checkout for a branch where submission is blocked", async () => {
+    const ctx = await setup();
+    await seedForm(ctx, "frm_blocked", makeDefinition({
+      logic: [{ id: "hold", match: "any", conditions: [{ source: "package", op: "equals", value: "pro" }],
+        actions: [{ type: "hide_submit" }] }],
+    }));
+    await expect(createFormPaymentIntent(ctx.deps, { formId: "frm_blocked", answers: { package: "pro" } }))
+      .rejects.toMatchObject({ code: "submission_blocked" });
+  });
   it("recomputes authoritative price server-side, enforces 0% fee, and supports test mode", async () => {
     const ctx = await setup();
     const def = makeDefinition({

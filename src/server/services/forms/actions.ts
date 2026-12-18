@@ -28,6 +28,7 @@ import { addPerson, createPortal } from "../portal/client-portal";
 import { createRows } from "../tables-r125";
 import { featureOn } from "../console/flags";
 import { ingestFromFormSubmission } from "../crm/adapters/index";
+import { mappedLeadName } from "./lead-name";
 import { enqueueFormWebhookV2 } from "./webhooks";
 import { dispatchFormIntegrations } from "./integrations";
 import type { ConsentChannel } from "@/shared/lead-contracts";
@@ -42,6 +43,7 @@ export interface ActionExecutionResult {
 }
 
 export interface PostSubmitActionInput {
+  deferWebhook?: (work: Promise<unknown>) => void;
   orgId: string;
   formId: string;
   submissionId: string;
@@ -297,7 +299,8 @@ async function runLeadUpsert(
   if (featureOn(deps, "crmLeadsV2", input.orgId)) {
     const validEmail = email && email.includes("@") ? email : null;
     const cleanPhone = phone || null;
-    if (!validEmail && !cleanPhone) {
+    const nameOnly = !email && !cleanPhone ? mappedLeadName(input.definition, input.answers, node) : "";
+    if (!validEmail && !cleanPhone && !nameOnly) {
       return { nodeId: node.id, type: node.type, status: "skipped" };
     }
     const consentChannel = detectConsentChannel(input.definition, input.answers);
@@ -309,7 +312,7 @@ async function runLeadUpsert(
         ...input.answers,
         ...(notes ? { notes } : {}),
       },
-      ...(name ? { name } : {}),
+      ...(nameOnly ? { name: nameOnly, allowNameOnly: true } : name ? { name } : {}),
       email: validEmail,
       phone: cleanPhone,
       ...(consentChannel ? { consentChannel } : {}),
@@ -373,6 +376,7 @@ async function runWebhookAction(
   }
 
   const queued = await enqueueFormWebhookV2(deps, {
+    defer: input.deferWebhook,
     orgId: input.orgId,
     formId: input.formId,
     submissionId: input.submissionId,

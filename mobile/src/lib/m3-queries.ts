@@ -1,8 +1,9 @@
 /**
  * M3 (1.10.11): React Query hooks for Goals, Forms, Time and Automations. Answers come from the server each time.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "./session";
+import { usePollWhileVisible } from "./visible";
 import { noAccess, notFoundErr } from "./contacts-queries";
 import type { TimeEntry } from "@/api/types";
 import { weekStart, type AutomationsResponse, type FormResponses, type FormsResponse, type GoalsResponse } from "./m3";
@@ -20,8 +21,31 @@ export function useForms() {
 }
 export function useFormResponses(id: string | undefined) {
   const { transport, mode } = useSession();
-  return useQuery({ queryKey: [...m3Keys.forms, mode, "responses", id ?? ""], enabled: !!id, retry, networkMode: "always",
-    queryFn: () => transport.request<FormResponses>("GET", `/forms/${encodeURIComponent(id!)}/responses?limit=50`) });
+  const interval = usePollWhileVisible(15_000);
+  const client = useQueryClient();
+  const list = useInfiniteQuery({
+    queryKey: [...m3Keys.forms, mode, "response-pages", id ?? ""], enabled: !!id, retry, networkMode: "always",
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => transport.request<FormResponses>("GET", `/forms/${encodeURIComponent(id!)}/responses?limit=50&offset=${pageParam}`),
+    getNextPageParam: (last, _pages, start) => {
+      const offset = start + last.responses.length;
+      return last.responses.length && offset < last.total ? offset : undefined;
+    },
+  });
+  const latestId = list.data?.pages[0]?.responses[0]?.id ?? null;
+  useQuery({
+    queryKey: ["form-response-head", mode, id, latestId],
+    enabled: !!id && !!interval && list.isSuccess && list.data.pages.length === 1,
+    retry: false, refetchInterval: interval,
+    queryFn: async ({ signal }) => {
+      const head = await transport.request<{ id: string | null }>("GET", `/forms/${encodeURIComponent(id!)}/response-head`);
+      if (!signal.aborted && head.id !== latestId) {
+        await client.invalidateQueries({ queryKey: [...m3Keys.forms, mode] });
+      }
+      return head;
+    },
+  });
+  return list;
 }
 export function useWeekTime() {
   const { transport, mode } = useSession();

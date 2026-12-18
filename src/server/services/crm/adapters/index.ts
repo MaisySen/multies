@@ -186,6 +186,7 @@ export async function ingestFromFormSubmission(
     formId: string;
     submissionId: string;
     answers: Record<string, unknown>;
+    allowNameOnly?: boolean;
     name?: string;
     email?: string | null;
     phone?: string | null;
@@ -201,6 +202,7 @@ export async function ingestFromFormSubmission(
 
   return ingestLead(deps, input.orgId, {
     source: "multies_form",
+    allowNameOnly: input.allowNameOnly === true && !!input.name?.trim(),
     externalEventId: input.submissionId,
     sourceRef: input.formId,
     name,
@@ -209,7 +211,7 @@ export async function ingestFromFormSubmission(
     defaultCountryCode: input.defaultCountryCode,
     notes,
     payload: { formId: input.formId, submissionId: input.submissionId, answers: input.answers },
-    consent: input.consentChannel
+    consent: (email || phone) && input.consentChannel
       ? {
           channel: input.consentChannel,
           method: "web_form",

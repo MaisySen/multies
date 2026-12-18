@@ -268,8 +268,8 @@ function DangerZone() {
 
 export function Section({ id, title, description, children }: { id?: string; title: string; description: React.ReactNode; children: React.ReactNode }) {
   return (
-    <Card id={id} className="scroll-mt-6">
-      <div className="grid gap-6 p-5 md:grid-cols-[260px_1fr] md:p-6">
+    <Card id={id} className="@container/section scroll-mt-6">
+      <div className="grid grid-cols-1 gap-4 p-4 @min-[44rem]/section:grid-cols-[260px_minmax(0,1fr)] @min-[44rem]/section:gap-6 @min-[44rem]/section:p-6">
         <div><h2 className="text-[15px] font-semibold">{title}</h2><div className="mt-1 text-sm text-muted">{description}</div></div>
         <div className="min-w-0">{children}</div>
       </div>

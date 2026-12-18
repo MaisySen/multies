@@ -1140,7 +1140,13 @@ export function importTallyJson(raw: unknown): ImportFormResult {
             ? [singleTarget]
             : [];
 
-      if (actType === "SHOW_BLOCKS" || actType === "SHOW_BLOCK") {
+      if (actType === "HIDE_SUBMIT_BUTTON" || actType === "HIDE_SUBMIT") {
+        if (!conditions.length || conditions.length !== rawConds.length) {
+          warnings.push("Check the imported Submit rule. One or more conditions could not be read.");
+        } else {
+          actions.push({ type: "hide_submit" });
+        }
+      } else if (actType === "SHOW_BLOCKS" || actType === "SHOW_BLOCK") {
         for (const u of targetUuids) {
           const tid = uuidToBlockId.get(u);
           if (tid) actions.push({ type: "show_block", blockId: tid });

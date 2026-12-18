@@ -23,7 +23,12 @@ export default function Docs() {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
   const [pulling, setPulling] = useState(false);
-  const rows = useMemo(() => treeRows(tree.data?.tree ?? [], { open, query }), [tree.data, open, query]);
+  const term = query.trim().toLowerCase();
+  const rows = useMemo(() => {
+    const visible = treeRows(tree.data?.tree ?? [], { open, query: term });
+    // treeRows keeps ancestors for a tree view. In search, show each path with its matching title.
+    return term ? visible.filter((r) => r.title.toLowerCase().includes(term)) : visible;
+  }, [tree.data, open, term]);
 
   if (!member) return <EmptyState icon="lock" title="No access to Docs" body="Docs are for members of a workspace. Ask an admin to invite you." />;
   if (tree.isPending) return <Loading label="Loading docs" rows={8} variant="task" />;
@@ -45,7 +50,7 @@ export default function Docs() {
           <TextInput value={query} onChangeText={setQuery} placeholder="Search page titles" placeholderTextColor={colors.subtle} selectionColor={colors.brand}
             accessibilityLabel="Search page titles" autoCapitalize="none" autoCorrect={false} returnKeyType="search" style={st.input} testID="docs-search" />
           {query ? (
-            <Pressable onPress={() => setQuery("")} accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={10} testID="docs-search-clear">
+            <Pressable onPress={() => setQuery("")} accessibilityRole="button" accessibilityLabel="Clear search" style={st.toggle} testID="docs-search-clear">
               <Icon name="x" size={18} color={colors.subtle} />
             </Pressable>
           ) : null}
@@ -57,19 +62,19 @@ export default function Docs() {
         keyExtractor={(r) => r.id}
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} tintColor={colors.subtle} />}
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl * 2, flexGrow: 1 }}
-        ListHeaderComponent={rows.length ? <Text style={st.count}>{query ? `${rows.length} matching` : `${total} ${total === 1 ? "page" : "pages"}`}</Text> : undefined}
-        ListEmptyComponent={query
+        ListHeaderComponent={rows.length ? <Text style={st.count}>{term ? `${rows.length} matching` : `${total} ${total === 1 ? "page" : "pages"}`}</Text> : undefined}
+        ListEmptyComponent={term
           ? <EmptyState icon="search" title="No matching pages" body={`No page title has "${query.trim()}". Global search also looks inside pages.`} />
           : <EmptyState icon="file-text" title="No docs yet" body="Pages made on the web show here, ready to read." action={<Button label="Open Docs on the web" variant="secondary" onPress={() => openWebPath("/app/docs")} testID="docs-web" />} />}
-        renderItem={({ item, index }) => <DocRow r={item} first={index === 0} open={open.has(item.id) || !!query} onToggle={() => toggle(item.id)} />}
+        renderItem={({ item, index }) => <DocRow r={item} first={index === 0} searching={!!term} open={open.has(item.id)} onToggle={() => toggle(item.id)} />}
         ListFooterComponent={tree.data?.truncated ? <Text style={st.foot}>Showing the first {total} pages. Open Docs on the web to see the rest.</Text> : undefined}
       />
     </View>
   );
 }
 
-function DocRow({ r, first, open, onToggle }: { r: TreeRow; first: boolean; open: boolean; onToggle: () => void }) {
-  const indent = Math.min(r.depth, 5) * 18;
+function DocRow({ r, first, searching, open, onToggle }: { r: TreeRow; searching: boolean; first: boolean; open: boolean; onToggle: () => void }) {
+  const indent = searching ? 0 : Math.min(r.depth, 5) * 18;
   const openDoc = () => router.push({ pathname: r.kind === "table" ? "/table/[id]" : "/doc/[id]", params: { id: r.id } });
   return (
     <View style={[st.row, !first && st.sepTop]}>
@@ -77,9 +82,12 @@ function DocRow({ r, first, open, onToggle }: { r: TreeRow; first: boolean; open
         accessibilityLabel={`${r.title}${r.kind === "whiteboard" ? ", whiteboard" : r.kind === "table" ? ", table" : ""}${r.path.length ? `, in ${r.path.join(", ")}` : ""}`} testID={`doc-row-${r.id}`}
         style={({ pressed }) => [st.main, { paddingLeft: space.lg + indent }, pressed && { backgroundColor: colors.hover }]}>
         <Icon name={r.kind === "whiteboard" ? "edit-3" : r.kind === "table" ? "columns" : r.hasChildren ? "layers" : "file-text"} size={20} color={colors.subtle} />
-        <Text style={{ color: colors.fg, fontSize: 17, flex: 1 }} numberOfLines={1}>{r.title}</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: colors.fg, fontSize: 17 }} numberOfLines={2}>{r.title}</Text>
+          {searching && r.path.length > 0 ? <Text style={{ color: colors.muted, fontSize: 14 }} numberOfLines={2}>{r.path.join(" / ")}</Text> : null}
+        </View>
       </Pressable>
-      {r.hasChildren ? (
+      {searching ? null : r.hasChildren ? (
         <Pressable onPress={onToggle} accessibilityRole="button" accessibilityLabel={`${open ? "Hide" : "Show"} pages in ${r.title}`} accessibilityState={{ expanded: open }}
           style={st.toggle} testID={`doc-toggle-${r.id}`}>
           <Icon name={open ? "chevron-down" : "chevron-right"} size={18} color={colors.subtle} />
@@ -90,8 +98,8 @@ function DocRow({ r, first, open, onToggle }: { r: TreeRow; first: boolean; open
 }
 
 const st = StyleSheet.create({
-  field: { flexDirection: "row", alignItems: "center", gap: space.sm, height: 44, borderRadius: 12, paddingHorizontal: space.md, backgroundColor: colors.elevated },
-  input: { flex: 1, color: colors.fg, fontSize: 17, height: 44 },
+  field: { flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 48, borderRadius: 12, paddingLeft: space.md, paddingRight: space.xs, backgroundColor: colors.elevated },
+  input: { flex: 1, color: colors.fg, fontSize: 17, minHeight: 48 },
   count: { color: colors.subtle, fontSize: 13, marginHorizontal: space.xl, marginTop: space.sm, marginBottom: 7 },
   row: { flexDirection: "row", alignItems: "center", backgroundColor: colors.surface },
   main: { flex: 1, minHeight: 48, flexDirection: "row", alignItems: "center", gap: space.md, paddingRight: space.sm, paddingVertical: space.sm },

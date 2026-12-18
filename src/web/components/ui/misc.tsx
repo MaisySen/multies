@@ -43,8 +43,9 @@ export function EmptyState({ icon, art, title, body, action, className, headingL
 }
 
 /** R39: `toastText` also shows a toast naming what was copied (one tap copy on the domain records). */
-export function CopyButton({ value, label, className, toastText }: { value: string; label?: string; className?: string; toastText?: string }) {
+export function CopyButton({ value, label, className, toastText, context }: { value: string; label?: string; className?: string; toastText?: string; context?: string }) {
   const [done, setDone] = useState(false);
+  const action = done ? tr("common.copied") : label ? tr("common.label_to_clipboard", { label }) : tr("common.copy_aria");
   return (
     <button
       type="button"
@@ -59,7 +60,7 @@ export function CopyButton({ value, label, className, toastText }: { value: stri
         }
       }}
       className={cn("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-fill px-2 text-xs text-muted transition-colors hover:bg-hover hover:text-fg max-sm:min-h-11 max-sm:px-3", className)}
-      aria-label={done ? tr("common.copied") : label ? tr("common.label_to_clipboard", { label }) : tr("common.copy_aria")}
+      aria-label={context ? `${action} — ${context}` : action}
     >
       {done ? <IconCheck className="h-3.5 w-3.5 text-ok" /> : <IconCopy className="h-3.5 w-3.5" />}
       <span>{done ? tr("common.copied") : label ?? tr("common.copy")}</span>
@@ -115,18 +116,18 @@ export function PageHeader({ title, description, actions, eyebrow }: { title: st
     return (
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4" data-testid="embedded-header">
         {description ? <p className="min-w-0 text-sm text-muted">{description}</p> : <span />}
-        {actions && <div className="flex shrink-0 items-center gap-2 max-sm:flex-wrap">{actions}</div>}
+        {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
       </div>
     );
   }
   return (
-    <div className="ds-page-header mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
-      <div className="min-w-0">
+    <div className="ds-page-header mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-4">
+      <div className={cn("min-w-0", description && "sm:grow sm:basis-72")}>
         {eyebrow && <p className="mb-0.5 text-[13px] font-semibold text-brand-hover">{eyebrow}</p>}
         <h1 className="large-title">{title}</h1>
         {description && <p className="mt-1 text-sm text-muted">{description}</p>}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2 max-sm:flex-wrap">{actions}</div>}
+      {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }

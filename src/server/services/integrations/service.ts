@@ -564,8 +564,20 @@ export async function testAccountConnection(deps: Deps, auth: AuthContext, accou
     }
   }
 
-  const toolsRes = await listAccountTools(deps, auth, a.id).catch(() => null);
+  // A provider outage or missing identity can still leave a cached catalog
+  // of tools. That catalog cannot verify the user's current credentials.
+  if (ok && profMod.PROFILE_READER_APPS.has(app) && !profile) {
+    ok = false;
+    code = "unverified";
+    message = "Could not verify the account with the provider. Test again shortly.";
+  }
+  const toolsRes = ok ? await listAccountTools(deps, auth, a.id).catch(() => null) : null;
   const toolCount = toolsRes ? toolsRes.tools.length : null;
+  if (ok && !profile && toolCount === null) {
+    ok = false;
+    code = "unverified";
+    message = "Could not check this connection. Test again shortly.";
+  }
   if (ok && profile && profile.name) {
     message = `Connected as ${profile.name}${toolCount !== null ? ` (${toolCount} actions ready)` : ""}.`;
   } else if (ok && toolCount !== null) {

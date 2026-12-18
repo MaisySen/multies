@@ -138,6 +138,20 @@ describe("form results", () => {
     }
   }
 
+  it("checks the newest active response without exposing answers or other workspaces", async () => {
+    const form = await makeForm();
+    const org = (await ctx.db.select({ orgId: forms.orgId }).from(forms).where(eq(forms.id, form.id)).get())!.orgId;
+    const head = `/api/forms/${form.id}/response-head`;
+    expect((await c.get(head)).body).toEqual({ id: null });
+    await seed(form.id, org, 3);
+    expect((await c.get(head)).body).toEqual({ id: "fsb_000002" });
+    await ctx.db.update(formSubmissions).set({ deletedAt: new Date() }).where(eq(formSubmissions.id, "fsb_000002"));
+    expect((await c.get(head)).body).toEqual({ id: "fsb_000001" });
+    const other = new Client(ctx.app);
+    await other.signup("check-head@example.org");
+    expect((await other.get(head)).status).toBe(404);
+  });
+
   it("pages, sorts, searches and filters by day; the summary reads every page", async () => {
     const form = await makeForm();
     const org = (await ctx.deps.db.select({ orgId: forms.orgId }).from(forms).where(eq(forms.id, form.id)).get())!.orgId;
@@ -149,6 +163,13 @@ describe("form results", () => {
     expect(page.body.responses[0].id).toBe(`fsb_${String(n - 1).padStart(6, "0")}`);
     const next = await c.get(`/api/forms/${form.id}/responses?limit=25&offset=25`);
     expect(next.body.responses[0].id).toBe(`fsb_${String(n - 26).padStart(6, "0")}`);
+    // Filters apply before pagination, including favorites outside the newest 200.
+    await ctx.db.update(formSubmissions).set({ favoritedAt: new Date(), isHuman: false }).where(eq(formSubmissions.id, "fsb_000000"));
+    const favorites = await c.get(`/api/forms/${form.id}/responses?filter=favorited&limit=1`);
+    expect(favorites.body.total).toBe(1);
+    expect(favorites.body.responses[0].id).toBe("fsb_000000");
+    expect((await c.get(`/api/forms/${form.id}/responses?filter=human&limit=1`)).body.total).toBe(n - 1);
+    expect((await c.get(`/api/forms/${form.id}/responses?q=fsb_000000`)).body.total).toBe(1);
     const bySeats = await c.get(`/api/forms/${form.id}/responses?sort=seats&dir=desc&limit=3`);
     expect(bySeats.body.responses.map((r: { answers: { seats: string } }) => r.answers.seats)).toEqual(["10", "10", "10"]);
     expect((await c.get(`/api/forms/${form.id}/responses?sort=evil`)).status).toBe(422);

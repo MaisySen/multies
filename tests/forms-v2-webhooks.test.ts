@@ -14,7 +14,7 @@ import { makeTestApp, Client } from "./helpers";
 import { formSubmissions, formUploads, forms } from "@/server/db/schema";
 import { hmacSha256Hex } from "@/server/lib/crypto";
 import { HttpError } from "@/server/lib/errors";
-import { createForm } from "@/server/services/suite/forms";
+import { createForm, submitForm } from "@/server/services/suite/forms";
 import { blobsFor } from "@/server/services/suite/drive-r101";
 import { runDueJobs } from "@/server/services/jobs";
 import type { SuiteActor } from "@/server/services/suite/common";
@@ -84,7 +84,7 @@ async function setup(target?: (url: string, init: RequestInit) => Promise<Respon
     return target ? target(url, init) : new Response("ok", { status: 200 });
   }) as typeof fetch;
 
-  const ctx = await makeTestApp({ APP_URL: "http://localhost" }, { fetch: fetchImpl });
+  const ctx = await makeTestApp({ APP_URL: "http://localhost", FORMS_V2: "on" }, { fetch: fetchImpl });
   ctx.deps.now = () => new Date(clock);
 
   const ownerClient = new Client(ctx.app);
@@ -144,6 +144,23 @@ function sampleDefinition(overrides: Partial<FormDefinitionV2> = {}): FormDefini
 }
 
 describe("Forms v2 versions, trash, and retention", () => {
+  it("checks the published Submit rule before recording a response or using quota", async () => {
+    const t = await setup();
+    const f = await createForm(t.deps, t.actor, { name: "Limited intake" });
+    await saveFormDraftV2(t.deps, t.actor, f.id, sampleDefinition({ logic: [
+      { id: "hold", match: "all", conditions: [{ source: "plan", op: "equals", value: "pro" }],
+        actions: [{ type: "hide_submit", message: "No Pro seats left." }] },
+    ] }), 1);
+    await publishFormV2(t.deps, t.actor, f.id);
+    await saveFormDraftV2(t.deps, t.actor, f.id, sampleDefinition(), 2);
+    const submit = (plan: string) => submitForm(t.deps, f.slug,
+      { full_name: "QA", email: "qa@example.org", plan }, { ip: "127.0.0.1", elapsedMs: 4000 });
+    await expect(submit("pro")).rejects.toMatchObject({ code: "submission_blocked", message: "No Pro seats left." });
+    expect(await t.db.select().from(formSubmissions).where(eq(formSubmissions.formId, f.id))).toHaveLength(0);
+    expect((await t.db.select().from(forms).where(eq(forms.id, f.id)).get())?.submitCount).toBe(0);
+    await expect(submit("ent")).resolves.toMatchObject({ ok: true });
+    expect(await t.db.select().from(formSubmissions).where(eq(formSubmissions.formId, f.id))).toHaveLength(1);
+  });
   it("saves drafts with optimistic conflict checks, publishes, rejects empty/cyclic forms, and restores versions", async () => {
     const t = await setup();
     const created = await createForm(t.deps, t.actor, { name: "Intake" });
@@ -307,6 +324,21 @@ describe("Forms v2 versions, trash, and retention", () => {
 });
 
 describe("Forms v2 webhooks: HMAC default ON, custom headers, 5-step retry ladder, one-time email, replay", () => {
+  it("immediately leases only the new submission and leaves older jobs for maintenance", async () => {
+    const t = await setup(async () => new Response("received"));
+    const f = await createForm(t.deps, t.actor, { name: "Fast webhook" });
+    await updateFormWebhookConfig(t.deps, t.actor, f.id, { url: "https://hooks.example.com/forms" });
+    const data = { orgId: t.orgId, formId: f.id };
+    await enqueueFormWebhookV2(t.deps, { ...data, submissionId: "old", payload: { ref: "old" } });
+    const work: Promise<unknown>[] = [];
+    await enqueueFormWebhookV2(t.deps, { ...data, submissionId: "new", payload: { ref: "new" }, defer: p => work.push(p) });
+    expect(work).toHaveLength(1);
+    await Promise.all(work);
+    expect(t.hits.map(hit => JSON.parse(String(hit.init.body)).ref)).toEqual(["new"]);
+    await runDueJobs(t.deps, 10, { types: ["form.webhook_deliver"] });
+    expect(t.hits.map(hit => JSON.parse(String(hit.init.body)).ref)).toEqual(["new", "old"]);
+  });
+
   it("signs with HMAC-SHA256 by default, includes custom headers, and blocks private URLs", async () => {
     const t = await setup(async () => new Response("received", { status: 200 }));
     const f = await createForm(t.deps, t.actor, { name: "Signed Webhook Form" });

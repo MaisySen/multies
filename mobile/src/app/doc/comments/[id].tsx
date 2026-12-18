@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, EmptyState, IconButton, Loading } from "@/components/ui";
@@ -90,7 +90,7 @@ export default function DocComments() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={90}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior="padding" keyboardVerticalOffset={90}>
       <Stack.Screen options={{ headerRight: () => <IconButton icon="x" label="Close" onPress={goBack} testID="comments-close" /> }} />
       <ScrollView contentContainerStyle={{ paddingVertical: space.md, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} tintColor={colors.subtle} />}>
@@ -133,7 +133,7 @@ const st = StyleSheet.create({
   comment: { padding: space.md, gap: space.xs },
   head: { flexDirection: "row", alignItems: "center", gap: space.sm, flexWrap: "wrap" },
   tools: { flexDirection: "row", gap: space.lg },
-  small: { minHeight: 44, justifyContent: "center" },
+  small: { minHeight: 44, minWidth: 44, justifyContent: "center" },
   sepTop: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineStrong },
   empty: { color: colors.subtle, fontSize: 15, marginHorizontal: space.xl },
   note: { color: colors.subtle, fontSize: 13, marginHorizontal: space.xl, marginTop: space.sm },

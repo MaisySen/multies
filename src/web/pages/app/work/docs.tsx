@@ -1,3 +1,4 @@
+import { useProgressiveList } from "@/web/components/ui/progressive-list";
 import { NoDocsArt, NoSearchResultsArt } from "@/web/components/illustrations";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { lazyPage } from "@/web/components/lazy-page";
@@ -13,11 +14,13 @@ import { DocBubbleMenu, DocInlineAiPrompt } from "./doc-ai-k1";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
+import { EditorExit } from "./editor-exit";
 import { useDialogs } from "@/web/components/ui/confirm";
 import { Input } from "@/web/components/ui/input";
 import { EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
 import { timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
+import { useDebounced } from "@/web/lib/search";
 import { useConfig, useMe } from "@/web/lib/queries";
 import { colourFor, meta, type CollabSession } from "./doc-collab";
 import { docExtensions, liveDomEvents, liveKeyDown, useCollabDoc, useCollabSession } from "./collab-editor";
@@ -58,8 +61,12 @@ type DocMode = "doc" | "mindmap";
 
 export function DocsPage() {
   const navigate = useNavigate();
-  const [q, setQ] = useState("");
+  const [raw, setQ] = useState("");
+  const term = useDebounced(raw.trim());
+  const q = raw.trim() ? term : "";
+  const search = useRef<HTMLInputElement>(null);
   const docs = useQuery({ queryKey: ["docs", q], queryFn: async () => (await api.get<{ docs: DocSummary[] }>(`/docs${q ? `?q=${encodeURIComponent(q)}` : ""}`)).docs });
+  const results = useProgressiveList(q, raw.trim() === q ? docs.data?.length ?? 0 : 0);
   const visual = useConfig().data?.docsVisual !== false; // R89
   const [creating, setCreating] = useState<"doc" | "whiteboard" | null>(null);
   const create = async (kind: "doc" | "whiteboard" = "doc") => {
@@ -89,27 +96,29 @@ export function DocsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params, tablesOn, coursesOn]);
   return (
-    <div className="flex gap-6">
+    <div className="flex flex-col gap-2 lg:flex-row lg:gap-6">
       {newTable && <NewTableDialog open onClose={() => setNewTable(false)} />}
       <DocTreeSidebar />
       <div className="min-w-0 flex-1">
       {newCourse && <NewCourseDialog open onClose={() => setNewCourse(false)} />}
       {trashOpen && <TrashDialog open onClose={() => setTrashOpen(false)} />}
-      <PageHeader title={tr("nav.docs")} description={tr("docs.briefs_meeting_notes_and_plans_linked_to_tasks_p")} actions={<div className="flex flex-wrap items-center gap-1.5 sm:max-w-[32rem] sm:justify-end">{polishOn && <Button variant="ghost" size="sm" onClick={() => setTrashOpen(true)} data-testid="docs-trash"><IconTrash className="h-4 w-4" />{tr("mailfolder.trash")}</Button>}{coursesOn && <Link to="/app/docs/learning" className="inline-flex min-h-8 max-sm:min-h-11 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" data-testid="my-learning-link">{tr("docs.my_learning")}</Link>}{coursesOn && <Button variant="ghost" size="sm" onClick={() => setNewCourse(true)} data-testid="new-course"><IconBook className="h-4 w-4" />{tr("docs.new_course")}</Button>}{tablesOn && <Button variant="ghost" size="sm" onClick={() => setNewTable(true)} data-testid="new-table"><IconTable className="h-4 w-4" />{tr("docs.new_table")}</Button>}{visual && <Button variant="ghost" size="sm" onClick={() => void create("whiteboard")} disabled={creating !== null} loading={creating === "whiteboard"} data-testid="new-whiteboard"><IconShapes className="h-4 w-4" />{tr("docs.new_whiteboard")}</Button>}<Button size="sm" onClick={() => void create()} disabled={creating !== null} loading={creating === "doc"}><IconPlus className="h-4 w-4" />{tr("mywork.new_doc")}</Button></div>} />
-      <Input aria-label={tr("docs.search_docs")} placeholder={tr("docs.search_docs")} value={q} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-sm" />
-      {docs.isError && !docs.data ? <LoadError onRetry={() => docs.refetch()} /> : docs.isPending ? <Skeleton className="h-40" /> : !docs.data?.length ? (
-        <EmptyState icon={<IconDocs />} art={q ? <NoSearchResultsArt /> : <NoDocsArt />} title={q ? tr("docs.no_docs_match") : tr("docs.no_docs_yet")} body="Write a brief or notes and link it to the work it belongs to." action={!q && <Button variant="secondary" onClick={() => void create()} disabled={creating !== null} loading={creating === "doc"}>{tr("mywork.new_doc")}</Button>} />
+      <PageHeader title={tr("nav.docs")} description={tr("docs.briefs_meeting_notes_and_plans_linked_to_tasks_p")} actions={<div className="flex flex-wrap items-center gap-1.5 max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:[&>*]:justify-center">{polishOn && <Button variant="ghost" size="sm" onClick={() => setTrashOpen(true)} data-testid="docs-trash"><IconTrash className="h-4 w-4" />{tr("mailfolder.trash")}</Button>}{coursesOn && <Link to="/app/docs/learning" className="inline-flex min-h-8 max-sm:min-h-11 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" data-testid="my-learning-link">{tr("docs.my_learning")}</Link>}{coursesOn && <Button variant="ghost" size="sm" onClick={() => setNewCourse(true)} data-testid="new-course"><IconBook className="h-4 w-4" />{tr("docs.new_course")}</Button>}{tablesOn && <Button variant="ghost" size="sm" onClick={() => setNewTable(true)} data-testid="new-table"><IconTable className="h-4 w-4" />{tr("docs.new_table")}</Button>}{visual && <Button variant="ghost" size="sm" onClick={() => void create("whiteboard")} disabled={creating !== null} loading={creating === "whiteboard"} data-testid="new-whiteboard"><IconShapes className="h-4 w-4" />{tr("docs.new_whiteboard")}</Button>}<Button size="sm" onClick={() => void create()} disabled={creating !== null} loading={creating === "doc"}><IconPlus className="h-4 w-4" />{tr("mywork.new_doc")}</Button></div>} />
+      <Input ref={search} type="search" aria-label={tr("docs.search_docs")} placeholder={tr("docs.search_docs")} value={raw} onChange={(e) => setQ(e.target.value)} className="mb-4 max-w-sm" />
+      {raw.trim() !== q ? <Skeleton className="h-40" /> : docs.isError && !docs.data ? <LoadError onRetry={() => docs.refetch()} /> : docs.isPending ? <Skeleton className="h-40" /> : !docs.data?.length ? (
+        <EmptyState icon={<IconDocs />} art={q ? <NoSearchResultsArt /> : <NoDocsArt />} title={q ? tr("docs.no_docs_match") : tr("docs.no_docs_yet")} body={q ? tr("docs.try_another_search") : "Write a brief or notes and link it to the work it belongs to."}
+          action={q ? <Button variant="secondary" onClick={() => { setQ(""); search.current?.focus(); }}>{tr("mail.clear_search")}</Button> : <Button variant="secondary" onClick={() => void create()} disabled={creating !== null} loading={creating === "doc"}>{tr("mywork.new_doc")}</Button>} />
       ) : (
-        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-testid="doc-list">
-          {docs.data.map((d) => (
-            <li key={d.id}><Link to={`/app/docs/${d.id}`} className="block h-full rounded-xl border border-line bg-surface p-4 transition-colors hover:border-line-strong">
-              <div className="flex items-center gap-2 text-[14px] font-medium">{d.kind === "course" ? <IconBook className="h-4 w-4 text-muted" aria-label={tr("docs.course")} /> : d.kind === "table" ? <IconTable className="h-4 w-4 text-muted" aria-label={tr("docs.table")} /> : d.kind === "whiteboard" ? <IconShapes className="h-4 w-4 text-muted" aria-label={tr("docs.whiteboard")} /> : <IconDocs className="h-4 w-4 text-muted" />}{d.title}</div>
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3" data-testid="doc-list">
+          {docs.data.slice(0, results.limit).map((d) => (
+            <li key={d.id} className="min-w-0"><Link to={`/app/docs/${d.id}`} className="block h-full [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-brand rounded-xl border border-line bg-surface p-4 transition-colors hover:border-line-strong">
+              <div className="flex items-center gap-2 text-[14px] font-medium [&>svg]:shrink-0">{d.kind === "course" ? <IconBook className="h-4 w-4 text-muted" aria-label={tr("docs.course")} /> : d.kind === "table" ? <IconTable className="h-4 w-4 text-muted" aria-label={tr("docs.table")} /> : d.kind === "whiteboard" ? <IconShapes className="h-4 w-4 text-muted" aria-label={tr("docs.whiteboard")} /> : <IconDocs className="h-4 w-4 text-muted" />}{d.title || tr("docs.untitled")}</div>
               <p className="mt-2 line-clamp-3 whitespace-pre-line text-[13px] leading-relaxed text-muted">{d.excerpt || tr("docs.empty")}</p>
               <p className="mt-3 text-[12px] text-subtle">{tr("docs.edited_updatedat", { updatedAt: timeAgo(d.updatedAt) })}</p>
             </Link></li>
           ))}
         </ul>
       )}
+      {results.next}
       </div>
     </div>
   );
@@ -152,7 +161,7 @@ function DocPageMain() {
     : q.data === undefined ? <LoadError onRetry={() => q.refetch()} /> // T1G (T1-8): a server failure is not "not found"
     : <DocEditor key={`${id}:${collab.session ? "live" : "solo"}:${replaced}`} doc={q.data} session={collab.session} onReplaced={onReplaced} />;
   // R24.5: the page tree beside the doc.
-  return <div className="flex gap-6"><DocTreeSidebar currentId={id} /><div className="min-w-0 flex-1">{body}{q.data && <ReferencesPanel type="doc" id={id} className="mx-auto max-w-3xl px-1" />}</div></div>;
+  return <div className="flex flex-col gap-2 lg:flex-row lg:gap-6"><DocTreeSidebar currentId={id} /><div className="min-w-0 flex-1">{body}{q.data && <ReferencesPanel type="doc" id={id} className="mx-auto max-w-3xl px-1" />}</div></div>;
 }
 
 /** R124: the doc editor inside another page (a blog post): same editor, co editing and saving, without the tree, back link or delete. */
@@ -214,9 +223,9 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
   });
 
   // The save loop (leader only when live) is shared with the meeting notes: collab-editor.ts.
-  const { state, peers, save, schedule, saved, timer } = useCollabDoc({
+  const { state, peers, save, schedule, saveFailed } = useCollabDoc({
     doc, session, editor, delayMs: 900, user: { name: userName, color: userColour },
-    soloExtra: () => ({ title }),
+    soloExtra: () => ({ title: titleRef.current }),
     onSaved: () => {
       void qc.invalidateQueries({ queryKey: ["docs"] });
       void qc.invalidateQueries({ queryKey: ["doc-tree"] }); // R24.5: titles in the tree
@@ -225,11 +234,11 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
   });
   onUpdate.current = schedule;
 
-  const saveTitle = async () => {
-    if (!session) { if (title !== doc.title) void save({ title }); return; }
-    const m = meta(session.ydoc);
-    if (title === doc.title && title === (m.get("title") ?? doc.title)) return;
-    try { saved((await api.patch<{ doc: Doc }>(`/docs/${id}`, { title })).doc); } catch (e) { showError(e as Error); }
+  const rename = (next: string) => {
+    titleRef.current = next;
+    setTitle(next);
+    if (session) meta(session.ydoc).set("title", next);
+    schedule(undefined, next);
   };
 
   // Live session: follow the shared title.
@@ -273,12 +282,13 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
   const setParam = (k: string, v: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (v === null) n.delete(k); else n.set(k, v); return n; }, { replace: true });
   const saveAsTemplate = async () => {
     // Save pending edits first: the template copies the stored doc.
-    if (state === "unsaved") { clearTimeout(timer.current); await save(); }
+    if (state !== "saved" && !(await save())) return;
     try { await api.post("/templates", { kind: "doc", fromDocId: id, name: title.trim() || undefined }); toast.success(tr("docs.saved_as_a_doc_template")); } catch (err) { showError(err as Error); }
   };
   const polishOn = usePolishOn();
   const deleteDoc = async () => {
     if (!(await confirm({ ...deleteDocConfirm(tree.data?.tree, id, title), confirmLabel: tr("docs.delete_doc") }))) return;
+    if (state !== "saved" && !(await save())) return;
     try {
       await api.del(`/docs/${id}`);
       void qc.invalidateQueries({ queryKey: ["docs"] });
@@ -299,7 +309,13 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
   return (
     <div className={cn("mx-auto transition-[max-width] duration-200", isBoard ? "max-w-none" : mode === "mindmap" || wide ? "max-w-6xl" : "max-w-3xl")} data-doc-kind={isBoard ? "whiteboard" : "doc"} data-mode={mode}>
       {dialogs}
-      <div className="mb-3 flex items-center gap-2 text-[12.5px] text-subtle sm:flex-wrap max-sm:-mx-2 max-sm:-mt-3 max-sm:mb-1 max-sm:gap-0" data-testid="doc-bar">
+      {!embed && <EditorExit pending={state !== "saved"} error={state === "conflict" ? status : saveFailed ? "The doc could not be saved. Your changes are still here." : null}
+        retry={state === "conflict" ? undefined : () => void save()} />}
+      {saveFailed && <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-bad-soft p-2 text-sm" role="alert">
+        Couldn’t save this doc. Your changes are still here.
+        <Button variant="secondary" onClick={() => void save()}>Retry</Button>
+      </div>}
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-[12.5px] text-subtle sm:flex-wrap max-sm:-mx-2 max-sm:-mt-3 max-sm:mb-1 max-sm:gap-0" data-testid="doc-bar">
         {!embed && <Link to="/app/docs" className="inline-flex items-center gap-1 hover:text-fg max-sm:h-11 max-sm:shrink-0 max-sm:gap-0.5 max-sm:rounded-lg max-sm:pl-1 max-sm:pr-2 max-sm:text-[16px] max-sm:text-brand-hover max-sm:active:bg-hover"><IconArrowLeft className="h-3.5 w-3.5 max-sm:h-5 max-sm:w-5" />{tr("nav.docs")}</Link>}
         {session && (
           <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 max-sm:mr-1" data-testid="collab-presence" aria-label={peers.length ? `Also here: ${peers.map((p) => p.name).join(", ")}` : tr("docs.only_you_are_here")}>
@@ -368,8 +384,8 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
       {!embed && <DocBreadcrumbs docId={id} title={title} />}
       <h1 className="sr-only">{title || tr("docs.untitled_doc")}</h1>
       <input aria-label={tr("docs.doc_title")} value={title}
-        onChange={(ev) => { setTitle(ev.target.value); if (session) meta(session.ydoc).set("title", ev.target.value); }}
-        onBlur={() => void saveTitle()}
+        onChange={(ev) => rename(ev.target.value)}
+        onBlur={() => { if (state === "unsaved" && !saveFailed) void save(); }}
         className={cn("w-full bg-transparent font-semibold tracking-tight outline-none", isBoard ? "text-[20px]" : "text-[26px]")} placeholder={tr("docs.untitled")} />
       {!isBoard && <MeetingNotesBacklink docId={doc.id} />}
       {!isBoard && mode === "doc" && <CatchupCard key={`catchup-${doc.id}`} type="doc" id={doc.id} className="mx-0" />}
@@ -409,7 +425,7 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
       {mode === "mindmap" && editor && (
         <div className="mt-4 flex h-[calc(100dvh-220px)] min-h-[420px] flex-col">
           <Suspense fallback={<Skeleton className="h-full" />}>
-            <MindMapView editor={editor} title={title} readOnly={!editor.isEditable} onRenameTitle={(t) => { setTitle(t); if (session) meta(session.ydoc).set("title", t); void (async () => { try { saved((await api.patch<{ doc: Doc }>(`/docs/${id}`, { title: t })).doc); } catch (err) { showError(err as Error); } })(); }} />
+            <MindMapView editor={editor} title={title} readOnly={!editor.isEditable} onRenameTitle={rename} />
           </Suspense>
         </div>
       )}
@@ -431,7 +447,7 @@ function DocEditor({ doc, session, onReplaced, embed = false }: { doc: Doc; sess
       <ImageInsertDialog editor={editor} open={imageDialog} onClose={() => setImageDialog(false)} upload={uploadImage} />
       {!isBoard && <div className="pb-24"><LinkedFrom docId={id} /></div>}
       <DocHistoryPanel docId={id} open={history} onClose={() => setHistory(false)} currentText={editor?.getText({ blockSeparator: "\n" }) ?? doc.text}
-        beforeChange={async () => { if (state === "unsaved") { clearTimeout(timer.current); await save(); } }} onRestored={(d) => onReplaced(d as Doc)} />
+        beforeChange={async () => { if (state !== "saved" && !(await save())) throw new Error("Save your changes before changing page history."); }} onRestored={(d) => onReplaced(d as Doc)} />
     </div>
   );
 }

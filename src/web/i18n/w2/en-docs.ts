@@ -183,6 +183,7 @@ export const enDocs = {
   "docs.no_comments_yet": "No comments yet",
   "docs.no_comments_yet_ask_the_team_a_question_here": "No comments yet. Ask the team a question here.",
   "docs.no_common_typos_found": "No common typos found.",
+  "docs.try_another_search": "Try a different word or clear your search to see all docs.",
   "docs.no_docs_match": "No docs match",
   "docs.no_docs_yet": "No docs yet",
   "docs.no_earlier_versions_yet": "No earlier versions yet",

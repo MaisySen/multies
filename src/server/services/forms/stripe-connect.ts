@@ -139,6 +139,9 @@ export async function createFormPaymentIntent(
 
   const definition = await loadAuthoritativeDefinition(deps, form);
   const evaluated = evaluateFormGraph(definition, input.answers ?? {}, input.hidden ?? {});
+  if (evaluated.submissionBlock) {
+    throw new HttpError(422, "submission_blocked", evaluated.submissionBlock.message);
+  }
   const amountCents = evaluated.priceCents;
 
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {

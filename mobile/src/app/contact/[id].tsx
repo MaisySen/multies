@@ -31,6 +31,8 @@ import {
   buildSmsUrl,
   buildWhatsAppUrl,
   followUpPresets,
+  followUpFields,
+  parseFollowUp,
   formatFollowUpLabel,
   humanLeadSource,
   humanLeadState,
@@ -42,6 +44,7 @@ import {
 import { useSession } from "@/lib/session";
 import { flagOn, useWebConfig } from "@/lib/web-config";
 import { timeAgo } from "@/lib/format";
+import { dayLabel } from "@/lib/tasks";
 import { isApiError } from "@/api/transport";
 import { colors, font, radius, space, TOUCH } from "@/theme";
 
@@ -304,7 +307,7 @@ export default function ContactScreen() {
 
   // Local optimistic cockpit state
   const [contactedLocally, setContactedLocally] = useState(false);
-  const [localFollowUpAt, setLocalFollowUpAt] = useState<string | null | undefined>(undefined);
+  const [followUpDraft, setFollowUpDraft] = useState<ReturnType<typeof followUpFields> | null>(null);
   const [localLeadStatus, setLocalLeadStatus] = useState<string | null>(null);
 
   // Quick Response picker modal state
@@ -469,14 +472,13 @@ export default function ContactScreen() {
       transport.request("PUT", `/crm/leads/contacts/${encodeURIComponent(contactId)}/follow-up`, {
         followUpAt: iso,
       }),
-    onMutate: (iso) => setLocalFollowUpAt(iso),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
+    onSuccess: async () => {
+      setFollowUpDraft(null);
       qc.invalidateQueries({ queryKey: ["crm-lead-timeline", contactId] });
       qc.invalidateQueries({ queryKey: ["crm-leads-inbox"] });
+      await qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
     },
     onError: (err) => {
-      setLocalFollowUpAt(undefined);
       Alert.alert("Could not update follow-up", isApiError(err) ? err.message : "Please try again.");
     },
   });
@@ -957,7 +959,11 @@ export default function ContactScreen() {
   const activeQualifierSession =
     qualifierSessions.find((sess) => sess.status === "active") ?? qualifierSessions[0] ?? null;
   const showUncontactedBanner = !contactedLocally && isLeadUncontacted(c);
-  const effectiveFollowUpAt = localFollowUpAt !== undefined ? localFollowUpAt : (c.followUpAt ?? null);
+  // The workspace next step is a dated task, separate from the lead reminder.
+  const nextTask = q.data?.tasks?.filter(task => task.status !== "done" && task.due)
+    .sort((a, b) => a.due!.localeCompare(b.due!))[0];
+  const effectiveFollowUpAt = followUpMutation.isPending ? followUpMutation.variables : c.followUpAt;
+  const customTime = followUpDraft && parseFollowUp(followUpDraft.day, followUpDraft.time);
   const effectiveStage = localLeadStatus ?? c.leadStatus ?? c.leadState ?? "";
   const effectiveNotes = savedNotesOverride !== null ? savedNotesOverride : (c.notes ?? "");
   const presets = followUpPresets();
@@ -1013,11 +1019,12 @@ export default function ContactScreen() {
   };
 
   const openQuickPicker = (initialTab: "templates" | "content" = "templates") => {
+    if (!c.phone && !c.phoneE164 && !c.whatsappId && c.email) setQuickChannel("email");
     setQuickTab(initialTab);
     setQuickModalOpen(true);
   };
 
-  const actionTiles: {
+  const allTiles: {
     key: string;
     label: string;
     icon: IconName;
@@ -1054,6 +1061,15 @@ export default function ContactScreen() {
       testID: "action-pill-sms",
     },
     {
+      key: "email",
+      label: "Email",
+      icon: "mail",
+      bg: colors.brandSoft,
+      fg: colors.brand,
+      onPress: () => router.push({ pathname: "/compose", params: { to: c.email! } }),
+      testID: "action-pill-email",
+    },
+    {
       key: "share",
       label: "Share",
       icon: "send",
@@ -1063,6 +1079,12 @@ export default function ContactScreen() {
       testID: "contact-quick-response",
     },
   ];
+  const actionTiles = allTiles.filter(tile => {
+    if (tile.key === "whatsapp") return !!(c.whatsappId || c.phoneE164 || c.phone);
+    if (tile.key === "call" || tile.key === "sms") return !!tel;
+    if (tile.key === "email") return !!c.email && !tel;
+    return true;
+  });
 
   return (
     <ScrollView
@@ -1134,6 +1156,9 @@ export default function ContactScreen() {
 
       {/* Grouped Lead Controls: Follow-Up, Stage, Groups, Quick Send Template */}
       <InsetGroup header="Lead Status">
+        {nextTask?.due && <GroupRow icon="check-square" tile="blue" label={nextTask.title}
+          sub={`Next task · ${dayLabel(nextTask.due)}`} testID="contact-next-task"
+          onPress={() => router.push({ pathname: "/task/[id]", params: { id: nextTask.id } })} />}
         <View style={s.insetBlock} testID="contact-follow-up-bar">
           <View style={s.blockHeaderRow}>
             <Text style={s.rowHeading}>Follow-Up</Text>
@@ -1142,15 +1167,53 @@ export default function ContactScreen() {
             </Text>
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+            <Chip label="Custom" selected={!!followUpDraft} onPress={() => {
+              if (followUpMutation.isPending) return;
+              const previous = effectiveFollowUpAt && new Date(effectiveFollowUpAt);
+              const start = previous && previous.getTime() > Date.now() ? previous : new Date(Date.now() + 3600000);
+              setFollowUpDraft(followUpDraft ? null : followUpFields(start));
+            }} />
             {presets.map((preset) => (
               <Chip
                 key={preset.id}
                 label={preset.label}
-                selected={preset.id === "clear" ? !effectiveFollowUpAt : false}
-                onPress={() => followUpMutation.mutate(preset.iso)}
+                selected={!!preset.iso && preset.iso === effectiveFollowUpAt}
+                onPress={() => {
+                  if (!followUpMutation.isPending) followUpMutation.mutate(followUpPresets().find(p => p.id === preset.id)!.iso);
+                }}
               />
             ))}
           </ScrollView>
+          {followUpDraft && (
+            <View style={{ gap: space.sm, marginTop: space.sm }}>
+              <View style={{ flexDirection: "row", gap: space.sm }}>
+                <View style={{ flex: 1.45, gap: 4 }}>
+                  <Text style={font.tiny}>Date (DD/MM/YYYY)</Text>
+                  <TextInput accessibilityLabel="Follow-up date" style={s.singleLineInput} value={followUpDraft.day}
+                    keyboardType="number-pad" selectTextOnFocus maxLength={10} editable={!followUpMutation.isPending}
+                    onChangeText={day => setFollowUpDraft({ ...followUpDraft, day })} />
+                </View>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={font.tiny}>Time (24h)</Text>
+                  <TextInput accessibilityLabel="Follow-up time" style={s.singleLineInput} value={followUpDraft.time}
+                    keyboardType="number-pad" selectTextOnFocus maxLength={5} editable={!followUpMutation.isPending}
+                    onChangeText={time => setFollowUpDraft({ ...followUpDraft, time })} />
+                </View>
+              </View>
+              <Text accessibilityLiveRegion="polite" style={[font.tiny, { color: customTime ? colors.muted : colors.bad }]}>
+                {customTime ? formatFollowUpLabel(customTime) + " · local time" : "Enter a future date and time, for example 1430 for 2:30 pm."}
+              </Text>
+              <View style={{ flexDirection: "row", gap: space.sm }}>
+                <Button label="Cancel" variant="secondary" disabled={followUpMutation.isPending} onPress={() => setFollowUpDraft(null)} />
+                <Button label="Set follow-up" loading={followUpMutation.isPending} disabled={!customTime} style={{ flex: 1 }}
+                  onPress={() => {
+                    const iso = parseFollowUp(followUpDraft.day, followUpDraft.time);
+                    if (iso) followUpMutation.mutate(iso);
+                    else setFollowUpDraft({ ...followUpDraft });
+                  }} />
+              </View>
+            </View>
+          )}
         </View>
 
         <View style={s.insetBlock} testID="contact-stage-picker">
@@ -1207,6 +1270,8 @@ export default function ContactScreen() {
           testID="contact-quick-send-template"
         />
       </InsetGroup>
+
+      {signedIn && contactId ? <ContactDocs key={contactId} contactId={contactId} /> : null}
 
       {/* Core Contact Info (Preserves all existing rows and testIDs) */}
       <InsetGroup header="Contact Info">
@@ -2216,3 +2281,26 @@ const s = StyleSheet.create({
   },
   tabular: { fontVariant: ["tabular-nums"] },
 });
+
+function ContactDocs({ contactId }: { contactId: string }) {
+  const { transport } = useSession();
+  const [open, setOpen] = useState(false);
+  const [limit, setLimit] = useState(5);
+  const docs = useQuery({
+    queryKey: ["contact-docs", contactId],
+    enabled: open,
+    queryFn: () => transport.request<{ docs: { id: string; title: string }[] }>("GET",
+      `/docs?linkedType=contact&linkedId=${encodeURIComponent(contactId)}`),
+  });
+  return <InsetGroup>
+    <GroupRow icon="file-text" tile="blue" label="Linked Docs" value={open ? "Hide" : "Show"}
+      testID="toggle-contact-docs" onPress={() => setOpen(!open)} />
+    {open && (docs.isPending ? <GroupRow label="Loading Docs…" /> : docs.isError
+      ? <GroupRow label="Couldn’t load Docs" value="Retry" onPress={() => void docs.refetch()} />
+      : !docs.data.docs.length ? <GroupRow label="No linked Docs yet" /> : <>
+        {docs.data.docs.slice(0, limit).map(d => <GroupRow key={d.id} label={d.title || "Untitled"}
+          testID={"linked-doc-" + d.id} onPress={() => router.push({ pathname: "/doc/[id]", params: { id: d.id } })} />)}
+        {docs.data.docs.length > limit && <GroupRow label="Show more Docs" onPress={() => setLimit(n => n + 10)} />}
+      </>)}
+  </InsetGroup>;
+}

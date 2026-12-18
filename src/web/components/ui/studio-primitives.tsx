@@ -278,12 +278,33 @@ export function SlideOverDrawer({
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      const panel = panelRef.current;
+      if (!panel || e.defaultPrevented || !panel.contains(e.target as Node)) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeRef.current();
+      }
+      if (e.key !== "Tab") return;
+      const targets = Array.from(panel.querySelectorAll<HTMLElement>(
+        'button:enabled, a[href], input:enabled, select:enabled, textarea:enabled, [tabindex="0"]',
+      )).filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0);
+      const first = targets[0];
+      const last = targets[targets.length - 1];
+      if (!first || !last) return;
+      if (e.shiftKey && (e.target === first || e.target === panel)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && e.target === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", onKey);
     const timer = window.setTimeout(() => panelRef.current?.focus(), 0);
@@ -292,7 +313,7 @@ export function SlideOverDrawer({
       document.removeEventListener("keydown", onKey);
       if (prev && prev.isConnected) prev.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   const widthClass = size === "md" ? "max-w-md" : size === "xl" ? "max-w-2xl" : "max-w-xl";
@@ -323,7 +344,7 @@ export function SlideOverDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg max-sm:size-11"
           >
             <IconClose className="h-4 w-4" />
           </button>

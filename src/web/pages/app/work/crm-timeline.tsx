@@ -2,6 +2,7 @@
  * R94 CRM timeline (CRM_TIMELINE): one paged activity stream per contact or company, a composer to log a note, call
  * or meeting, and the pinned next step. Server: /api/crm (routes/crm-r94.ts).
  */
+import { handleTabKeys } from "@/web/lib/tab-keys";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +17,7 @@ import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { CommentText, useEditableTokens, useMentionPicker, useMentionsOn } from "@/web/components/mentions-td5"; // TD5
 import { labelsToTokens } from "@/shared/mentions-td5"; // TD5
 import { Badge, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
-import { mailDate, shortDate } from "@/web/lib/format";
+import { isoToZonedInput, mailDate, shortDate } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { tr } from "@/web/i18n"; // R104B
@@ -53,9 +54,13 @@ export const OUTCOMES: { id: string; label: string }[] = [
 ];
 const outcomeLabel = (o: string | null) => OUTCOMES.find((x) => x.id === o)?.label ?? null;
 export const aud = (n: number) => new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 }).format(n);
-const dayLabel = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
+// Task deadlines are calendar dates. Do arithmetic at UTC midnight so DST never skips a date.
+const dayLabel = (iso: string) => new Date(iso.slice(0, 10)).toLocaleDateString("en-AU", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+const today = () => isoToZonedInput(new Date()).slice(0, 10);
+const plusDays = (start: string, days: number) => new Date(Date.parse(start) + days * 86_400_000).toISOString().slice(0, 10);
 
 export function CrmTimeline({ type, id }: { type: "contact" | "company"; id: string }) {
+  const studio = !!useConfig().data?.formsV2;
   const [kind, setKind] = useState<TimelineKind | "all">("all");
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const key = ["crm-timeline", type, id, kind] as const;
@@ -71,10 +76,10 @@ export function CrmTimeline({ type, id }: { type: "contact" | "company"; id: str
     <section aria-label={tr("taskview.timeline")} data-testid="crm-timeline">
       <NextStepCard type={type} id={id} step={nextStep} loading={q.isPending} />
       <Composer type={type} id={id} textareaRef={composerRef} />
-      <div className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label={tr("contacts.show")}>
+      <div className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" onKeyDown={handleTabKeys} aria-label={tr("contacts.show")}>
         {CHIPS.map((c) => (
-          <button key={c.id} type="button" role="tab" aria-selected={kind === c.id} onClick={() => setKind(c.id)}
-            className={cn("h-8 shrink-0 rounded-full border px-3 text-[12.5px] transition-colors duration-150", kind === c.id ? "border-brand/40 bg-brand/10 font-medium text-fg" : "border-line text-muted hover:bg-hover hover:text-fg")}>{c.label}</button>
+          <button key={c.id} type="button" role="tab" aria-selected={kind === c.id} tabIndex={kind === c.id ? 0 : -1} onClick={() => setKind(c.id)}
+            className={cn("h-8 shrink-0 rounded-full border max-sm:h-11 px-3 text-[12.5px] transition-colors duration-150", kind === c.id ? "border-brand/40 bg-brand/10 font-medium text-fg" : "border-line text-muted hover:bg-hover hover:text-fg")}>{c.label}</button>
         ))}
       </div>
       {q.isPending ? (
@@ -87,7 +92,7 @@ export function CrmTimeline({ type, id }: { type: "contact" | "company"; id: str
       ) : (
         <>
           <ol className="relative space-y-3 border-l border-line pl-5" data-testid="crm-timeline-list">
-            {items.map((i) => <TimelineRow key={i.id} item={i} type={type} id={id} />)}
+            {items.map((i) => <TimelineRow key={i.id} item={i} type={type} id={id} studio={studio} />)}
           </ol>
           {q.hasNextPage && (
             <div className="mt-4 flex justify-center">
@@ -128,10 +133,10 @@ function Composer({ type, id, textareaRef }: { type: "contact" | "company"; id: 
   const label = kind === "call" ? "Log call" : kind === "meeting" ? "Log meeting" : "Add note";
   return (
     <Card className="mb-4 p-3" data-testid="crm-composer">
-      <div className="mb-2 flex gap-1" role="tablist" aria-label={tr("contacts.what_to_log")}>
+      <div className="mb-2 flex gap-1" role="tablist" onKeyDown={handleTabKeys} aria-label={tr("contacts.what_to_log")}>
         {([["note", "Note", IconNotes], ["call", "Call", IconPhone], ["meeting", "Meeting", IconMeetings]] as const).map(([k, l, I]) => (
-          <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}
-            className={cn("inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] transition-colors duration-150", kind === k ? "bg-fill font-medium text-fg" : "text-muted hover:bg-hover hover:text-fg")}><I className="h-4 w-4" aria-hidden />{l}</button>
+          <button key={k} type="button" role="tab" aria-selected={kind === k} tabIndex={kind === k ? 0 : -1} onClick={() => setKind(k)}
+            className={cn("inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 max-sm:h-11 max-sm:px-2 text-[13px] transition-colors duration-150", kind === k ? "bg-fill font-medium text-fg" : "text-muted hover:bg-hover hover:text-fg")}><I className="h-4 w-4" aria-hidden />{l}</button>
         ))}
       </div>
       <label htmlFor={`crm-body-${type}`} className="sr-only">{kind === "call" ? tr("contacts.call_summary") : kind === "meeting" ? tr("contacts.meeting_summary") : tr("contacts.note")}</label>
@@ -157,7 +162,7 @@ function Composer({ type, id, textareaRef }: { type: "contact" | "company"; id: 
           <input type="checkbox" checked={isPrivate} onChange={(e) => setPrivate(e.target.checked)} className="h-4 w-4 accent-[var(--color-brand)]" />
           <IconLock className="h-3.5 w-3.5" aria-hidden />{tr("contacts.only_me")}
         </label>
-        <Button size="sm" className="ml-auto" loading={busy} disabled={!canSave} onClick={() => void save()} data-testid="crm-save">{label}</Button>
+        <Button size="sm" className="ml-auto max-sm:min-h-11" loading={busy} disabled={!canSave} onClick={() => void save()} data-testid="crm-save">{label}</Button>
       </div>
     </Card>
   );
@@ -173,13 +178,13 @@ function NextStepCard({ type, id, step, loading }: { type: "contact" | "company"
     setBusy(true);
     try { await api.patch(`/tasks/${step.id}`, { status: "done" }); toast(tr("contacts.next_step_done")); await refresh(qc, type, id); } catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
-  const overdue = step?.due ? new Date(step.due).getTime() < Date.now() - 86_400_000 : false;
+  const overdue = step?.due ? step.due.slice(0, 10) < today() : false;
   return (
     <>
       {step ? (
-        <Card className="mb-3 flex flex-wrap items-center gap-3 p-3" data-testid="next-step">
+        <Card className="mb-3 flex flex-wrap items-center gap-3 p-3 max-sm:[&_button]:min-h-11" data-testid="next-step">
           <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-lg border", overdue ? "border-danger/40 text-danger" : "border-line text-muted")}><IconDue className="h-4 w-4" aria-hidden /></span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 max-sm:basis-2/3">
             <div className="text-[12px] text-subtle">{tr("contacts.next_step")}{step.due ? <> · {overdue ? "overdue, " : ""}{tr("calendar.due_short")} {dayLabel(step.due)}</> : null}</div>
             <Link to={`/app/tasks?view=list&task=${step.id}`} className="block truncate text-[14px] font-medium hover:underline">{step.title}</Link>
           </div>
@@ -197,27 +202,43 @@ function NextStepCard({ type, id, step, loading }: { type: "contact" | "company"
   );
 }
 
-function NextStepDialog({ type, id, onClose }: { type: "contact" | "company"; id: string; onClose: () => void }) {
+export function NextStepDialog({ type, id, onClose, inlineTitle, onSaved }: {
+  type: "contact" | "company"; id: string; onClose: () => void; inlineTitle?: string; onSaved?: (title: string) => void;
+}) {
   const qc = useQueryClient();
-  const inThree = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
-  const [title, setTitle] = useState("");
-  const [due, setDue] = useState(inThree);
+  const start = today();
+  const [title, setTitle] = useState(inlineTitle ?? "");
+  const [due, setDue] = useState(() => plusDays(start, 3));
   const [busy, setBusy] = useState(false);
   const submit = async () => {
-    if (!title.trim() || !due) return;
+    if (busy || !title.trim() || !due) return;
     setBusy(true);
-    try { await api.post("/crm/next-step", { entityType: type, entityId: id, title, due }); toast(tr("contacts.next_step_set_you_get_a_reminder_when_it_is_due")); await refresh(qc, type, id); onClose(); }
+    try { await api.post("/crm/next-step", { entityType: type, entityId: id, title, due }); toast(tr("contacts.next_step_set_you_get_a_reminder_when_it_is_due")); await refresh(qc, type, id); void qc.invalidateQueries({ queryKey: ["tasks"] }); onSaved?.(title.trim()); onClose(); }
     catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
-  return (
-    <Dialog open onClose={onClose} title={tr("contacts.next_step")} description={tr("contacts.it_becomes_a_task_for_you_linked_here_with_a_rem")}
-      footer={<><Button variant="secondary" onClick={onClose}>{tr("common.cancel")}</Button><Button loading={busy} disabled={!title.trim() || !due} onClick={() => void submit()}>{tr("contacts.set_next_step")}</Button></>}>
+  const actions = <>
+    <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>{tr("common.cancel")}</Button>
+    <Button type="button" loading={busy} disabled={!title.trim() || !due} onClick={() => void submit()}>{tr("contacts.set_next_step")}</Button>
+  </>;
+  const fields = (
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <Field label={tr("contacts.what_happens_next")}>{(f) => <Input {...f} autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr("contacts.send_the_quote")} maxLength={200} />}</Field>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Date shortcuts">
+          {([["Today", 0], ["Tomorrow", 1], ["In 3 days", 3], ["Next week", 7]] as const).map(([label, days]) => {
+            const date = plusDays(start, days);
+            return <button key={days} type="button" aria-pressed={due === date} onClick={() => setDue(date)}
+              className="min-h-11 rounded-lg border border-line text-[13px] hover:bg-hover aria-pressed:border-brand aria-pressed:bg-brand/10">{label}</button>;
+          })}
+        </div>
         <Field label={tr("tasks.due")}>{(f) => <Input {...f} type="date" value={due} onChange={(e) => setDue(e.target.value)} />}</Field>
       </form>
-    </Dialog>
   );
+  if (inlineTitle !== undefined) return <div className="space-y-3">
+    <p className="text-sm text-muted">{tr("contacts.it_becomes_a_task_for_you_linked_here_with_a_rem")}</p>
+    {fields}<div className="flex flex-wrap justify-end gap-2">{actions}</div>
+  </div>;
+  return <Dialog open onClose={onClose} title={tr("contacts.next_step")}
+    description={tr("contacts.it_becomes_a_task_for_you_linked_here_with_a_rem")} footer={actions}>{fields}</Dialog>;
 }
 
 function Shell({ icon, head, at, children, to, testId }: { icon: React.ReactNode; head: React.ReactNode; at: string; children?: React.ReactNode; to?: string; testId?: string }) {
@@ -231,7 +252,7 @@ function Shell({ icon, head, at, children, to, testId }: { icon: React.ReactNode
   return to ? <Link to={to} className={cn(cls, "hover:border-line-strong")} data-testid={testId}>{inner}</Link> : <div className={cls} data-testid={testId}>{inner}</div>;
 }
 
-function TimelineRow({ item: i, type, id }: { item: TimelineItem; type: "contact" | "company"; id: string }) {
+function TimelineRow({ item: i, type, id, studio }: { item: TimelineItem; type: "contact" | "company"; id: string; studio: boolean }) {
   const whoText = i.person && type === "company" ? <> · {i.person.name}</> : null;
   const whoLink = i.person && type === "company" ? <> · <Link to={`/app/contacts/${i.person.id}`} className="hover:text-fg hover:underline">{i.person.name}</Link></> : null;
   const ico = "h-3.5 w-3.5 shrink-0";
@@ -267,7 +288,7 @@ function TimelineRow({ item: i, type, id }: { item: TimelineItem; type: "contact
     );
   } else if (i.form) {
     body = (
-      <Shell icon={<IconClipboardList className={ico} aria-hidden />} at={i.at} to="/app/forms" head={<>{tr("contacts.form_sent")} {i.form.formName}{whoText}</>}>
+      <Shell icon={<IconClipboardList className={ico} aria-hidden />} at={i.at} to={studio ? `/app/forms/${encodeURIComponent(i.form.formId)}/edit?tab=results&response=${encodeURIComponent(i.form.id)}` : "/app/forms"} head={<>{tr("contacts.form_sent")} {i.form.formName}{whoText}</>}>
         {i.form.fields.length > 0 && (
           <dl className="mt-1 grid grid-cols-[minmax(0,120px)_1fr] gap-x-3 gap-y-0.5 text-[13px]">
             {i.form.fields.map((f, n) => <div key={n} className="contents"><dt className="truncate text-subtle">{f.label}</dt><dd className="truncate">{f.value}</dd></div>)}

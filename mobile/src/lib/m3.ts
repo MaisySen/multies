@@ -12,7 +12,7 @@ export interface GoalsResponse { goals: Goal[]; summary?: { goals: number; progr
 
 export interface Form { id: string; name: string; description: string | null; url: string; enabled: boolean; submitCount: number; lastSubmitAt: string | null }
 export interface FormsResponse { forms: Form[] }
-export interface FormResponses { fields: { id: string; label: string; type: string }[]; responses: { id: string; answers: Record<string, string>; createdAt: string }[]; total: number }
+export interface FormResponses { fields: { id: string; label: string; type: string }[]; responses: { id: string; contactId?: string | null; reviewContactId?: string | null; answers: Record<string, unknown>; createdAt: string }[]; total: number }
 
 export interface Automation { id: string; name: string; trigger: string; action: string; enabled: boolean; runCount: number; lastRunAt: string | null; lastError: string | null }
 export interface AutomationsResponse { automations: Automation[] }
@@ -39,16 +39,28 @@ export function krLine(k: KeyResult): string {
   return `${n(k.current)} of ${n(k.target)}${k.unit ? ` ${k.unit}` : ""}`;
 }
 
-/** The first answers of a response, labelled, for a card (layout blocks and empty answers skipped). */
-export function responsePreview(r: FormResponses["responses"][number], fields: FormResponses["fields"], max = 3): { label: string; value: string }[] {
-  const out: { label: string; value: string }[] = [];
-  for (const f of fields) {
-    const v = r.answers?.[f.id];
-    if (v == null || String(v).trim() === "") continue;
-    out.push({ label: f.label || "Answer", value: String(v).replace(/\s+/g, " ").slice(0, 200) });
-    if (out.length >= max) break;
+function answerText(value: unknown): string {
+  if (value == null) return "";
+  if (typeof value === "string") return value.trimStart().startsWith("data:image/") ? "Signature provided" : value.trim();
+  if (Array.isArray(value)) return value.map(answerText).filter(Boolean).join(", ");
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    if (typeof record.name === "string") return record.name;
+    return Object.entries(record).map(([k, v]) => [k, answerText(v)]).filter(([, v]) => v).map(([k, v]) => k + ": " + v).join("\n");
   }
-  return out;
+  return String(value);
+}
+
+/** Keep earlier submissions readable when questions have been renamed or removed. */
+export function responseAnswers(r: FormResponses["responses"][number], fields: FormResponses["fields"]) {
+  const labels = new Map(fields.map(f => [f.id, f.label]));
+  for (const key of Object.keys(r.answers ?? {})) if (!labels.has(key)) labels.set(key, key);
+  return Array.from(labels, ([id, label]) => ({ id, label: label || "Answer", value: answerText(r.answers?.[id]) }))
+    .filter(a => a.value);
+}
+
+export function responsePreview(r: FormResponses["responses"][number], fields: FormResponses["fields"], max = 3): { label: string; value: string }[] {
+  return responseAnswers(r, fields).slice(0, max).map(a => ({ label: a.label, value: a.value.replace(/\s+/g, " ").slice(0, 200) }));
 }
 
 /** Time entries grouped by local day, newest day first, each with its total. */
