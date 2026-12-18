@@ -21,6 +21,7 @@ import { badRequest, conflict, notFound } from "../../lib/errors";
 import { inIds } from "../../lib/sql-chunks";
 import { appendContactTimelineEvent } from "./timeline";
 import { scheduleContactReminder } from "./follow-up";
+import { leadMembershipSql } from "./lead-membership";
 
 export type CustomFieldEntityType = "contact" | "deal";
 export type CustomFieldType = "text" | "number" | "date" | "select" | "boolean";
@@ -1117,7 +1118,6 @@ export async function getLeadStatsBySource(deps: Deps, orgId: string) {
       source: contacts.source,
       leadState: contacts.leadState,
       firstResponseAt: contacts.firstResponseAt,
-      messageCount: contacts.messageCount,
       followUpAt: contacts.followUpAt,
       lastViewedContentAt: contacts.lastViewedContentAt,
       createdAt: contacts.createdAt,
@@ -1127,9 +1127,8 @@ export async function getLeadStatsBySource(deps: Deps, orgId: string) {
       and(
         eq(contacts.orgId, orgId),
         isNull(contacts.deletedAt),
-        sql`coalesce(${contacts.leadState}, '') <> 'DEDUPED_MERGED'`,
+        leadMembershipSql(orgId),
         sql`coalesce(${contacts.leadState}, '') <> 'ARCHIVED'`,
-        sql`(${contacts.canonicalContactId} is null or ${contacts.canonicalContactId} not in ('__review__', '__pending__'))`,
       ),
     );
 
@@ -1148,8 +1147,7 @@ export async function getLeadStatsBySource(deps: Deps, orgId: string) {
     const isContacted =
       Boolean(row.firstResponseAt) ||
       row.leadState === "CONTACTED" ||
-      row.leadState === "ENGAGED" ||
-      (row.messageCount ?? 0) > 0;
+      row.leadState === "ENGAGED";
     if (isContacted) {
       bucket.contacted += 1;
       contactedLeads += 1;

@@ -559,6 +559,28 @@ describe("CRM Engagement v2 (Privyr T7, T8, T9, T11, Tracked Content, Dialer, AI
       createdBy: t.ownerId,
     });
 
+    // Prepare attempts before the stub provider accepts any message. Manual
+    // outcomes and sequence advancement are separate workflows.
+    const initial = await t.deps.db.select().from(contacts).where(eq(contacts.id, lead.canonicalContactId)).get();
+    expect(initial?.firstResponseAt).toBeNull();
+    for (const [channel, expectedStatus] of [["whatsapp", "handoff"], ["whatsapp_link", "handoff"], ["sms", "handoff"], ["call", "handoff"], ["email", "queued"]] as const) {
+      const prepared = await sendOmnichannelOutreach(t.deps, {
+        orgId: t.orgId, requestId: `req_t11_prepare_${channel}`, contactId: lead.canonicalContactId,
+        channel, body: "Hello @clientName", senderUserId: t.ownerId, humanInitiated: true,
+      });
+      expect(prepared.status).toBe(expectedStatus);
+      const unchanged = await t.deps.db.select().from(contacts).where(eq(contacts.id, lead.canonicalContactId)).get();
+      expect(unchanged?.firstResponseAt).toBeNull();
+      expect(unchanged?.firstContactAt).toEqual(initial?.firstContactAt);
+      expect(unchanged?.lastContactAt).toEqual(initial?.lastContactAt);
+      expect(unchanged?.leadState).toBe(initial?.leadState);
+    }
+    const attempts = await t.deps.db.select().from(contactTimelineEvents)
+      .where(and(eq(contactTimelineEvents.orgId, t.orgId), eq(contactTimelineEvents.contactId, lead.canonicalContactId)));
+    expect(attempts.filter((item) => item.kind === "outreach.handoff")).toHaveLength(4);
+    expect(attempts.filter((item) => item.kind === "outreach.queued")).toHaveLength(1);
+    expect(attempts.some((item) => item.kind === "outreach.sent")).toBe(false);
+    t.advance(60_000);
     const sendTime = t.nowMs();
     const firstSend = await sendOmnichannelOutreach(t.deps, {
       orgId: t.orgId,
@@ -569,6 +591,7 @@ describe("CRM Engagement v2 (Privyr T7, T8, T9, T11, Tracked Content, Dialer, AI
       senderUserId: t.ownerId,
       senderName: "Ada Owner",
       assetId: brochure.id,
+      whatsappAdapter: { send: async () => ({ providerRef: "fixture-provider-accepted" }) },
     });
 
     expect(firstSend.duplicate).toBe(false);
