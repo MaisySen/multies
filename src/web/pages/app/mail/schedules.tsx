@@ -36,7 +36,7 @@ export interface ScheduleItem {
   dueAt: string;
   error: string | null;
   message: MessageListItem | null;
-  send: { to: string[]; cc: string[]; bcc: string[]; subject: string; text: string; inReplyToId: string | null; remindDays: number | null } | null;
+  send: { to: string[]; cc: string[]; bcc: string[]; subject: string; text: string; html?: string | null; inReplyToId: string | null; remindDays: number | null } | null;
 }
 
 const PRESETS: { id: "later_today" | "tomorrow" | "next_week"; label: string; icon: IconComponent }[] = [

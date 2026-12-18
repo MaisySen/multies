@@ -358,7 +358,7 @@ export function WebmailPage() {
     if (!it.send) return;
     try { await api.del(`/mail-schedules/${it.id}`); } catch (e) { showError(e as Error); return; }
     void qc.invalidateQueries({ queryKey: ["mail"] });
-    setCompose({ mailboxId: it.mailboxId, to: it.send.to.join(", "), cc: it.send.cc.join(", ") || undefined, bcc: it.send.bcc.join(", ") || undefined, subject: it.send.subject, text: it.send.text, inReplyToId: it.send.inReplyToId ?? undefined });
+    setCompose({ mailboxId: it.mailboxId, to: it.send.to.join(", "), cc: it.send.cc.join(", ") || undefined, bcc: it.send.bcc.join(", ") || undefined, subject: it.send.subject, text: it.send.text, html: it.send.html ?? undefined, inReplyToId: it.send.inReplyToId ?? undefined });
     toast.info("Taken out of Scheduled", { description: "Edit it, then send it or schedule it again." });
   };
   const startCompose = (d?: Partial<ComposeDraft>) => setCompose({ mailboxId: mailboxId || mailboxes[0]?.id || "", to: "", subject: "", text: "", ...d });
@@ -673,7 +673,7 @@ export function WebmailPage() {
   async function openDraft(id: string) {
     try {
       const { message } = await api.get<{ message: Message }>(`/mail/messages/${id}`);
-      setCompose({ mailboxId: message.mailboxId, to: message.to.map((a) => a.address).join(", "), cc: message.cc.map((a) => a.address).join(", "), subject: message.subject, text: message.text, draftId: message.id, threadId: message.threadId });
+      setCompose({ mailboxId: message.mailboxId, to: message.to.map((a) => a.address).join(", "), cc: message.cc.map((a) => a.address).join(", "), bcc: message.bcc.map((a) => a.address).join(", "), subject: message.subject, text: message.text, html: message.html ?? undefined, inReplyToId: message.inReplyToId ?? undefined, draftId: message.id, threadId: message.threadId });
     } catch (e) {
       showError(e instanceof Error ? e : new Error("Could not open draft"));
     }
@@ -762,7 +762,7 @@ function Reader({ id, mailboxes, onBack, onMove, onMoveTo, onCompose, onStar }: 
     const target = data.thread[data.thread.length - 1] ?? data.message;
     api.get<{ message: Message }>(`/mail/messages/${draftId}`).then(({ message: dm }) => {
       if (dm.folder !== "drafts" || dm.threadId !== threadId) { forgetOpenReply(threadId); return; }
-      onCompose({ mailboxId: dm.mailboxId, to: dm.to.map((a) => a.address).join(", "), cc: dm.cc.map((a) => a.address).join(", ") || undefined, subject: dm.subject, text: dm.text, draftId: dm.id, threadId, inReplyToId: target.id, resumed: true });
+      onCompose({ mailboxId: dm.mailboxId, to: dm.to.map((a) => a.address).join(", "), cc: dm.cc.map((a) => a.address).join(", ") || undefined, bcc: dm.bcc.map((a) => a.address).join(", ") || undefined, subject: dm.subject, text: dm.text, html: dm.html ?? undefined, draftId: dm.id, threadId, inReplyToId: dm.inReplyToId ?? target.id, resumed: true });
     }, () => forgetOpenReply(threadId));
   }, [data, onCompose]);
   if (error) return <div className="grid flex-1 place-items-center text-sm text-muted">{tr("mail.this_message_is_no_longer_available")}</div>;

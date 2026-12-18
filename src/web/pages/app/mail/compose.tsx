@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { IconCalendarDays, IconClose, IconInfo, IconMinus, IconSend, IconTrash, IconUndo, IconWarning } from "@/web/components/ui/icon";
@@ -31,6 +31,8 @@ import { tr } from "@/web/i18n"; // R104
 import { defaultFrom, fillFrom, fromChoices, isGone } from "@/web/lib/mail-level-priv1b"; // PRIV1b (P66, WC2)
 import "@/web/i18n/w2/en-compose"; // R104B
 
+const RichMessageBody = lazy(() => import("./rich-message-body"));
+
 export interface ComposeDraft {
   mailboxId: string;
   to: string;
@@ -38,6 +40,7 @@ export interface ComposeDraft {
   bcc?: string;
   subject: string;
   text: string;
+  html?: string;
   inReplyToId?: string;
   draftId?: string;
   /** Round 2 (PR 23): the message a Forward forwards, so the server keeps Multies' own mail marked. */
@@ -87,6 +90,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
   const docsPlus = !!useConfig().data?.docsPlus;
   const [showCc, setShowCc] = useState(!!(initial.cc || initial.bcc));
   const [minimized, setMinimized] = useState(false);
+  const rich = d.html !== undefined;
   const qc = useQueryClient();
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const toRef = useRef<HTMLInputElement>(null);
@@ -106,7 +110,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
   const unverified = matchedDomain && matchedDomain.status !== "verified" ? matchedDomain : null;
   const sendingIssue = matchedDomain && matchedDomain.status === "verified" && matchedDomain.sending && matchedDomain.sending.status !== "verified"
     ? { id: matchedDomain.id, name: matchedDomain.name, ...matchedDomain.sending } : null;
-  const dirty = d.to !== initial.to || d.subject !== initial.subject || d.text !== initial.text || att.count !== (initial.files?.length ?? 0) + (initial.toolFiles?.length ?? 0);
+  const dirty = d.to !== initial.to || d.cc !== initial.cc || d.bcc !== initial.bcc || d.mailboxId !== initial.mailboxId || d.subject !== initial.subject || d.text !== initial.text || d.html !== initial.html || att.count !== (initial.files?.length ?? 0) + (initial.toolFiles?.length ?? 0);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["mail"] });
   // R56 (MB-244): the draft saves itself a moment after typing stops and when the page is hidden, so a reload keeps it in Drafts.
@@ -114,7 +118,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
   const auto = useRef<Autosaver<ComposeDraft> | null>(null);
   if (!auto.current) {
     auto.current = createAutosaver<ComposeDraft>((x, id) => api.post<{ id: string }>("/mail/drafts", {
-      id, mailboxId: x.mailboxId, to: splitAddrs(x.to), cc: splitAddrs(x.cc), bcc: splitAddrs(x.bcc), subject: x.subject, text: x.text, inReplyToId: x.inReplyToId,
+      id, mailboxId: x.mailboxId, to: splitAddrs(x.to), cc: splitAddrs(x.cc), bcc: splitAddrs(x.bcc), subject: x.subject, text: x.text, html: x.html, inReplyToId: x.inReplyToId,
     }), { firstId: initial.draftId, onState: setSaveState });
   }
   useEffect(() => {
@@ -156,7 +160,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
     const key = `send_${crypto.randomUUID()}`;
     const message = {
       mailboxId: snapshot.mailboxId, to: splitAddrs(snapshot.to), cc: splitAddrs(snapshot.cc), bcc: splitAddrs(snapshot.bcc),
-      subject: snapshot.subject, text: snapshot.text, inReplyToId: snapshot.inReplyToId, draftId: snapshot.draftId,
+      subject: snapshot.subject, text: snapshot.text, html: snapshot.html, inReplyToId: snapshot.inReplyToId, draftId: snapshot.draftId,
       ...(snapshot.forwardOfId ? { forwardOfId: snapshot.forwardOfId } : {}),
       ...(snapshot.toolFiles?.length ? { toolFiles: snapshot.toolFiles.map((f) => f.token) } : {}),
     };
@@ -209,7 +213,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
     onClose();
   };
   const saveDraft = useMutation({
-    mutationFn: () => api.post("/mail/drafts", { id: takeAutoDraft() ?? d.draftId, mailboxId: d.mailboxId, to: splitAddrs(d.to), cc: splitAddrs(d.cc), bcc: splitAddrs(d.bcc), subject: d.subject, text: d.text, inReplyToId: d.inReplyToId }),
+    mutationFn: () => api.post("/mail/drafts", { id: takeAutoDraft() ?? d.draftId, mailboxId: d.mailboxId, to: splitAddrs(d.to), cc: splitAddrs(d.cc), bcc: splitAddrs(d.bcc), subject: d.subject, text: d.text, html: d.html, inReplyToId: d.inReplyToId }),
     onSuccess: () => { refresh(); toast.success(tr("compose.draft_saved")); onClose(); },
     // PRIV1b (P66): a refused save (the share is read only, or was taken back) must not trap the composer open.
     onError: (e) => {
@@ -295,7 +299,21 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
             <Row label={tr("compose.bcc")}><input value={d.bcc ?? ""} onChange={set("bcc")} className="h-9 w-full bg-transparent text-sm outline-none" aria-label={tr("compose.bcc")} spellCheck={false} /></Row>
           </>}
           <Row label={tr("common.subject")}><input ref={subjectRef} value={d.subject} onChange={set("subject")} className="h-9 w-full bg-transparent text-sm font-medium outline-none" aria-label={tr("common.subject")} /></Row>
-          <textarea ref={bodyRef} value={d.text} onChange={set("text")} onKeyDown={snippetKeys} aria-label={tr("compose.message")} spellCheck={spell.on} lang={spell.lang} className="min-h-0 flex-1 resize-none bg-transparent px-4 py-3 text-[14.5px] leading-relaxed outline-none placeholder:text-subtle" placeholder={tr("compose.write_your_message")} />
+          <div className="flex shrink-0 justify-end border-b border-line px-3">
+            <button type="button" onClick={async () => {
+              if (rich) { setD((x) => ({ ...x, html: undefined })); return; }
+              const { richFromText } = await import("./rich-message-body");
+              setD((x) => x.html === undefined ? { ...x, html: richFromText(x.text) } : x);
+            }} className="rounded-md px-2 py-1 text-xs text-muted hover:bg-hover hover:text-fg max-sm:min-h-9">
+              {rich ? "Use plain text" : "Format message"}
+            </button>
+          </div>
+          {rich ? (
+            <Suspense fallback={<div className="min-h-0 flex-1" aria-busy="true" />}>
+              <RichMessageBody html={d.html ?? ""} label={tr("compose.message")} spellCheck={spell.on} lang={spell.lang}
+                onChange={(body) => setD((x) => ({ ...x, ...body }))} />
+            </Suspense>
+          ) : <textarea ref={bodyRef} value={d.text} onChange={set("text")} onKeyDown={snippetKeys} aria-label={tr("compose.message")} spellCheck={spell.on} lang={spell.lang} className="min-h-0 flex-1 resize-none bg-transparent px-4 py-3 text-[14.5px] leading-relaxed outline-none placeholder:text-subtle" placeholder={tr("compose.write_your_message")} />}
           {askedSubject && !d.subject.trim() && (
             <div role="status" data-testid="subject-prompt" className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-brand/[0.06] px-4 py-2 text-[13px]">
               <IconInfo className="h-4 w-4 shrink-0 text-brand-hover" aria-hidden />
@@ -314,9 +332,9 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
               {/* Tools P2: attachments go now, not later (Tools results are kept for an hour; scheduled sends carry no files yet). */}
               <SendLaterMenu disabled={!d.to.trim() || att.count > 0 || !!unverified} onPick={(when) => send(true, when)} />
               <AttachButton c={att} className="max-sm:shrink-0" />
-              {docsPlus && <SpellButton compact className="max-sm:hidden" getText={() => d.text} onFix={(f) => setD((x) => ({ ...x, text: fixPlainText(x.text, f) }))} />}
-              <SendSecurelyButton bodyRef={bodyRef} text={d.text} files={att.items} onRemoveFile={att.remove}
-                onText={(text, cursor) => { setD((x) => ({ ...x, text })); requestAnimationFrame(() => { bodyRef.current?.focus(); bodyRef.current?.setSelectionRange(cursor, cursor); }); }} />
+              {!rich && docsPlus && <SpellButton compact className="max-sm:hidden" getText={() => d.text} onFix={(f) => setD((x) => ({ ...x, text: fixPlainText(x.text, f) }))} />}
+              {!rich && <SendSecurelyButton bodyRef={bodyRef} text={d.text} files={att.items} onRemoveFile={att.remove}
+                onText={(text, cursor) => { setD((x) => ({ ...x, text })); requestAnimationFrame(() => { bodyRef.current?.focus(); bodyRef.current?.setSelectionRange(cursor, cursor); }); }} />}
               <span className="hidden items-center gap-1 text-[11px] text-subtle sm:flex"><Kbd>⌘</Kbd><Kbd>↵</Kbd></span>
               {/* On a phone the undo window and the reminder are 44 px icons that open their sheet, so the row keeps one line. */}
               <label className="ml-1 flex items-center gap-1 rounded-md px-1.5 py-1 text-[12px] text-muted hover:bg-hover max-sm:relative max-sm:ml-0 max-sm:h-11 max-sm:w-11 max-sm:shrink-0 max-sm:justify-center max-sm:p-0" title={tr("compose.how_long_you_have_to_undo_after_pressing_send")}>
@@ -327,12 +345,12 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
                 </Select>
               </label>
               <RemindSelect value={remindDays} onChange={setRemindDays} />
-              <SavedRepliesButton draft={d} bodyRef={bodyRef} onApply={applySnippet} />
-              <button type="button" onClick={() => void insertAvailability()} data-testid="compose-availability-btn" title="Insert calendar availability"
+              {!rich && <SavedRepliesButton draft={d} bodyRef={bodyRef} onApply={applySnippet} />}
+              {!rich && <button type="button" onClick={() => void insertAvailability()} data-testid="compose-availability-btn" title="Insert calendar availability"
                 className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-muted hover:bg-hover hover:text-fg max-sm:h-11 max-sm:min-w-11 max-sm:justify-center max-sm:px-2.5">
                 <IconCalendarDays className="h-3.5 w-3.5 max-sm:h-4 max-sm:w-4" aria-hidden />
                 <span className="max-sm:hidden">Availability</span>
-              </button>
+              </button>}
             </div>
             <button type="button" onClick={discard} className="inline-flex shrink-0 items-center justify-center rounded-md p-2 text-muted hover:bg-hover hover:text-bad max-sm:h-11 max-sm:w-11 max-sm:rounded-full" aria-label={tr("compose.discard")}><IconTrash className="h-4 w-4 max-sm:h-5 max-sm:w-5" /></button>
           </div>
