@@ -405,14 +405,27 @@ export async function myWork(deps: Deps, actor: SuiteActor, opts: { timeZone?: s
   // A midnight UTC date is stored as a calendar date. Only actual clock times are interpreted in the local zone.
   const taskStart = sql`case when ${tasks.dueAt} % 86400000 between 0 and 999 then ${utcStart} else ${zoneStart} end`;
   const taskEnd = sql`case when ${tasks.dueAt} % 86400000 between 0 and 999 then ${utcEnd} else ${zoneEnd} end`;
-  const dueTasks = async (overdue: boolean) => {
+  const dueTasks = async () => {
     if (!me) return [];
-    return deps.db.select({ id: tasks.id, title: tasks.title, number: tasks.number, dueAt: tasks.dueAt, projectId: tasks.projectId, key: projects.key, priority: tasks.priority, total: sql<number>`count(*) over ()` })
-      .from(tasks).innerJoin(projects, eq(projects.id, tasks.projectId))
-      .where(and(eq(tasks.orgId, actor.orgId), isNotNull(tasks.dueAt), lt(tasks.dueAt, new Date(Math.max(utcEnd, zoneEnd))), ne(tasks.status, "done"), isNull(tasks.deletedAt), isNull(tasks.triageState),
-        eq(tasks.assigneeType, me.type), eq(tasks.assigneeId, me.id),
-        overdue ? sql`${tasks.dueAt} < ${taskStart}` : sql`${tasks.dueAt} >= ${taskStart} and ${tasks.dueAt} < ${taskEnd}`))
-      .orderBy(asc(tasks.dueAt), asc(tasks.id)).limit(200);
+    const cutoff = new Date(Math.max(utcEnd, zoneEnd));
+    const due = deps.db.$with("my_work_due").as(deps.db.select({
+      id: tasks.id, title: tasks.title, number: tasks.number, dueAt: tasks.dueAt, projectId: tasks.projectId,
+      key: projects.key, priority: tasks.priority,
+      bucket: sql<"overdue" | "today">`case when ${tasks.dueAt} < ${taskStart} then 'overdue' else 'today' end`.as("bucket"),
+    }).from(tasks).innerJoin(projects, eq(projects.id, tasks.projectId))
+      .where(and(eq(tasks.orgId, actor.orgId), isNotNull(tasks.dueAt), lt(tasks.dueAt, cutoff), ne(tasks.status, "done"),
+        isNull(tasks.deletedAt), isNull(tasks.triageState), eq(tasks.assigneeType, me.type), eq(tasks.assigneeId, me.id),
+        sql`${tasks.dueAt} < ${taskEnd}`)));
+    // Rank and count both buckets in one statement. Count before capping either bucket, so a long overdue
+    // list can't hide today's work or make either total disagree with the underlying tasks.
+    const ranked = deps.db.$with("my_work_ranked").as(deps.db.select({
+      id: due.id, title: due.title, number: due.number, dueAt: due.dueAt, projectId: due.projectId,
+      key: due.key, priority: due.priority, bucket: due.bucket,
+      total: sql<number>`count(*) over (partition by ${due.bucket})`.as("total"),
+      rank: sql<number>`row_number() over (partition by ${due.bucket} order by ${due.dueAt}, ${due.id})`.as("rank"),
+    }).from(due));
+    return deps.db.with(due, ranked).select().from(ranked)
+      .where(lte(ranked.rank, 200)).orderBy(asc(ranked.dueAt), asc(ranked.id));
   };
 
   const threadTasks = async () => {
@@ -489,14 +502,16 @@ export async function myWork(deps: Deps, actor: SuiteActor, opts: { timeZone?: s
   };
 
   const assignedP = probe.assigned ? import("./mail/thread-state").then((m) => m.myAssignedThreads(deps, actor)) : Promise.resolve([]);
-  const [due, late, threads, ment, appr, meets, snz] = await Promise.all([dueTasks(false), dueTasks(true), threadTasks(), mentions(), approvals(), meetingsToday(), snoozed()]);
+  const [due, threads, ment, appr, meets, snz] = await Promise.all([dueTasks(), threadTasks(), mentions(), approvals(), meetingsToday(), snoozed()]);
   const assignedThreads = await assignedP;
   const asItem = (t: (typeof due)[number]): MyWorkItem => ({
     id: t.id, title: t.title, subtitle: `${t.key}-${t.number}${t.priority !== "none" ? ` · ${t.priority[0].toUpperCase()}${t.priority.slice(1)} priority` : ""}`,
     url: `/app/tasks?project=${encodeURIComponent(t.projectId)}&task=${encodeURIComponent(t.id)}`, at: iso(t.dueAt),
   });
+  const late = due.filter((t) => t.bucket === "overdue");
+  const todayRows = due.filter((t) => t.bucket === "today");
   const overdue = late.map(asItem);
-  const dueToday = due.map(asItem);
-  const taskTotals = { dueToday: Number(due[0]?.total ?? 0), overdue: Number(late[0]?.total ?? 0) };
+  const dueToday = todayRows.map(asItem);
+  const taskTotals = { dueToday: Number(todayRows[0]?.total ?? 0), overdue: Number(late[0]?.total ?? 0) };
   return { date: today, timeZone, overdue, dueToday, taskTotals, mentions: ment, threads, assignedThreads, approvals: appr, meetings: meets, snoozed: snz, tookMs: Date.now() - started };
 }
