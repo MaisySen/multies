@@ -96,8 +96,8 @@ describe("pure rules", () => {
   it("web helpers: citations, usage line, guest links, filter error", () => {
     const s = [{ n: 1, type: "tasks" as const, id: "a", title: "A", subtitle: "", url: "/a", cited: true }];
     expect(answerParts("See [1] and [2].", s).map((p) => ("text" in p ? p.text : `#${p.source.n}`))).toEqual(["See ", "#1", " and ", "."]);
-    expect(usageLine({ used: 3, cap: 15, left: 12, reached: false })).toBe("12 of 15 questions left today");
-    expect(usageLine({ used: 15, cap: 15, left: 0, reached: true })).toBe("Daily limit reached, try again tomorrow.");
+    expect(usageLine({ used: 3, cap: 15, left: 12, reached: false })).toBe("12 of 15 built-in Workspace AI questions left today");
+    expect(usageLine({ used: 15, cap: 15, left: 0, reached: true, blocker: "questions" })).toBe("Workspace AI has reached its daily built-in question limit. Try again tomorrow.");
     expect(guestLinkParam("task", "?task=t_1")).toBe("t_1");
     expect(guestLinkParam("doc", "?doc=bad%20id")).toBeNull();
     expect(searchErrorText({ status: 422 })).toBe("That filter is not valid. Change it and try again.");
@@ -215,7 +215,7 @@ describe("caps, the client workspace and the flag", () => {
     const r = await ask(c, "heron launch");
     expect(r.status).toBe(200);
     expect(r.body.message.status).toBe("limit");
-    expect(r.body.message.answer).toBe("Daily limit reached, try again tomorrow.");
+    expect(r.body.message.answer).toBe("Workspace AI has reached its daily built-in question limit. Try again tomorrow.");
     expect(r.body.usage.reached).toBe(true);
     expect(prompts).toHaveLength(0);
   });

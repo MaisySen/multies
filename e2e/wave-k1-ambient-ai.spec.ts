@@ -66,7 +66,8 @@ test("Wave K1: Cmd+. AI sidecar, My Work AI Brief, Doc BubbleMenu (+ Task & Ask 
 
     await page.getByTestId("ai-sidecar-input").fill("Summarize this doc");
     await page.getByTestId("ai-sidecar-send").click();
-    await expect(sidecar.getByText(/source/)).toBeVisible({ timeout: 20_000 });
+    await expect(sidecar.getByTestId("ai-sidecar-answer-mode")).toHaveText("Workspace AI · openai", { timeout: 20_000 });
+    await expect(sidecar.getByTestId("ai-sidecar-answer-sources")).toHaveText(/\d+ cited sources?/);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("ai-sidecar")).toHaveCount(0);
 
@@ -104,12 +105,14 @@ test("Wave K1: Cmd+. AI sidecar, My Work AI Brief, Doc BubbleMenu (+ Task & Ask 
     await page.getByTestId("doc-inline-ai-insert").click();
     await expect(page.getByTestId("doc-inline-ai")).toHaveCount(0);
 
-    // 5. My Work AI Brief launches the sidecar.
+    // 5. My Work displays a live-record brief without asking a model.
     await page.goto("/app/my-work");
     const briefBtn = page.getByTestId("mywork-ai-brief");
     await expect(briefBtn).toBeVisible({ timeout: 20_000 });
     await briefBtn.click();
-    await expect(page.getByTestId("ai-sidecar")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("dialog", { name: "My Work brief" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("mywork-brief-result")).toContainText("Overdue tasks");
+    await expect(page.getByTestId("ai-sidecar")).toHaveCount(0);
     await page.keyboard.press("Escape");
   } finally {
     await ctx.close();

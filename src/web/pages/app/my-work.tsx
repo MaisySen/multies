@@ -12,7 +12,7 @@ import { displayFirstName } from "@/shared/display-name";
 import { Link, useNavigate } from "react-router";
 const MyDay = lazyPage(() => import("./work/my-day-r95"), "MyDay", { quiet: true }); // R95 + R40 cold bundle
 import { IconApprovals, IconCalendarClock, IconCheck, IconChat, IconChevronRight, IconClipboardCheck, IconCompose, IconDocs, IconInbox, IconMail, IconMention, IconPlus, IconAlertCircle, IconRefresh, IconSnooze, IconSparkle, IconTasks, IconUserCheck, IconVideo, IconWarning, type IconComponent } from "@/web/components/ui/icon";
-import { openAiSidecar } from "@/web/lib/shortcut-events";
+import { Dialog } from "@/web/components/ui/dialog";
 import { ClearDayArt } from "@/web/components/illustrations";
 import { Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
 import { cn } from "@/web/lib/cn";
@@ -21,7 +21,7 @@ import { allClear, focusItems, nextMeeting } from "@/web/lib/today";
 import { useConfig, useMe } from "@/web/lib/queries";
 import { useCounts } from "@/web/lib/counts";
 import { dayPart } from "@/web/lib/format";
-import { LoadError } from "@/web/components/load-error-t1g";
+import { LoadError, LoadErrorInline } from "@/web/components/load-error-t1g";
 import { Button } from "@/web/components/ui/button";
 import { tr, uiLocale, tl } from "@/web/i18n"; // R104
 
@@ -29,6 +29,24 @@ import { tr, uiLocale, tl } from "@/web/i18n"; // R104
 function meetingTime(at: string, timeZone?: string | null): string {
   const opts: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
   try { return new Date(at).toLocaleTimeString(undefined, timeZone ? { ...opts, timeZone } : opts); } catch { return new Date(at).toLocaleTimeString(undefined, opts); }
+}
+
+function BriefSection({ title, items, url, onFollow }: { title: string; items: MyWorkItem[]; url: string; onFollow: () => void }) {
+  return (
+    <section>
+      <h3 className="text-sm font-semibold text-fg">{title}</h3>
+      {items.length ? (
+        <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+          {items.slice(0, 3).map((item) => (
+            <li key={item.id}><Link to={item.url} onClick={onFollow} className="break-words text-brand-hover hover:underline">{item.title}</Link>
+              {item.subtitle && <span> · {item.subtitle}</span>}
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-sm text-muted">None</p>}
+      {items.length > 3 && <Link to={url} onClick={onFollow} className="text-xs text-brand-hover hover:underline">Open the full list</Link>}
+    </section>
+  );
 }
 
 function Section({ title, icon, items, empty, tone, testId }: { title: string; icon: ReactNode; items: MyWorkItem[]; empty: string; tone?: "danger"; testId: string }) {
@@ -103,6 +121,7 @@ export function MyWorkPage() {
   // F13b (MB-306): a new task made here stays here. With My Day on it goes on today's list and gets focus; otherwise a
   // toast says it was added with Open.
   const [newTask, setNewTask] = useState(false);
+  const [briefOpen, setBriefOpen] = useState(false);
   const [madeTask, setMadeTask] = useState<string | null>(null);
   const [settled, setSettled] = useState(false);
   useEffect(() => {
@@ -175,13 +194,14 @@ export function MyWorkPage() {
           <button
             type="button"
             data-testid="mywork-ai-brief"
-            onClick={() => openAiSidecar({
-              prompt: "Give me a concise morning brief of my overdue tasks, tasks due today, pending approvals, unread important emails, and upcoming meetings.",
-              autoSubmit: true,
-            })}
+            onClick={() => {
+              setBriefOpen(true);
+              void q.refetch();
+              void counts.refetch();
+            }}
             className="pressable elev-1 inline-flex min-h-9 shrink-0 snap-start items-center gap-1.5 rounded-full bg-surface px-3.5 text-[13px] font-medium text-fg hover:bg-hover max-sm:mr-6 max-sm:min-h-11 max-sm:px-4 max-sm:text-[14px]"
           >
-            <IconSparkle size={16} className="text-brand-hover" />AI Brief
+            <IconSparkle size={16} className="text-brand-hover" />My Work brief
           </button>
         )}
       </div>
@@ -249,6 +269,35 @@ export function MyWorkPage() {
           )}
         </>
       )}
+      <Dialog open={briefOpen} onClose={() => setBriefOpen(false)} title="My Work brief"
+        description={day ? `${day} · From My Work and your Inbox. No AI model used.` : "From My Work and your Inbox. No AI model used."}
+        footer={<Button variant="secondary" onClick={() => setBriefOpen(false)}>Done</Button>}>
+        <div className="space-y-3" data-testid="mywork-brief-result" aria-live="polite">
+          {(!w && q.isFetching) || (!c && counts.isFetching) ? <p className="text-sm text-muted">Getting your brief…</p> : (
+            <>
+              {w ? (
+                <>
+                  <BriefSection title="Overdue tasks" items={w.overdue} url="/app/tasks" onFollow={() => setBriefOpen(false)} />
+                  <BriefSection title="Tasks due today" items={w.dueToday} url="/app/tasks" onFollow={() => setBriefOpen(false)} />
+                  <BriefSection title="Pending approvals" items={w.approvals} url="/app/approvals" onFollow={() => setBriefOpen(false)} />
+                  <BriefSection title="Upcoming meetings today" items={w.meetings.filter((m) => m.at && Date.parse(m.at) >= Date.now())} url="/app/meetings" onFollow={() => setBriefOpen(false)} />
+                </>
+              ) : <LoadErrorInline onRetry={() => q.refetch()} />}
+              <div>
+                <Link to="/app/mail" onClick={() => setBriefOpen(false)} className="text-sm font-semibold text-brand-hover hover:underline">Unread mail</Link>
+                {!c ? <LoadErrorInline onRetry={() => counts.refetch()} /> : (
+                  <p className="text-sm text-muted">{c.mail.important === 0 && c.mail.other === 0 && c.mail.inbox > 0
+                    ? `${formatCount(c.mail.inbox)} in Inbox · Important count unavailable`
+                    : `${formatCount(c.mail.important)} in Important / Primary · ${formatCount(c.mail.inbox)} in Inbox`}</p>
+                )}
+              </div>
+              {((q.isError && w) || (counts.isError && c)) && <p className="text-xs text-warn">Some information couldn’t be refreshed. Any available results are from the last successful load.{" "}
+                <Button size="sm" variant="secondary" onClick={() => { void q.refetch(); void counts.refetch(); }}>Retry</Button>
+              </p>}
+            </>
+          )}
+        </div>
+      </Dialog>
       {newTask && <Suspense fallback={null}><MyWorkNewTask onClose={() => setNewTask(false)} onMade={made} /></Suspense>}
     </div>
   );

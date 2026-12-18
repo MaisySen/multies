@@ -1,3 +1,4 @@
+import { askUsageLine } from "@/shared/ask-usage";
 /**
  * Wave K1: Ambient Cmd+J AI Sidecar drawer rendered on top of any /app route.
  * Auto-detects the open Doc, Table, Task, Meeting, Contact, or Deal from URL + React Query cache,
@@ -508,6 +509,8 @@ export function AiSidecar({
         throw new ApiError(400, streamErrorEvent.code, streamErrorEvent.message);
       }
       if (finalPayload) {
+        const usage = finalPayload.usage;
+        if (usage) qc.setQueryData(["ask-state"], (s: WorkspaceAskState | undefined) => (s ? { ...s, usage } : s));
         if (finalPayload.message.status === "limit") {
           setStreamError(finalPayload.message.answer);
           setQuestion(q);
@@ -515,7 +518,6 @@ export function AiSidecar({
         }
         setQuestion("");
         if (mode === "selected") selection.setRecords([]);
-        if (finalPayload.usage) qc.setQueryData(["ask-state"], (s: WorkspaceAskState | undefined) => (s ? { ...s, usage: finalPayload!.usage } : s));
         setThreadId(finalPayload.thread.id);
         await qc.invalidateQueries({ queryKey: ["ask-thread", finalPayload.thread.id] });
         await qc.invalidateQueries({ queryKey: ["ask-threads"] });
@@ -567,7 +569,8 @@ export function AiSidecar({
 
   const s = askState.data;
   const aiOff = !!s?.aiOff;
-  const blocked = mode !== "local" && !!s?.usage?.reached && s?.routing?.source !== "own_key";
+  const builtInUsage = mode !== "local" && !aiOff && s?.routing?.source !== "own_key" ? s?.usage : undefined;
+  const blocked = !!builtInUsage?.reached;
   const suggestions = mode === "local" ? ["My overdue tasks", "Open tasks", "Tasks due this week"]
     : mode !== "workspace" ? [] : quickSuggestionsFor(loc.pathname, !!activeScope);
   const headerIconBtnCls =
@@ -712,14 +715,22 @@ export function AiSidecar({
                   const cited = m.sources.filter((s) => s.cited).length;
                   return (
                     <div className="flex items-center justify-between border-t border-line pt-2 text-[11px] text-subtle">
-                      <span>
-                        {m.mode === "local"
+                      <span className="flex flex-wrap gap-x-2 gap-y-1">
+                        <span data-testid="ai-sidecar-answer-mode">{m.mode === "local"
                           ? "Local lookup · No model"
                           : m.mode === "selected"
                             ? `Selected records · ${cited} of ${m.sources.length} cited`
                             : m.mode === "message"
                               ? "Text only"
-                              : `${cited} cited ${cited === 1 ? "source" : "sources"}`}
+                              : m.presentation === "records"
+                                ? "Workspace records · AI didn’t finish"
+                                : m.routing?.source === "own_key"
+                                  ? `Workspace AI · ${m.routing.provider}`
+                                  : m.routing?.source === "built_in"
+                                    ? "Workspace AI · Built-in model"
+                                    : "Workspace answer"}</span>
+                        {m.mode !== "selected" && m.mode !== "message" &&
+                          <span data-testid="ai-sidecar-answer-sources">{cited} cited {cited === 1 ? "source" : "sources"}</span>}
                       </span>
                       <CopyButton value={m.answer} label="Copy" />
                     </div>
@@ -761,9 +772,9 @@ export function AiSidecar({
 
         <footer className="shrink-0 border-t border-line p-3">
           <MaisyScope previous={messages.at(-1)} selection={selection} selectionMax={s?.selectionMax} lookupOnly={s?.lookupOnly} mode={mode} onChange={setMode} disabled={streaming} />
-          {blocked && (
-            <p className="mb-2 text-[12px] text-warn">
-              Daily built-in AI limit reached. <Link to={AI_KEY_FIX_PATH} onClick={() => onOpenChange(false)} className="font-semibold underline">Connect your key</Link> for unlimited use.
+          {builtInUsage && (
+            <p className={`mb-2 text-[12px] ${blocked ? "text-warn" : "text-subtle"}`} data-testid="ai-sidecar-usage">
+              {askUsageLine(builtInUsage)}{blocked && " Local lookup still works."}
             </p>
           )}
           <div className="flex items-end gap-2">

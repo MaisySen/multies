@@ -1,3 +1,4 @@
+import { askUsageLine } from "@/shared/ask-usage";
 /**
  * Workspace AI Chat Tab:
  * - Multi-turn thread history drawer + Memory Consent toggle + Skill selector + Scope chip
@@ -314,7 +315,8 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
   return (
     <Card className="space-y-3 p-4 sm:p-5" data-testid="ask-answer" data-status={m.status}>
       {m.mode && <Badge tone="neutral">{m.mode === "local" ? "Local lookup · No model" : m.mode === "selected" ? "Selected records" : "Text only"}</Badge>}
-      {m.routing && (
+      {m.presentation === "records" && <Badge tone="neutral">Workspace records · AI didn’t finish</Badge>}
+      {m.routing && m.presentation !== "records" && (
         <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-subtle">
           <Badge tone={m.routing.source === "own_key" ? "brand" : "neutral"}>
             {m.routing.source === "own_key" ? `BYOK: ${m.routing.provider}` : `Built-in AI: ${m.routing.model}`}
@@ -484,7 +486,7 @@ export function WorkspaceAiChatTab({
   const [memoryConsent, setMemoryConsent] = useState(true);
   const [sheet, setSheet] = useState(false);
   const [confirmDeleteThread, setConfirmDeleteThread] = useState<WorkspaceThreadSummary | null>(null);
-  const [notice, setNotice] = useState<{ kind: "limit" | "saved"; docId?: string } | null>(null);
+  const [notice, setNotice] = useState<{ kind: "limit" | "saved"; docId?: string; message?: string } | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [streamQuestion, setStreamQuestion] = useState("");
   const [streamText, setStreamText] = useState("");
@@ -618,7 +620,7 @@ export function WorkspaceAiChatTab({
       }
       if (payload.message.status === "limit") {
         setQuestion(q);
-        setNotice({ kind: "limit" });
+        setNotice({ kind: "limit", message: payload.message.answer });
         return;
       }
       if (mode === "selected") selection.setRecords([]);
@@ -951,8 +953,7 @@ export function WorkspaceAiChatTab({
 
         {notice?.kind === "limit" && (
           <Card role="status" className="p-4 text-[14px] text-fg" data-testid="ask-limit">
-            Daily limit reached for built-in AI. Add a workspace AI key in{" "}
-            <Link to="/app/settings#ai" className="font-medium text-brand-hover hover:underline">Settings, AI</Link> for unlimited multi-step queries.
+            {notice.message} Local lookup still works.
           </Card>
         )}
 
@@ -998,7 +999,7 @@ export function WorkspaceAiChatTab({
           <div className="flex flex-wrap items-center gap-2">
             {mode !== "local" && state?.usage && state.routing?.source !== "own_key" && (
               <span className="text-xs text-subtle" data-testid="ask-usage">
-                {state.usage.reached ? "Daily limit reached, try again tomorrow." : `${state.usage.left} of ${state.usage.cap} questions left today`}
+                {askUsageLine(state.usage)}
               </span>
             )}
             <span className="flex-1" />

@@ -1,3 +1,4 @@
+import { askUsageLine, type AskUsage } from "@/shared/ask-usage";
 /**
  * R110 Ask (/app/tools/ask, Tools feature ask_r110): ask a question across the workspace; the AI answers only from
  * items you can open, with the sources listed. Prompt library, history (private to you, searchable), save an answer
@@ -25,7 +26,7 @@ export interface AskMessage {
   id: string; question: string; answer: string; status: "answered" | "no_sources" | "limit" | "restricted"; sources: Source[]; cards: ChangeCard[]; createdAt: string;
   /** TD1 only. */ gone?: number; coverage?: AskCoverage | null; about?: { type: SourceType; id: string; title: string; url: string } | null;
 }
-interface Usage { used: number; cap: number; left: number; reached: boolean }
+type Usage = AskUsage;
 interface Prompt { id: string; title: string; text: string }
 interface State { available: boolean; reason?: string; usage?: Usage; prompts?: { builtIn: Prompt[]; mine: Prompt[] }; aiOff?: boolean; canEnable?: boolean }
 
@@ -54,9 +55,7 @@ export function answerParts(answer: string, sources: Source[]): ({ text: string 
 }
 
 export function usageLine(u?: Usage): string {
-  if (!u) return "";
-  if (u.reached) return "Daily limit reached, try again tomorrow.";
-  return `${u.left} of ${u.cap} questions left today`;
+  return u ? askUsageLine(u) : "";
 }
 
 function AnswerText({ m }: { m: AskMessage }) {
@@ -220,7 +219,7 @@ function AskInner() {
   // The command menu opens this page with ?q= (also while it is already open): take the words into the box.
   const typedQ = params.get("q");
   useEffect(() => { if (typedQ) setQuestion(typedQ); }, [typedQ]);
-  const [notice, setNotice] = useState<{ kind: "limit" | "saved"; docId?: string } | null>(null);
+  const [notice, setNotice] = useState<{ kind: "limit" | "saved"; docId?: string; message?: string } | null>(null);
   const [sheet, setSheet] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<ThreadRow | null>(null);
   const historyBtn = useRef<HTMLButtonElement>(null);
@@ -261,7 +260,7 @@ function AskInner() {
     mutationFn: (q: string) => api.post<{ thread: { id: string }; message: AskMessage; usage: Usage }>("/ask", { question: q, threadId: threadId ?? undefined, about: about ?? undefined }),
     onSuccess: (r) => {
       qc.setQueryData(["ask-state"], (s: State | undefined) => (s ? { ...s, usage: r.usage } : s));
-      if (r.message.status === "limit") { setNotice({ kind: "limit" }); return; }
+      if (r.message.status === "limit") { setNotice({ kind: "limit", message: r.message.answer }); return; }
       setQuestion("");
       setNotice(null);
       if (r.thread.id !== threadId) setParams({ thread: r.thread.id }, { replace: !threadId });
@@ -335,7 +334,7 @@ function AskInner() {
         </div>
 
         {notice?.kind === "limit" && (
-          <Card role="status" className="p-4 text-[14px] text-fg" data-testid="ask-limit">Daily limit reached, try again tomorrow. <span className="text-muted">Search still works for everything you can open.</span></Card>
+          <Card role="status" className="p-4 text-[14px] text-fg" data-testid="ask-limit">{notice.message} <span className="text-muted">Search still works for everything you can open.</span></Card>
         )}
         {notice?.kind === "saved" && notice.docId && (
           <p role="status" className="text-[13px] text-muted" data-testid="ask-saved">Saved to a doc. <Link to={`/app/docs/${encodeURIComponent(notice.docId)}`} className="font-medium text-brand-hover hover:underline">Open the doc</Link></p>
