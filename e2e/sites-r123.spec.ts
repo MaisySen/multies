@@ -216,3 +216,23 @@ test("members cannot change the site, missing pages are 404 and the API needs a 
   expect((await v.page.request.get("/api/sites")).status()).toBe(401);
   await v.ctx.close();
 });
+
+test("only offers View site while the home page is public", async ({ page }) => {
+  await demo(page);
+  await startSite(page);
+  const link = page.getByRole("link", { name: "View site" });
+  await expect(page.getByText("Home page is not published")).toBeVisible();
+  await expect(link).toHaveCount(0);
+  const { pages } = await api<{ pages: { id: string; isHome: boolean }[] }>(page, "get", "/api/sites/pages");
+  const home = pages.find((p) => p.isHome)!;
+  expect(home).toBeTruthy();
+  await api(page, "post", `/api/sites/pages/${home.id}/publish`, {});
+  await page.reload();
+  await expect(link).toBeVisible();
+  const href = await link.getAttribute("href");
+  expect((await page.request.get(href!)).status()).toBe(200);
+  await api(page, "post", `/api/sites/pages/${home.id}/unpublish`, {});
+  await page.reload();
+  await expect(page.getByText("Home page is not published")).toBeVisible();
+  await expect(link).toHaveCount(0);
+});

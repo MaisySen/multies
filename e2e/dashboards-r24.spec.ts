@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { SHOTS_ROOT } from "./support/shots";
 
 /**
- * R24.3 Dashboards end to end: seed tasks, make Team overview in one click and check its counts,
+ * R24.3 Dashboards end to end: seed tasks, preview and confirm Team overview and check its counts,
  * add a widget from a saved filter, drag a widget to reorder, and reload: the order stays.
  */
 let visitor = 0;
@@ -49,7 +49,12 @@ test("make Team overview, see the counts, add a widget from a saved filter, reor
 
   await page.goto("/app/dashboards");
   await expect(page.getByText("No dashboards yet")).toBeVisible();
-  await page.getByRole("button", { name: "Team overview" }).first().click();
+  await page.getByRole("button", { name: "Team overview", exact: true }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText("No dashboards yet")).toBeVisible();
+  await page.getByRole("button", { name: "Team overview", exact: true }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("switch", { name: "Shared with the workspace" })).not.toBeChecked();
   await expect(page).toHaveURL(/\/app\/dashboards\/dsh_/);
   const widgets = page.getByTestId("widget");
   await expect(widgets).toHaveCount(4);

@@ -104,7 +104,7 @@ export function ReportsPage() {
           </div>
           <div className="grid gap-4 lg:grid-cols-[1fr_1fr]">
             <Panel title={tr("reports.panel.deals_pipeline")}>
-              <div className="mb-2 flex gap-6 text-[12.5px] text-muted"><span>Open <b className="text-fg tabular-nums">{aud(d.deals.openValue)}</b> in {d.deals.openCount} deals</span><span>Won <b className="text-ok tabular-nums">{aud(d.deals.wonValue)}</b></span></div>
+              <div className="mb-2 flex gap-6 text-[12.5px] text-muted"><span>Open <b className="text-fg tabular-nums">{aud(d.deals.openValue)}</b> in {d.deals.openCount} {d.deals.openCount === 1 ? "deal" : "deals"}</span><span>Won <b className="text-ok tabular-nums">{aud(d.deals.wonValue)}</b></span></div>
               <div className="h-52" data-testid="chart-deals"><ResponsiveContainer><BarChart data={d.deals.pipeline} margin={{ left: 0, right: 8 }}>
                 <CartesianGrid vertical={false} stroke="var(--color-line)" /><XAxis dataKey="name" {...axis} /><YAxis {...axis} tickFormatter={(v: number) => (v >= 1000 ? `$${Math.round(v / 1000)}k` : `$${v}`)} /><Tooltip {...tip} formatter={(v) => aud(Number(v))} />
                 <Bar dataKey="value" name="Value" radius={[4, 4, 0, 0]}>{d.deals.pipeline.map((s) => <Cell key={s.stage} fill={STAGE_COLOR[s.stage] ?? "#8e8e93"} />)}</Bar>

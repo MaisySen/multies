@@ -159,7 +159,7 @@ export async function taskList(c: Ctx, w: Widget) {
     sort, total: Number(agg?.n ?? 0),
     tasks: rows.map((t) => ({
       id: t.id, ref: `${c.projects.get(t.projectId)?.key ?? "TSK"}-${t.number}`, title: t.title, status: t.status, priority: t.priority,
-      due: t.dueAt ? t.dueAt.toISOString() : null, overdue: !!t.dueAt && t.status !== "done" && t.dueAt.getTime() < c.todayStart,
+      due: t.dueAt ? t.dueAt.toISOString() : null, overdue: !!t.dueAt && t.status !== "done" && t.dueAt.getTime() < c.now,
       assignee: t.type && t.aid ? names.get(`${t.type}:${t.aid}`) ?? null : null,
     })),
   };

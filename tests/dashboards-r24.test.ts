@@ -66,7 +66,7 @@ describe("dashboards: widget numbers on seeded data", () => {
     expect(res.status).toBe(201);
     const d = res.body.dashboard;
     expect(d.name).toBe("Team overview");
-    expect(d.shared).toBe(true);
+    expect(d.shared).toBe(false);
     expect(d.widgets.map((x: { type: string; groupBy: string | null }) => `${x.type}:${x.groupBy ?? ""}`)).toEqual(["breakdown:status", "breakdown:assignee", "due:", "completed:"]);
     const data = (await c.get(`/api/dashboards/${d.id}/data?tz=UTC`)).body as Data;
     expect(data.widgets.every((x) => x.error === null)).toBe(true);
@@ -86,6 +86,18 @@ describe("dashboards: widget numbers on seeded data", () => {
     expect(comp.weeks.slice(-2)).toEqual([{ week: "2026-10-26", count: 1 }, { week: "2026-11-02", count: 1 }]);
     expect(comp.total).toBe(3);
     expect(data.weekStart).toBe("2026-11-02");
+  });
+
+  it("reports an open task that became overdue earlier today", async () => {
+    const late = await task("Earlier today", { due: "2026-11-04T01:00:00Z", assignee: olive() });
+    await task("Later today", { due: "2026-11-04T03:00:00Z", assignee: olive() });
+    const report = await c.get("/api/reports/dashboard");
+    expect(report.status).toBe(200);
+    expect(report.body.tasks.overdue).toBe(1);
+    const board = (await c.post("/api/dashboards", { starter: "team" })).body.dashboard;
+    const data = (await c.get(`/api/dashboards/${board.id}/data?tz=UTC`)).body as Data;
+    expect(w(data, 2)).toMatchObject({ overdue: 1, dueThisWeek: 1 });
+    expect(report.body.tasks.overdueList).toEqual([expect.objectContaining({ id: late.id })]);
   });
 
   it("groups by priority, project, type, label and sprint, and counts with inline filters", async () => {
