@@ -9,7 +9,7 @@ import { cn } from "@/web/lib/cn";
 import { Button } from "@/web/components/ui/button";
 import { useDialogs } from "@/web/components/ui/confirm";
 import { Dialog } from "@/web/components/ui/dialog";
-import { Field, Input, Select } from "@/web/components/ui/input";
+import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
 import { LoadError } from "@/web/components/load-error-t1g";
 import { HEALTH, type Health } from "./portfolio";
@@ -36,9 +36,9 @@ function Bar({ value, label }: { value: number; label: string }) {
 export const numberCheck = (v: string) => (v.trim() === "" ? "Enter a number." : Number.isNaN(Number(v)) ? "That is not a number. Use digits, like 42 or 3.5." : null);
 
 export function GoalsPage() {
-  const { prompt, dialogs } = useDialogs();
+  const { confirm, prompt, dialogs } = useDialogs();
   const qc = useQueryClient();
-  const [creating, setCreating] = useState<{ parentId?: string } | null>(null);
+  const [editing, setEditing] = useState<{ parentId?: string; goal?: Goal } | null>(null);
   const [addingKr, setAddingKr] = useState<Goal | null>(null);
   const q = useQuery({ queryKey: ["goals"], queryFn: () => api.get<Tree>("/goals") });
   const refresh = () => qc.invalidateQueries({ queryKey: ["goals"] });
@@ -48,6 +48,16 @@ export function GoalsPage() {
     try { await api.patch(`/key-results/${k.id}`, { current: Number(v) }); await refresh(); } catch (e) { showError(e as Error); }
   };
   const setHealth = async (g: Goal, h: string) => { try { await api.patch(`/goals/${g.id}`, { health: h || null }); await refresh(); } catch (e) { showError(e as Error); } };
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const deleteGoal = async (g: Goal) => {
+    if (deleting || !(await confirm({
+      title: `Delete "${g.name}"?`,
+      description: "This removes the goal and its key results. Linked tasks are kept, and any child goals move up one level.",
+      confirmLabel: "Delete goal",
+    }))) return;
+    setDeleting(g.id);
+    try { await api.del(`/goals/${g.id}`); await refresh(); } catch (e) { showError(e as Error); } finally { setDeleting(null); }
+  };
   const goal = (g: Goal, depth: number) => {
     const h = g.health ?? g.suggestedHealth;
     return (
@@ -56,6 +66,7 @@ export function GoalsPage() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-[15px] font-semibold">{g.name}</h2>
+              {g.description && <p className="mt-1 whitespace-pre-wrap break-words text-[13px] text-muted">{g.description}</p>}
               <p className="text-[12.5px] text-subtle">{g.owner ? `${g.owner.name} · ` : ""}{g.due ? `due ${shortDate(g.due)}` : "no due date"}{!g.health && g.suggestedHealth ? " · health suggested from the dates" : ""}</p>
             </div>
             <div className="flex items-center gap-3">
@@ -80,9 +91,11 @@ export function GoalsPage() {
               ))}
             </ul>
           )}
-          <div className="mt-3 flex gap-2">
+          <div className="mt-3 flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" onClick={() => setAddingKr(g)}><IconPlus className="h-3.5 w-3.5" />Key result</Button>
-            <Button variant="ghost" size="sm" onClick={() => setCreating({ parentId: g.id })}>Add a goal under this</Button>
+            <Button variant="ghost" size="sm" onClick={() => setEditing({ parentId: g.id })}>Add a goal under this</Button>
+            <Button variant="ghost" size="sm" onClick={() => setEditing({ goal: g })}>Edit goal</Button>
+            <Button variant="ghost" size="sm" onClick={() => void deleteGoal(g)} loading={deleting === g.id} disabled={deleting !== null}>Delete goal</Button>
           </div>
         </Card>
         {g.children.length > 0 && <ul>{g.children.map((c) => goal(c, depth + 1))}</ul>}
@@ -94,11 +107,11 @@ export function GoalsPage() {
     <div>
       {dialogs}
       <PageHeader title="Goals" description="Set goals with key results. Progress moves on its own as linked tasks are done, and rolls up into bigger goals."
-        actions={<Button size="sm" onClick={() => setCreating({})}><IconPlus className="h-4 w-4" />New goal</Button>} />
+        actions={<Button size="sm" onClick={() => setEditing({})}><IconPlus className="h-4 w-4" />New goal</Button>} />
       {q.isPending ? <Skeleton className="h-64" /> : q.isError && !q.data ? (
         <Card><LoadError onRetry={() => q.refetch()} /></Card>
       ) : !q.data?.goals.length ? (
-        <EmptyState icon={<IconTarget />} title="No goals yet" body="Try one goal for this quarter with two or three key results, for example monthly revenue in AUD and a project's tasks." action={<Button size="sm" onClick={() => setCreating({})}>New goal</Button>} />
+        <EmptyState icon={<IconTarget />} title="No goals yet" body="Try one goal for this quarter with two or three key results, for example monthly revenue in AUD and a project's tasks." action={<Button size="sm" onClick={() => setEditing({})}>New goal</Button>} />
       ) : (
         <>
           {s && (
@@ -111,24 +124,35 @@ export function GoalsPage() {
           <ul>{q.data.goals.map((g) => goal(g, 0))}</ul>
         </>
       )}
-      <GoalDialog open={!!creating} parentId={creating?.parentId} onClose={() => setCreating(null)} onDone={() => { setCreating(null); void refresh(); }} />
+      {editing && <GoalDialog goal={editing.goal} parentId={editing.parentId} onClose={() => setEditing(null)} onDone={() => { setEditing(null); void refresh(); }} />}
       <KrDialog goal={addingKr} onClose={() => setAddingKr(null)} onDone={() => { setAddingKr(null); void refresh(); }} />
     </div>
   );
 }
 
-function GoalDialog({ open, parentId, onClose, onDone }: { open: boolean; parentId?: string; onClose: () => void; onDone: () => void }) {
-  const [name, setName] = useState(""); const [due, setDue] = useState(""); const [busy, setBusy] = useState(false);
+function GoalDialog({ goal, parentId, onClose, onDone }: { goal?: Goal; parentId?: string; onClose: () => void; onDone: () => void }) {
+  const [name, setName] = useState(goal?.name ?? "");
+  const [description, setDescription] = useState(goal?.description ?? "");
+  const [due, setDue] = useState(goal?.due?.slice(0, 10) ?? "");
+  const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
-    e.preventDefault(); setBusy(true);
-    try { await api.post("/goals", { name, due: due || null, parentId: parentId ?? null }); setName(""); setDue(""); onDone(); } catch (err) { showError(err as Error); } finally { setBusy(false); }
+    e.preventDefault();
+    if (busy || !name.trim()) return;
+    setBusy(true);
+    const body = { name: name.trim(), description, due: due || null };
+    try {
+      if (goal) await api.patch(`/goals/${goal.id}`, { ...body, due: due !== (goal.due?.slice(0, 10) ?? "") ? body.due : undefined });
+      else await api.post("/goals", { ...body, parentId: parentId ?? null });
+      onDone();
+    } catch (err) { showError(err as Error); } finally { setBusy(false); }
   };
   return (
-    <Dialog open={open} onClose={onClose} title={parentId ? "New goal under this one" : "New goal"}>
+    <Dialog open onClose={onClose} title={goal ? "Edit goal" : parentId ? "New goal under this one" : "New goal"}>
       <form onSubmit={submit} className="space-y-4 px-6 pb-6 pt-4">
-        <Field label="Goal">{(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Grow repeat customers this quarter" required />}</Field>
+        <Field label="Goal">{(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Grow repeat customers this quarter" maxLength={200} data-autofocus="" required />}</Field>
+        <Field label="Description (optional)">{(p) => <Textarea {...p} rows={3} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} />}</Field>
         <Field label="Due date (optional)">{(p) => <Input {...p} type="date" value={due} onChange={(e) => setDue(e.target.value)} />}</Field>
-        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" loading={busy}>Create goal</Button></div>
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" loading={busy} disabled={!name.trim()}>{goal ? "Save changes" : "Create goal"}</Button></div>
       </form>
     </Dialog>
   );

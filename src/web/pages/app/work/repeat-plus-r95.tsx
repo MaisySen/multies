@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Input, Select } from "@/web/components/ui/input";
 import { cn } from "@/web/lib/cn";
-import { describeRule, isEveryWeekday, previewDates, WEEKDAYS, type RepeatRule } from "@/shared/tasks-plus-r95";
+import { defaultRepeatWeekdays, describeRule, isEveryWeekday, isTaskDateOnly, previewDates, WEEKDAYS, type RepeatRule } from "@/shared/tasks-plus-r95";
 
 type Rule = Omit<RepeatRule, "until"> & { until?: string | null; text?: string };
 interface Person { type: "member" | "agent"; id: string; name: string }
@@ -61,10 +61,11 @@ export function RepeatPlus({ value: saved, due, people, onChange: save }: { valu
   };
   const kind = kindOf(value);
   const dueDate = due ? new Date(due) : null;
+  const dateOnly = !!dueDate && isTaskDateOnly(dueDate);
   const base = (): Omit<Rule, "text"> => ({ freq: value?.freq ?? "weekly", interval: value?.interval ?? 1, ...(value?.until ? { until: value.until } : {}),
-    ...(value?.basis === "done" ? { basis: "done" } : {}), ...(value?.rotate?.length ? { rotate: value.rotate } : {}), tz: value?.tz || zone() });
+    ...(value?.basis === "done" ? { basis: "done" } : {}), ...(value?.rotate?.length ? { rotate: value.rotate } : {}), tz: dateOnly ? "UTC" : value?.tz || zone() });
   const emit = (r: Omit<Rule, "text">) => {
-    const out: Omit<Rule, "text"> = { ...r };
+    const out: Omit<Rule, "text"> = { ...r, ...(dateOnly ? { tz: "UTC" } : {}) };
     if (out.freq !== "weekly") delete out.weekdays;
     if (out.freq !== "monthly") { delete out.monthDay; delete out.nth; delete out.nthWeekday; }
     if (out.nth) delete out.monthDay;
@@ -74,7 +75,7 @@ export function RepeatPlus({ value: saved, due, people, onChange: save }: { valu
     if (!k) return onChange(null);
     const b = base();
     if (k === "weekdays") return emit({ ...b, freq: "weekly", interval: 1, weekdays: WEEKDAYS });
-    emit({ ...b, freq: k, ...(k === "weekly" ? { weekdays: value?.weekdays && !isEveryWeekday(value) ? value.weekdays : dueDate ? [dueDate.getDay()] : undefined } : {}) });
+    emit({ ...b, freq: k, ...(k === "weekly" ? { weekdays: value?.weekdays && !isEveryWeekday(value) ? value.weekdays : defaultRepeatWeekdays(due, b.tz) } : {}) });
   };
   const monthMode = value?.nth ? "nth" : "day";
   const nthGuess = dueDate ? (dueDate.getDate() + 7 > new Date(dueDate.getFullYear(), dueDate.getMonth() + 1, 0).getDate() ? -1 : Math.ceil(dueDate.getDate() / 7)) : 1;
@@ -89,7 +90,7 @@ export function RepeatPlus({ value: saved, due, people, onChange: save }: { valu
     emit({ ...base(), ...value, rotate: next.length ? next : undefined } as Omit<Rule, "text">);
   };
   const fmt = (d: Date) => { // in the rule's own time zone, so "2nd Tue" reads as a Tuesday wherever the viewer is
-    try { return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: value?.tz || undefined }); }
+    try { return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: dateOnly ? "UTC" : value?.tz || undefined }); }
     catch { return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }); }
   };
 
@@ -110,7 +111,7 @@ export function RepeatPlus({ value: saved, due, people, onChange: save }: { valu
         <div className="flex flex-wrap gap-1" role="group" aria-label="Repeat on">
           {DAYS.map((d, i) => {
             const on = value?.weekdays?.includes(i) ?? false;
-            return <button key={d} type="button" aria-pressed={on} onClick={() => emit({ ...base(), ...value, weekdays: on ? (value?.weekdays ?? []).filter((x) => x !== i) : [...(value?.weekdays ?? []), i].sort() } as Omit<Rule, "text">)}
+            return <button key={d} type="button" aria-pressed={on} disabled={on && value?.weekdays?.length === 1} onClick={() => emit({ ...base(), ...value, weekdays: on ? (value?.weekdays ?? []).filter((x) => x !== i) : [...(value?.weekdays ?? []), i].sort() } as Omit<Rule, "text">)}
               className={cn("min-h-7 rounded-md px-1.5 text-[11.5px] transition-colors duration-150 max-sm:min-h-11 max-sm:px-2.5", on ? "bg-brand text-brand-fg" : "border border-line text-muted hover:text-fg")}>{d}</button>;
           })}
         </div>

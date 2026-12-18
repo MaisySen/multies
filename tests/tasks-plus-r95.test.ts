@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildTree, clampBlock, clashOf, csvCell, describeRule, dropStopAt, fitBlock, fromZoned, idleAway, isEveryWeekday, nextInRotation,
+  buildTree, clampBlock, clashOf, csvCell, defaultRepeatWeekdays, describeRule, dropStopAt, fitBlock, fromZoned, idleAway, isEveryWeekday, nextInRotation,
   nextOccurrence, nthWeekdayOf, planTomorrow, previewDates, repeatBase, ruleProblem, sheetStep, weekStartOf, wouldCycle, zonedParts, cleanTags, addDays,
 } from "@/shared/tasks-plus-r95";
 
@@ -13,6 +13,17 @@ describe("R95 repeat: old rules unchanged", () => {
     expect(iso(nextOccurrence({ freq: "monthly", monthDay: 31 }, new Date("2026-01-31T09:00:00Z")))).toBe("2026-02-28T09:00:00.000Z");
     expect(iso(nextOccurrence({ freq: "yearly" }, new Date("2028-02-29T09:00:00Z")))).toBe("2029-02-28T09:00:00.000Z");
     expect(nextOccurrence({ freq: "daily", until: "2026-01-01" }, new Date("2026-01-01T09:00:00Z"))).toBeNull();
+  });
+});
+
+describe("weekly repeat defaults", () => {
+  it("keeps calendar-only Tuesday in a zone where midnight UTC is still Monday", () => {
+    expect(defaultRepeatWeekdays("2027-01-12T00:00:00.000Z", "America/Los_Angeles")).toEqual([2]);
+    expect(defaultRepeatWeekdays("2027-01-12", "America/Los_Angeles")).toEqual([2]);
+  });
+  it("reads a timed due date in the selected time zone and has no default without a due date", () => {
+    expect(defaultRepeatWeekdays("2027-01-12T02:30:00.000Z", "America/Los_Angeles")).toEqual([1]);
+    expect(defaultRepeatWeekdays(null)).toBeUndefined();
   });
 });
 

@@ -9,7 +9,7 @@ import { PHONE_QUERY } from "@/web/lib/phone";
 import { PhoneTaskList } from "./tasks-phone-r41";
 import { SaveViewDialog, TagsDialog, ViewTabs, WorkspaceFieldsDialog } from "./tasks-r84"; // R84
 import { GROUP_LABEL, isGroupBy, type GroupBy } from "@/web/lib/task-groups-r84"; // R84
-import { IconArchive, IconListTree, IconAssign, IconBoard, IconMore, IconBookmark, IconCalendarDays, IconChevronDown, IconChevronUp, IconClose, IconList, IconMountain, IconPlus, IconSettings2, IconSliders, IconSprint, IconTeam, IconTimeline, IconTrash, IconTag, IconRows, type IconComponent } from "@/web/components/ui/icon";
+import { IconArchive, IconListTree, IconAssign, IconBoard, IconMore, IconBookmark, IconCalendarDays, IconChevronDown, IconChevronUp, IconClose, IconList, IconMountain, IconPlus, IconSettings2, IconSliders, IconSprint, IconTeam, IconTimeline, IconTrash, IconTag, IconRows, IconZap, type IconComponent } from "@/web/components/ui/icon";
 
 import { SkeletonRows } from "@/web/components/ui/skeleton-rows"; // R30
 import { LoadError } from "@/web/components/load-error-t1g"; // T1G (T1-8)
@@ -77,6 +77,7 @@ export function TasksPage() {
   const meRole = useMe().data?.organization?.role;
   const isAdmin = meRole === "owner" || meRole === "admin";
   const [params, setParams] = useSearchParams();
+  const goTo = useNavigate();
   const projects = useProjects();
   const people = useAssignees();
   const views = useViews();
@@ -344,6 +345,7 @@ export function TasksPage() {
             {project && <div className="my-1 border-t border-line" />}
             <MenuItem icon={<IconTag />} onSelect={() => set({ manage: "tags" })}>{tr("tasks.tags")}</MenuItem>
             <MenuItem icon={<IconRows />} onSelect={() => set({ manage: "fields" })}>{tr("tasks.workspace_fields")}</MenuItem>
+            <MenuItem icon={<IconZap />} onSelect={() => goTo("/app/automations")}>{tl("nav", "Automations")}</MenuItem>
             <div className="my-1 border-t border-line" />
             <MenuItem icon={<IconPlus />} onSelect={() => setEditing("new")}>{tr("tasks.new_project")}</MenuItem>
           </Menu>

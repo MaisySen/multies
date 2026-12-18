@@ -34,6 +34,18 @@ export const WEEKDAYS = [1, 2, 3, 4, 5];
 const SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const ORD = ["", "1st", "2nd", "3rd", "4th", "5th"];
 
+/** Task date inputs persist a calendar-only date as midnight UTC. Treat it as a day, not yesterday in a western time zone. */
+export const isTaskDateOnly = (date: Date) => date.getTime() % DAY === 0;
+
+export function defaultRepeatWeekdays(due: string | null, timeZone?: string): number[] | undefined {
+  if (!due) return;
+  const date = new Date(due);
+  if (Number.isNaN(date.getTime())) return;
+  if (isTaskDateOnly(date) || !timeZone || !validTimeZone(timeZone)) return [date.getUTCDay()];
+  const { y, m, d } = zonedParts(date, timeZone);
+  return [new Date(Date.UTC(y, m, d)).getUTCDay()];
+}
+
 export function validTimeZone(tz: unknown): tz is string {
   if (typeof tz !== "string" || !tz || tz.length > 64) return false;
   try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
