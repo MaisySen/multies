@@ -193,18 +193,19 @@ export async function recentThreads(deps: Deps, a: SuiteActor) {
   const allowedChannels = deps.db.select({ id: chatChannels.id }).from(chatChannels)
     .where(and(eq(chatChannels.orgId, a.orgId), isNull(chatChannels.deletedAt), or(
       and(eq(chatChannels.kind, "channel"), eq(chatChannels.isPrivate, false)),
-      inArray(chatChannels.id, memberChannels),
+      inArray(chatChannels.id, memberChannels), // D1: a subquery, not a bound list
     )));
+  const inAllowedChannel = inArray(chatMessages.channelId, allowedChannels); // D1: a subquery, not a bound list
   const replies = deps.db.select({
     rootId: chatMessages.parentId,
     newest: sql<number>`max(${chatMessages.createdAt})`.as("latest_visible_reply"),
   }).from(chatMessages).where(and(
-    eq(chatMessages.orgId, a.orgId), inArray(chatMessages.channelId, allowedChannels),
+    eq(chatMessages.orgId, a.orgId), inAllowedChannel,
     isNotNull(chatMessages.parentId), isNull(chatMessages.deletedAt), notBlockedBy(chatMessages.authorId, viewer),
   )).groupBy(chatMessages.parentId).as("thread_replies");
   const roots = await deps.db.select({ id: chatMessages.id, channelId: chatMessages.channelId, body: chatMessages.body, deletedAt: chatMessages.deletedAt, mentions: chatMessages.mentions })
     .from(chatMessages).innerJoin(replies, eq(chatMessages.id, replies.rootId))
-    .where(and(eq(chatMessages.orgId, a.orgId), inArray(chatMessages.channelId, allowedChannels),
+    .where(and(eq(chatMessages.orgId, a.orgId), inAllowedChannel,
       isNull(chatMessages.parentId), notBlockedBy(chatMessages.authorId, viewer)))
     .orderBy(desc(replies.newest), desc(chatMessages.id)).limit(25);
   return roots.map((root) => ({
