@@ -2308,5 +2308,12 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
       "CREATE TRIGGER tasks_project_counts_epic_delete\nAFTER DELETE ON tasks WHEN OLD.type = 'epic'\nBEGIN\n  UPDATE project_status_counts\n  SET visible_n = visible_n - (SELECT count(*) FROM tasks ch\n    WHERE ch.parent_id = OLD.id AND ch.deleted_at IS NULL AND ch.triage_state IS NULL\n      AND ch.org_id = project_status_counts.org_id AND ch.project_id = project_status_counts.project_id AND ch.status = project_status_counts.status)\n  WHERE (org_id, project_id, status) IN (SELECT ch.org_id, ch.project_id, ch.status FROM tasks ch WHERE ch.parent_id = OLD.id AND ch.deleted_at IS NULL AND ch.triage_state IS NULL);\nEND;",
       "CREATE TRIGGER tasks_project_counts_epic_update\nAFTER UPDATE OF type ON tasks WHEN NEW.type != OLD.type AND (NEW.type = 'epic' OR OLD.type = 'epic')\nBEGIN\n  UPDATE project_status_counts\n  SET visible_n = visible_n + (CASE WHEN NEW.type = 'epic' THEN 1 ELSE -1 END) * (SELECT count(*) FROM tasks ch\n    WHERE ch.parent_id = NEW.id AND ch.deleted_at IS NULL AND ch.triage_state IS NULL\n      AND ch.org_id = project_status_counts.org_id AND ch.project_id = project_status_counts.project_id AND ch.status = project_status_counts.status)\n  WHERE (org_id, project_id, status) IN (SELECT ch.org_id, ch.project_id, ch.status FROM tasks ch WHERE ch.parent_id = NEW.id AND ch.deleted_at IS NULL AND ch.triage_state IS NULL);\nEND;"
     ]
+  },
+  {
+    "name": "0219_booking_questions",
+    "statements": [
+      "ALTER TABLE scheduling_pages ADD COLUMN questions text NOT NULL DEFAULT '[]';",
+      "ALTER TABLE bookings ADD COLUMN answers text NOT NULL DEFAULT '[]';"
+    ]
   }
 ];

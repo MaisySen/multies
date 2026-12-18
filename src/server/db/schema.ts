@@ -1905,6 +1905,7 @@ export const schedulingPages = sqliteTable("scheduling_pages", {
   timezone: text("timezone").notNull(),
   /** JSON { mon: [["09:00","17:00"]], tue: [...], ... }; a missing or empty day is closed. */
   hours: text("hours").notNull(),
+  questions: text("questions").notNull().default("[]"),
   slotMin: integer("slot_min").notNull().default(30),
   bufferMin: integer("buffer_min").notNull().default(0),
   maxDaysAhead: integer("max_days_ahead").notNull().default(30),
@@ -1927,6 +1928,7 @@ export const bookings = sqliteTable("bookings", {
   name: text("name").notNull(),
   email: text("email").notNull(),
   note: text("note").notNull().default(""),
+  answers: text("answers").notNull().default("[]"),
   status: text("status", { enum: ["confirmed", "cancelled"] }).notNull().default("confirmed"),
   slotKey: integer("slot_key"),
   cancelTokenHash: text("cancel_token_hash").notNull(),

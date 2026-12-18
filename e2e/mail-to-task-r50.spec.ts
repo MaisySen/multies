@@ -39,6 +39,8 @@ test("phone 390: reply bar makes the task, title chip, 44 px, Back returns to th
   await openThread(page);
   const bar = page.getByTestId("thread-reply-bar");
   await expect(bar).toBeVisible();
+  await expect(page.getByTestId("topbar-ai-sidecar-mobile")).toBeVisible();
+  await expect(page.getByTestId("maisy-launcher")).toHaveCount(0);
   await shot(page, "thread-phone-light");
   if (SHOTS === "before") return;
   const btn = bar.getByRole("button", { name: "Make a task" });

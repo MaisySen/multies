@@ -6,7 +6,7 @@ import { PollsTab } from "./booking-plus/polls-tab";
 import { EventsTab } from "./booking-plus/events-tab";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { IconCalendarClock, IconExternalLink, IconTrash } from "@/web/components/ui/icon";
+import { IconCalendarClock, IconExternalLink, IconPlus, IconTrash } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { useConfig } from "@/web/lib/queries";
@@ -15,12 +15,13 @@ import { useDialogs } from "@/web/components/ui/confirm";
 import { Field, Input, Select, Textarea, TimeInput } from "@/web/components/ui/input";
 import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
 import { LoadError } from "@/web/components/load-error-t1g";
-import { AddressCard, useMapsOn } from "./maps-r115"; // R115
+import { BOOKING_QUESTION_LENGTH, BOOKING_QUESTION_LIMIT, type BookingAnswer, type BookingQuestion } from "@/shared/booking-questions";
+import { AddressCard, AddressField, useMapsOn, type Place } from "./maps-r115"; // R115
 
 type Day = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 type Hours = Partial<Record<Day, [string, string][]>>;
-interface Page { id: string; slug: string; title: string; description: string; timezone: string; hours: Hours; slotMin: number; bufferMin: number; maxDaysAhead: number; minNoticeMin: number; video: boolean; enabled: boolean; url: string }
-interface Booking { id: string; startsAt: string; durationMin: number; name: string; email: string; note: string; status: "confirmed" | "cancelled"; meetingUrl: string | null }
+interface Page { id: string; slug: string; title: string; description: string; timezone: string; hours: Hours; questions: BookingQuestion[]; slotMin: number; bufferMin: number; maxDaysAhead: number; minNoticeMin: number; video: boolean; enabled: boolean; url: string }
+interface Booking { id: string; startsAt: string; durationMin: number; name: string; email: string; note: string; answers?: BookingAnswer[]; status: "confirmed" | "cancelled"; meetingUrl: string | null }
 
 const DAYS: [Day, string][] = [["mon", "Monday"], ["tue", "Tuesday"], ["wed", "Wednesday"], ["thu", "Thursday"], ["fri", "Friday"], ["sat", "Saturday"], ["sun", "Sunday"]];
 const ZONES = (() => {
@@ -46,12 +47,13 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
   });
   const bookings = { isLoading: bookingPages.isLoading, data: bookingPages.data?.pages.flatMap((p) => p.bookings) };
   const [draft, setDraft] = useState<Omit<Page, "url" | "id"> | null>(null);
+  const [newPlace, setNewPlace] = useState<{ address: string; lat: number | null; lon: number | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (page.isSuccess && !draft) {
-      setDraft(page.data ?? { slug: "", title: "", description: "", timezone: localZone(), hours: { mon: [WEEKDAYS], tue: [WEEKDAYS], wed: [WEEKDAYS], thu: [WEEKDAYS], fri: [WEEKDAYS] }, slotMin: 30, bufferMin: 0, maxDaysAhead: 30, minNoticeMin: 120, video: true, enabled: true });
+      setDraft(page.data ?? { slug: "", title: "", description: "", timezone: localZone(), questions: [], hours: { mon: [WEEKDAYS], tue: [WEEKDAYS], wed: [WEEKDAYS], thu: [WEEKDAYS], fri: [WEEKDAYS] }, slotMin: 30, bufferMin: 0, maxDaysAhead: 30, minNoticeMin: 120, video: true, enabled: true });
     }
   }, [page.isSuccess, page.data, draft]);
 
@@ -76,6 +78,18 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
       const r = await api.put<{ page: Page }>("/scheduling/page", { ...draft, id: page.data?.id, slug: draft.slug || undefined, title: draft.title || undefined });
       setDraft(r.page);
       qc.setQueryData(["scheduling", "page"], r.page);
+      if (maps && newPlace?.address.trim()) {
+        try {
+          const { place } = await api.put<{ place: Place }>("/maps/places", { entityType: "scheduling_page", entityId: r.page.id, ...newPlace });
+          qc.setQueryData(["place", "scheduling_page", r.page.id], place);
+          setNewPlace(null);
+        } catch {
+          toast.error("Booking page saved. The meeting place did not save. Your address is kept here; choose Save changes to retry.");
+          return;
+        }
+      } else {
+        setNewPlace(null);
+      }
       toast.success("Booking page saved.");
     } catch (err) { showError(err as Error); } finally { setBusy(false); }
   };
@@ -97,6 +111,7 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
       await api.del(`/scheduling/page/${page.data.id}`);
       qc.setQueryData(["scheduling", "page"], null);
       setDraft(null);
+      setNewPlace(null);
       toast.success("Booking page removed.");
     } catch (err) { showError(err as Error); } finally { setBusy(false); }
   };
@@ -159,7 +174,7 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
           <Field label="Link">{(p) => <Input {...p} value={draft.slug} onChange={(e) => set("slug", e.target.value.toLowerCase())} placeholder="your-name" maxLength={40} />}</Field>
           <Field label="Title">{(p) => <Input {...p} value={draft.title} onChange={(e) => set("title", e.target.value)} placeholder="Intro call" maxLength={120} />}</Field>
           <Field label="Description">{(p) => <Textarea {...p} value={draft.description} onChange={(e) => set("description", e.target.value)} rows={2} maxLength={1000} />}</Field>
-          <Field label="Time zone">{(p) => <Select {...p} value={draft.timezone} onChange={(e) => set("timezone", e.target.value)}>{ZONES.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}</Select>}</Field>
+          <Field label="Time zone">{(p) => <Select {...p} value={draft.timezone} onChange={(e) => set("timezone", e.target.value)}>{[...new Set([draft.timezone, "UTC", ...ZONES])].map((z) => <option key={z} value={z}>{z}</option>)}</Select>}</Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Meeting length">{(p) => <Select {...p} value={draft.slotMin} onChange={(e) => set("slotMin", Number(e.target.value))}>{[15, 30, 45, 60].map((n) => <option key={n} value={n}>{n} min</option>)}</Select>}</Field>
             <Field label="Buffer">{(p) => <Select {...p} value={draft.bufferMin} onChange={(e) => set("bufferMin", Number(e.target.value))}>{[0, 5, 10, 15, 30, 60].map((n) => <option key={n} value={n}>{n ? `${n} min` : "None"}</option>)}</Select>}</Field>
@@ -167,8 +182,21 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
             <Field label="Notice">{(p) => <Select {...p} value={draft.minNoticeMin} onChange={(e) => set("minNoticeMin", Number(e.target.value))}>{([[0, "None"], [60, "1 hour"], [120, "2 hours"], [240, "4 hours"], [1440, "1 day"], [2880, "2 days"]] as [number, string][]).map(([n, l]) => <option key={n} value={n}>{l}</option>)}</Select>}</Field>
           </div>
           <div className="flex items-center justify-between text-sm"><span>Video link on each booking</span><Switch checked={draft.video} onChange={(v) => set("video", v)} label="Video link on each booking" /></div>
-          {maps && !page.data && <p className="text-[12.5px] text-muted" data-testid="meeting-place-later">Save your booking page first, then add a meeting place for meetings in person.</p>}
-          {maps && page.data && <AddressCard type="scheduling_page" id="mine" title="Meeting place" hint="Optional. For meetings in person, guests see this place with directions." />}
+          {maps && (!page.data || newPlace) && <fieldset className="space-y-2 rounded-lg border border-line p-3">
+            <legend className="px-1 text-sm font-medium">Meeting place</legend>
+            <p className="text-[12.5px] text-muted">Optional. This address and directions will appear on your public booking page.</p>
+            <AddressField label="Meeting place address" initial={newPlace?.address} onChange={setNewPlace} />
+          </fieldset>}
+          {maps && page.data && !newPlace && <AddressCard key={page.data.id} type="scheduling_page" id={page.data.id} title="Meeting place" hint="Optional. This address and directions appear on your public booking page." />}
+          <fieldset className="space-y-2 rounded-lg border border-line p-3">
+            <legend className="px-1 text-sm font-medium">Questions for guests</legend>
+            <p className="text-[12.5px] text-muted">Add up to {BOOKING_QUESTION_LIMIT} optional questions. Answers appear in Upcoming bookings.</p>
+            {draft.questions.map((question, i) => <div key={question.id} className="flex items-end gap-1.5">
+              <Field label={`Question ${i + 1}`}>{(p) => <Input {...p} required maxLength={BOOKING_QUESTION_LENGTH} value={question.label} onChange={(e) => set("questions", draft.questions.map((q) => q.id === question.id ? { ...q, label: e.target.value } : q))} />}</Field>
+              <Button size="icon" variant="ghost" aria-label={`Remove question ${i + 1}`} onClick={() => set("questions", draft.questions.filter((q) => q.id !== question.id))}><IconTrash className="h-4 w-4" aria-hidden /></Button>
+            </div>)}
+            {draft.questions.length < BOOKING_QUESTION_LIMIT && <Button size="sm" variant="secondary" onClick={() => set("questions", [...draft.questions, { id: crypto.randomUUID(), label: "" }])}><IconPlus className="h-4 w-4" aria-hidden />Add question</Button>}
+          </fieldset>
           {!page.data && <div className="flex items-center justify-between text-sm"><span>Accept bookings</span><Switch checked={draft.enabled} onChange={(v) => set("enabled", v)} label="Accept bookings" /></div>}
           <Button type="submit" className="w-full" disabled={busy}>{busy ? "Saving..." : url ? "Save changes" : "Create booking page"}</Button>
           {page.data && <Button type="button" variant="ghost" className="w-full text-bad" disabled={busy} onClick={() => void removePage()}><IconTrash className="h-4 w-4" />Remove booking page</Button>}
@@ -188,6 +216,12 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">{b.name}</div>
                   <div className="truncate text-[12.5px] text-muted">{b.email}{b.note ? ` · ${b.note}` : ""}</div>
+                  {!!b.answers?.length && <details className="mt-1 text-[12.5px] text-muted">
+                    <summary className="cursor-pointer">Guest answers ({b.answers.length})</summary>
+                    <dl className="mt-2 space-y-2 [overflow-wrap:anywhere]">{b.answers.map((answer) => <div key={answer.id}>
+                      <dt className="font-medium text-fg">{answer.label}</dt><dd className="whitespace-pre-wrap">{answer.value}</dd>
+                    </div>)}</dl>
+                  </details>}
                 </div>
                 {b.status === "cancelled" ? <Badge>Cancelled</Badge> : (
                   <>

@@ -16,6 +16,7 @@ import { emitEvent } from "../developer/webhooks";
 import { assertWritable, sortableId, type SuiteActor } from "./common";
 import { buildIcs } from "./meetings";
 import { expandWeekly, parseRrule } from "./meeting-recurrence";
+import type { BookingAnswer, BookingQuestion } from "../../../shared/booking-questions";
 import { featureOn } from "../console/flags"; // OPS1 feature flags
 
 export const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
@@ -107,7 +108,7 @@ type PageRow = typeof schedulingPages.$inferSelect;
 
 function presentPage(p: PageRow, appUrl: string) {
   return {
-    id: p.id, slug: p.slug, title: p.title, description: p.description, timezone: p.timezone, hours: JSON.parse(p.hours) as WeeklyHours,
+    id: p.id, slug: p.slug, title: p.title, description: p.description, timezone: p.timezone, questions: JSON.parse(p.questions) as BookingQuestion[], hours: JSON.parse(p.hours) as WeeklyHours,
     slotMin: p.slotMin, bufferMin: p.bufferMin, maxDaysAhead: p.maxDaysAhead, minNoticeMin: p.minNoticeMin, video: p.video, enabled: p.enabled,
     url: `${appUrl}/book/${p.slug}`, updatedAt: p.updatedAt.toISOString(),
   };
@@ -118,7 +119,7 @@ type BookingRow = typeof bookings.$inferSelect;
 function presentBooking(b: BookingRow, appUrl: string, guestUrl?: string | null) {
   return {
     id: b.id, pageId: b.pageId, meetingId: b.meetingId, startsAt: b.startsAt.toISOString(), endsAt: new Date(b.startsAt.getTime() + b.durationMin * 60_000).toISOString(),
-    durationMin: b.durationMin, name: b.name, email: b.email, note: b.note, status: b.status, cancelledBy: b.cancelledBy,
+    durationMin: b.durationMin, name: b.name, email: b.email, note: b.note, answers: JSON.parse(b.answers) as BookingAnswer[], status: b.status, cancelledBy: b.cancelledBy,
     cancelledAt: b.cancelledAt ? b.cancelledAt.toISOString() : null, createdAt: b.createdAt.toISOString(),
     meetingUrl: b.meetingId ? `${appUrl}/app/meetings/${b.meetingId}` : null, guestUrl: guestUrl ?? null,
   };
@@ -135,7 +136,7 @@ export async function getMyPage(deps: Deps, actor: SuiteActor) {
   return p ? presentPage(p, publicContentBase(deps.config)) : null;
 }
 
-export interface PageInput { id?: string; slug?: string; title?: string; description?: string; timezone?: string; hours?: WeeklyHours; slotMin?: number; bufferMin?: number; maxDaysAhead?: number; minNoticeMin?: number; video?: boolean; enabled?: boolean }
+export interface PageInput { id?: string; slug?: string; title?: string; description?: string; timezone?: string; hours?: WeeklyHours; slotMin?: number; bufferMin?: number; maxDaysAhead?: number; minNoticeMin?: number; video?: boolean; enabled?: boolean; questions?: BookingQuestion[] }
 
 const DEFAULT_HOURS: WeeklyHours = { mon: [["09:00", "17:00"]], tue: [["09:00", "17:00"]], wed: [["09:00", "17:00"]], thu: [["09:00", "17:00"]], fri: [["09:00", "17:00"]] };
 
@@ -161,7 +162,11 @@ export async function savePage(deps: Deps, actor: SuiteActor, input: PageInput) 
   if (maxDaysAhead < 1 || maxDaysAhead > 180) throw new HttpError(422, "validation_failed", "Book up to 1 to 180 days ahead.");
   if (minNoticeMin < 0 || minNoticeMin > 10_080) throw new HttpError(422, "validation_failed", "Notice is 0 minutes to 7 days.");
   const hours = normaliseHours(input.hours ?? (existing ? (JSON.parse(existing.hours) as WeeklyHours) : DEFAULT_HOURS));
+  if (input.questions && new Set(input.questions.map((q) => q.id)).size !== input.questions.length) {
+    throw new HttpError(422, "validation_failed", "Each booking question must have a different identifier.");
+  }
   const values = {
+    questions: input.questions === undefined ? existing?.questions ?? "[]" : JSON.stringify(input.questions),
     slug, title: (input.title ?? existing?.title ?? `Meet ${actor.name || "me"}`).trim().slice(0, 120) || "Meeting", description: (input.description ?? existing?.description ?? "").slice(0, 1000),
     timezone, hours: JSON.stringify(hours), slotMin, bufferMin, maxDaysAhead, minNoticeMin, video: input.video ?? existing?.video ?? true, enabled: input.enabled ?? existing?.enabled ?? true, updatedAt: deps.now(),
   };
@@ -247,13 +252,13 @@ export async function publicAvailability(deps: Deps, slug: string, q: { from?: s
     featureOn(deps, "mapsR115", p.orgId) ? import("../maps-r115").then((m) => m.bookingPlace(deps, p.orgId, p.id)) : Promise.resolve(null),
   ]);
   const slots = computeSlots(rulesOf(p), await busyFor(deps, p, from, to), now, from, to);
-  return { page: { slug: p.slug, title: p.title, description: p.description, timezone: p.timezone, slotMin: p.slotMin, video: p.video, host: host?.name ?? "", organization: org?.name ?? "", maxDaysAhead: p.maxDaysAhead, ...(location ? { location } : {}) }, slots };
+  return { page: { slug: p.slug, title: p.title, description: p.description, timezone: p.timezone, slotMin: p.slotMin, video: p.video, host: host?.name ?? "", organization: org?.name ?? "", maxDaysAhead: p.maxDaysAhead, questions: JSON.parse(p.questions) as BookingQuestion[], ...(location ? { location } : {}) }, slots };
 }
 
 const when = (d: Date, tz: string) => new Intl.DateTimeFormat("en-AU", { timeZone: tz, weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(d);
 
 /** A guest books a slot. Checks the slot is still free; the unique slot key stops double booking. */
-export async function bookSlot(deps: Deps, slug: string, input: { startsAt: string; name: string; email: string; note?: string; timezone?: string }) {
+export async function bookSlot(deps: Deps, slug: string, input: { startsAt: string; name: string; email: string; note?: string; timezone?: string; answers?: BookingAnswer[] }) {
   const p = await publicRow(deps, slug);
   const name = input.name.trim().slice(0, 120);
   const email = input.email.trim().toLowerCase();
@@ -272,11 +277,21 @@ export async function bookSlot(deps: Deps, slug: string, input: { startsAt: stri
   const id = sortableId("bkg", now.getTime());
   const title = `${p.title}: ${name}`.slice(0, 200);
   const note = (input.note ?? "").trim().slice(0, 1000);
+  const questions = new Map((JSON.parse(p.questions) as BookingQuestion[]).map((q) => [q.id, q]));
+  const supplied = input.answers ?? [];
+  if (new Set(supplied.map((a) => a.id)).size !== supplied.length) {
+    throw new HttpError(422, "validation_failed", "Answer each booking question only once.");
+  }
+  // Refuse answers to prompts that changed while a guest had the form open.
+  if (supplied.some((a) => questions.get(a.id)?.label !== a.label)) {
+    throw new HttpError(409, "questions_changed", "The host changed the questions. Review them and confirm your booking again.");
+  }
+  const answers = JSON.stringify(supplied.filter((a) => a.value.trim()).map((a) => ({ id: a.id, label: questions.get(a.id)!.label, value: a.value.trim() })));
   const tokenHash = await sha256Hex(cancelToken);
   // Check the page in the insert itself so a stale form cannot book after a pause or removal.
   const [inserted] = await atomically(deps.db, [sql`
-    insert into bookings (id, org_id, page_id, meeting_id, starts_at, duration_min, name, email, note, status, slot_key, cancel_token_hash, created_at)
-    select ${id}, org_id, id, ${meetingId}, ${start.getTime()}, ${p.slotMin}, ${name}, ${email}, ${note}, 'confirmed', ${start.getTime()}, ${tokenHash}, ${now.getTime()}
+    insert into bookings (id, org_id, page_id, meeting_id, starts_at, duration_min, name, email, note, answers, status, slot_key, cancel_token_hash, created_at)
+    select ${id}, org_id, id, ${meetingId}, ${start.getTime()}, ${p.slotMin}, ${name}, ${email}, ${note}, ${answers}, 'confirmed', ${start.getTime()}, ${tokenHash}, ${now.getTime()}
     from scheduling_pages where id = ${p.id} and slug = ${p.slug} and enabled = 1 and removed_at is null and updated_at = ${p.updatedAt.getTime()}
     on conflict(page_id, slot_key) do nothing returning id
   `]);
@@ -321,7 +336,8 @@ async function bookingByToken(deps: Deps, id: string, token: string) {
 export async function guestBooking(deps: Deps, id: string, token: string) {
   const b = await bookingByToken(deps, id, token);
   const p = (await deps.db.select().from(schedulingPages).where(eq(schedulingPages.id, b.pageId)).get())!;
-  return { booking: presentBooking(b, deps.config.appUrl), page: { slug: p.slug, title: p.title, timezone: p.timezone } };
+  const { answers: _answers, ...booking } = presentBooking(b, deps.config.appUrl);
+  return { booking, page: { slug: p.slug, title: p.title, timezone: p.timezone } };
 }
 
 export async function bookingIcs(deps: Deps, id: string, token: string) {
