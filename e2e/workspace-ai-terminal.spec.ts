@@ -37,6 +37,10 @@ test("Workspace AI completes a personal task summary; My Work opens a model-free
   await expect(answer).toContainText("Pack apples for delivery");
   await expect(answer).not.toContainText(/query_tasks\(|wait for the response|Unassigned work|Local lookup · No model/);
   await expect(answer.getByRole("link", { name: /Pack apples for delivery/ }).first()).toHaveAttribute("href", `/app/tasks?task=${task.id}`);
+  await page.getByTestId("topbar-ai-sidecar").click();
+  const sidecar = page.getByTestId("ai-sidecar");
+  await expect(sidecar.getByTestId("ai-sidecar-usage")).toContainText(/\d+ of \d+ built-in Workspace AI questions left today/);
+  await page.keyboard.press("Escape");
   const usageBefore = (await (await page.request.get("/api/ask/state")).json()).usage;
   const aiRequests: string[] = [];
   page.on("request", (request) => {

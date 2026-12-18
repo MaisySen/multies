@@ -569,7 +569,8 @@ export function AiSidecar({
 
   const s = askState.data;
   const aiOff = !!s?.aiOff;
-  const blocked = mode !== "local" && !!s?.usage?.reached && s?.routing?.source !== "own_key";
+  const builtInUsage = mode !== "local" && !aiOff && s?.routing?.source !== "own_key" ? s?.usage : undefined;
+  const blocked = !!builtInUsage?.reached;
   const suggestions = mode === "local" ? ["My overdue tasks", "Open tasks", "Tasks due this week"]
     : mode !== "workspace" ? [] : quickSuggestionsFor(loc.pathname, !!activeScope);
   const headerIconBtnCls =
@@ -771,9 +772,9 @@ export function AiSidecar({
 
         <footer className="shrink-0 border-t border-line p-3">
           <MaisyScope previous={messages.at(-1)} selection={selection} selectionMax={s?.selectionMax} lookupOnly={s?.lookupOnly} mode={mode} onChange={setMode} disabled={streaming} />
-          {blocked && (
-            <p className="mb-2 text-[12px] text-warn">
-              {s?.usage && askUsageLine(s.usage)} Local lookup still works.
+          {builtInUsage && (
+            <p className={`mb-2 text-[12px] ${blocked ? "text-warn" : "text-subtle"}`} data-testid="ai-sidecar-usage">
+              {askUsageLine(builtInUsage)}{blocked && " Local lookup still works."}
             </p>
           )}
           <div className="flex items-end gap-2">
