@@ -773,7 +773,7 @@ export function ThemeStudio({
             <div className="flex items-center justify-between rounded-lg border border-line px-3 py-2.5">
               <div>
                 <div className="text-xs font-medium text-fg">Progress bar</div>
-                <div className="text-[11px] text-muted">Show completion percentage header</div>
+                <div className="text-[11px] text-muted">Show questions answered on one-page forms and step progress on multi-step forms</div>
               </div>
               <Switch
                 checked={settings.showProgressBar}

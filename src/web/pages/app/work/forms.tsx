@@ -372,12 +372,12 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
       )}
       {td7 && !calls && isAdmin && (
         <MenuItem icon={<IconSettings />} onSelect={() => setProFor(f)} data-testid="td7-more">
-          {tr("forms.settings")}
+          {v2On ? tr("forms.access_and_tracking") : tr("forms.settings")}
         </MenuItem>
       )}
       {isAdmin && (
         <MenuItem icon={<IconEdit />} onSelect={() => setEditing(f)}>
-          {v2On && !calls ? "Legacy settings" : "Edit form"}
+          {v2On && !calls ? tr("forms.response_delivery") : tr("forms.edit_form")}
         </MenuItem>
       )}
       {v2On && !calls && canManagePlus(f) && (
@@ -762,7 +762,7 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
       {plusFor && <FormPlusDialog form={plusFor} onClose={() => setPlusFor(null)} />}
       {proFor && <Td7FormDialog form={proFor} onClose={() => setProFor(null)} />}
       {entriesFor && <CallDialog form={entriesFor} onClose={() => setEntriesFor(null)} />}
-      {editing && <FormEditor plus={plus} initial={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
+      {editing && <FormEditor plus={plus} destinationOnly={v2On && !calls && !!editing.id} initial={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
       {viewing && <FormResults id={viewing} name={q.data?.forms.find((x) => x.id === viewing)?.name ?? "form"} onClose={() => setViewing(null)} />}
     </>
   );
@@ -795,7 +795,7 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
   );
 }
 
-function FormEditor({ initial, onClose, onSaved, plus = false }: { initial: Partial<Form>; onClose: () => void; onSaved: () => void; plus?: boolean }) {
+function FormEditor({ initial, onClose, onSaved, plus = false, destinationOnly = false }: { initial: Partial<Form>; onClose: () => void; onSaved: () => void; plus?: boolean; destinationOnly?: boolean }) {
   useLang();
   const me = useMe();
   const role = me.data?.organization?.role;
@@ -821,7 +821,13 @@ function FormEditor({ initial, onClose, onSaved, plus = false }: { initial: Part
     if (!isAdmin) return;
     setBusy(true);
     const body = { name: f.name, description: f.description ?? "", target: f.target, projectId: f.projectId || null, assigneeId: f.assigneeId || null, successMessage: f.successMessage, fields: fields.map((x) => ({ ...x, options: withOptions(x.type) ? x.options : undefined, logic: x.logic ?? undefined, rules: x.rules ?? undefined, ...(td2 ? { requireWhen: x.requireWhen ?? undefined, disableWhen: x.disableWhen ?? undefined } : {}) })), ...(td2 ? { td2: f.td2 ?? DEFAULT_TD2 } : {}), ...(f.target !== "contact" ? { triage: f.triage ?? !f.id, routing: (f.routing ?? []).filter((r) => fields.some((x) => x.id === r.when.field)) } : {}) };
-    try { if (f.id) await api.patch(`/forms/${f.id}`, body); else await api.post("/forms", body); onSaved(); } catch (e) { showError(e as Error); } finally { setBusy(false); }
+    try {
+      if (f.id) {
+        const { target, projectId, assigneeId, triage, routing } = body;
+        await api.patch(`/forms/${f.id}`, destinationOnly ? { target, projectId, assigneeId, triage, routing } : body);
+      } else await api.post("/forms", body);
+      onSaved();
+    } catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
   const remove = async () => {
     if (!isAdmin || !f.id || deleting) return;
@@ -831,10 +837,10 @@ function FormEditor({ initial, onClose, onSaved, plus = false }: { initial: Part
     try { await api.del(`/forms/${f.id}`); onSaved(); } catch (e) { showError(e as Error); } finally { setDeleting(false); }
   };
   return (
-    <Dialog open onClose={onClose} title={f.id ? (isAdmin ? tr("forms.edit_form") : (f.name?.trim() || tr("forms.edit_form"))) : tr("forms.new_form")} className="max-w-2xl"
-      footer={<>{isAdmin && f.id && <Button variant="ghost" className="mr-auto text-bad" loading={deleting} disabled={busy || deleting} onClick={() => void remove()}>{tr("forms.delete")}</Button>}<Button variant="ghost" onClick={onClose} disabled={busy || deleting}>{isAdmin ? tr("forms.cancel") : "Close"}</Button>{isAdmin && <Button onClick={() => void save()} loading={busy} disabled={!f.name?.trim() || !!problem || deleting}>{tr("forms.save")}</Button>}</>}>
+    <Dialog open onClose={onClose} title={destinationOnly ? tr("forms.response_delivery") : f.id ? (isAdmin ? tr("forms.edit_form") : (f.name?.trim() || tr("forms.edit_form"))) : tr("forms.new_form")} description={destinationOnly ? tr("forms.response_delivery_hint") : undefined} className="max-w-2xl"
+      footer={<>{isAdmin && f.id && !destinationOnly && <Button variant="ghost" className="mr-auto text-bad" loading={deleting} disabled={busy || deleting} onClick={() => void remove()}>{tr("forms.delete")}</Button>}<Button variant="ghost" onClick={onClose} disabled={busy || deleting}>{isAdmin ? tr("forms.cancel") : "Close"}</Button>{isAdmin && <Button onClick={() => void save()} loading={busy} disabled={(!destinationOnly && (!f.name?.trim() || !!problem)) || deleting}>{tr("forms.save")}</Button>}</>}>
       {dialogs}
-      {v2On && isAdmin && f.id && (
+      {v2On && isAdmin && f.id && !destinationOnly && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-bg px-3 py-2 text-[13px]">
           <span className="text-muted">Design blocks, logic flows, and themes in the visual editor.</span>
           <Link
@@ -849,14 +855,14 @@ function FormEditor({ initial, onClose, onSaved, plus = false }: { initial: Part
         </div>
       )}
       <fieldset disabled={!isAdmin} className="m-0 min-w-0 space-y-3 border-0 p-0">
-        <Field label={tr("forms.name_label")}>{(fp) => (<Input {...fp} value={f.name ?? ""} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={tr("forms.name_placeholder")} />)}</Field>
-        <Field label={tr("forms.intro_label")} hint={tr("forms.intro_hint")}>{(fp) => (<Textarea {...fp} value={f.description ?? ""} onChange={(e) => setF({ ...f, description: e.target.value })} className="min-h-16" />)}</Field>
+        {!destinationOnly && <><Field label={tr("forms.name_label")}>{(fp) => (<Input {...fp} value={f.name ?? ""} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={tr("forms.name_placeholder")} />)}</Field>
+        <Field label={tr("forms.intro_label")} hint={tr("forms.intro_hint")}>{(fp) => (<Textarea {...fp} value={f.description ?? ""} onChange={(e) => setF({ ...f, description: e.target.value })} className="min-h-16" />)}</Field></>}
         <div className="grid gap-3 sm:grid-cols-3">
           {f.target !== "review" && <Field label={tr("forms.each_answer_makes")}>{(fp) => (<Select {...fp} value={f.target} onChange={(e) => setF({ ...f, target: e.target.value as "task" | "contact" })}><option value="task">{tr("forms.target_task")}</option><option value="contact">{tr("forms.target_contact")}</option></Select>)}</Field>}
           {f.target === "task" && <Field label={tr("forms.in_project")}>{(fp) => (<Select {...fp} value={f.projectId ?? ""} onChange={(e) => setF({ ...f, projectId: e.target.value || null })}><option value="">{tr("forms.default_project")}</option>{projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>)}</Field>}
           {f.target === "task" && <Field label={tr("forms.assign_to")}>{(fp) => (<Select {...fp} value={f.assigneeId ?? ""} onChange={(e) => setF({ ...f, assigneeId: e.target.value || null })}><option value="">{tr("forms.nobody")}</option>{people.data?.map((p) => <option key={p.id} value={p.id}>{p.name}{isAgentLike(p) ? " (agent)" : ""}</option>)}</Select>)}</Field>}
         </div>
-        {isAdmin && td7 && !f.id && <Td7Starter onUse={(d) => setF({ ...f, name: f.name?.trim() ? f.name : d.name ?? f.name, description: f.description?.trim() ? f.description : d.description ?? f.description, fields: withIds(d.fields as FormField[]) })} />}
+        {!destinationOnly && <>{isAdmin && td7 && !f.id && <Td7Starter onUse={(d) => setF({ ...f, name: f.name?.trim() ? f.name : d.name ?? f.name, description: f.description?.trim() ? f.description : d.description ?? f.description, fields: withIds(d.fields as FormField[]) })} />}
         <div>
           <div className="mb-1.5 text-[13px] font-medium">{tr("forms.fields")}</div>
           <ul className="space-y-2">
@@ -905,6 +911,7 @@ function FormEditor({ initial, onClose, onSaved, plus = false }: { initial: Part
           )}
           {problem && <p role="alert" className="mt-2 text-[12.5px] text-bad" data-testid="logic-problem">{problem.message}</p>}
         </div>
+        </>}
         {f.target === "task" && <RoutingEditor fields={fields} routes={f.routing ?? []} onChange={(routing) => setF({ ...f, routing })} projects={projects.data ?? []} people={(people.data ?? []).map((p) => ({ id: p.id, name: isAgentLike(p) ? `${p.name} (agent)` : p.name }))} />}
         {f.target !== "contact" && (
           <div className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2.5">
@@ -912,10 +919,10 @@ function FormEditor({ initial, onClose, onSaved, plus = false }: { initial: Part
             <Switch checked={f.triage ?? !f.id} disabled={!isAdmin} onChange={(v) => setF({ ...f, triage: v })} label="Send to triage" />
           </div>
         )}
-        {td2 && <Td2FormSettings value={f.td2 ?? DEFAULT_TD2} onChange={(v) => setF({ ...f, td2: v })} />}
-        <Field label="Thank-you message">{(fp) => (<Input {...fp} value={f.successMessage ?? "Thanks, we got it. We'll be in touch."} onChange={(e) => setF({ ...f, successMessage: e.target.value })} />)}</Field>
+        {!destinationOnly && <>{td2 && <Td2FormSettings value={f.td2 ?? DEFAULT_TD2} onChange={(v) => setF({ ...f, td2: v })} />}
+        <Field label="Thank-you message">{(fp) => (<Input {...fp} value={f.successMessage ?? "Thanks, we got it. We'll be in touch."} onChange={(e) => setF({ ...f, successMessage: e.target.value })} />)}</Field></>}
       </fieldset>
-      {initial.id && <ReferencesPanel type="form" id={initial.id} />}
+      {initial.id && !destinationOnly && <ReferencesPanel type="form" id={initial.id} />}
     </Dialog>
   );
 }
@@ -1096,9 +1103,7 @@ function ClassicPublicForm({ form: f }: { form?: PublicFormRow }) {
                 );
               })}
               {/* A trap for bots: hidden from people and screen readers. */}
-              <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
-                <label>Website<input tabIndex={-1} autoComplete="off" value={trap} onChange={(e) => setTrap(e.target.value)} name="website" /></label>
-              </div>
+              <input hidden aria-hidden="true" style={{ display: "none" }} tabIndex={-1} autoComplete="off" value={trap} onChange={(e) => setTrap(e.target.value)} name="website" />
               <Button type="submit" className="w-full" loading={busy}>Send</Button>
               <p data-testid="form-privacy-notice" className="text-center text-[12px] text-subtle">
                 Your submission is sent to {f.workspace} and processed through Multies.{" "}
