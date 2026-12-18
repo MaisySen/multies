@@ -288,7 +288,7 @@ export function entriesCsv(entries: { startedAt: string; endedAt: string | null;
   const lines = [csvRow(["Date", "Person", "Project", "Task", "Note", "Tags", "Billable", "Start", "End", "Hours"])];
   for (const e of entries) {
     lines.push(csvRow([ymdIn(new Date(e.startedAt), zone), e.person.name, e.project?.name ?? "", e.task ? `${e.task.ref} ${e.task.title}` : "", e.note, (e.tags ?? []).join("; "),
-      e.billable ? "yes" : "no", time(e.startedAt), time(e.endedAt), (e.seconds / 3600).toFixed(2)]));
+      e.billable ? "yes" : "no", time(e.startedAt), time(e.endedAt), (e.seconds / 3600).toFixed(e.seconds % 36 === 0 ? 2 : 4)]));
   }
   return lines.join("\r\n") + "\r\n";
 }
