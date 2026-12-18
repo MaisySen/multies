@@ -1110,6 +1110,7 @@ export const projectStatusCounts = sqliteTable("project_status_counts", {
   projectId: text("project_id").notNull(),
   status: text("status", { enum: ["todo", "doing", "done"] }).notNull(),
   n: integer("n").notNull().default(0),
+  visibleN: integer("visible_n").notNull().default(0),
 }, (t) => [primaryKey({ columns: [t.orgId, t.projectId, t.status] })]);
 
 export const taskComments = sqliteTable("task_comments", {

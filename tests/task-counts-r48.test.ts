@@ -10,6 +10,14 @@ import { MIGRATIONS } from "@/server/db/migrations.generated";
 type Raw = { prepare: (q: string) => { all: (...a: unknown[]) => Record<string, unknown>[]; run: (...a: unknown[]) => unknown } };
 const raw = (db: unknown) => (db as { $client: Raw }).$client;
 
+// The tests replay historical repair statements against an already migrated database. Those repairs
+// rebuild the older all-task counters; apply the later visibility backfill just as an upgrade would.
+function backfillVisible(r: Raw) {
+  const sql = MIGRATIONS.find((m) => m.name === "0218_task_sidebar_counts")!.statements
+    .find((st) => st.startsWith("UPDATE project_status_counts"))!;
+  r.prepare(sql).run();
+}
+
 const RECOUNT = `select t.id,
   t.comment_count - (select count(*) from task_comments c where c.task_id = t.id and c.deleted_at is null) dc,
   t.checklist_total - (select count(*) from task_checklist_items i where i.task_id = t.id) dct,
@@ -18,6 +26,11 @@ const RECOUNT = `select t.id,
   t.subtask_done - (select count(*) from tasks s where s.parent_id = t.id and s.deleted_at is null and s.status = 'done') dsd,
   t.field_count - (select count(*) from task_field_values v where v.task_id = t.id) df
   from tasks t`;
+const VISIBLE_SUMMARY = `select org_id, project_id, status, visible_n n from project_status_counts where visible_n != 0 order by 1, 2, 3`;
+const VISIBLE_GROUPED = `select t.org_id, t.project_id, t.status, count(*) n from tasks t
+  where t.deleted_at is null and t.triage_state is null
+  and (t.parent_id is null or exists (select 1 from tasks ep where ep.id = t.parent_id and ep.type = 'epic'))
+  group by 1, 2, 3 order by 1, 2, 3`;
 const SUMMARY = `select org_id, project_id, status, n from project_status_counts where n > 0 order by 1, 2, 3`;
 const GROUPED = `select org_id, project_id, status, count(*) n from tasks where deleted_at is null and triage_state is null group by 1, 2, 3 order by 1, 2, 3`;
 
@@ -26,6 +39,7 @@ function expectConsistent(db: unknown) {
   const off = c.prepare(RECOUNT).all().filter((r) => Object.entries(r).some(([k, v]) => k !== "id" && v !== 0));
   expect(off).toEqual([]);
   expect(c.prepare(SUMMARY).all()).toEqual(c.prepare(GROUPED).all());
+  expect(c.prepare(VISIBLE_SUMMARY).all()).toEqual(c.prepare(VISIBLE_GROUPED).all());
 }
 
 async function seed() {
@@ -107,6 +121,28 @@ describe("task row counts and project status counts (R48)", () => {
     expect(counts).toEqual({ todo: 3, doing: 0, done: 0 }); // the checklist task and its two subtasks (the list hides subtasks)
   });
 
+  it("reports the usual totals and a separate count matching the main task views", async () => {
+    const { db, c, p, task, done } = await seed();
+    const parent = await task({ title: "Parent" });
+    const sub = await task({ title: "Hidden subtask", parentId: parent.id });
+    const epic = await task({ title: "Epic", type: "epic" });
+    const item = await task({ title: "Visible epic item", parentId: epic.id });
+    const get = async () => (await c.get("/api/projects")).body.projects.find((x: { id: string }) => x.id === p.id);
+    expect(await get()).toMatchObject({ counts: { todo: 4 }, visibleCounts: { todo: 3 } });
+    expect((await c.patch(`/api/tasks/${sub.id}`, { parentId: epic.id })).status).toBe(200);
+    expect(await get()).toMatchObject({ counts: { todo: 4 }, visibleCounts: { todo: 4 } });
+    expect((await c.patch(`/api/tasks/${item.id}`, { statusId: done, parentId: parent.id })).status).toBe(200);
+    expect(await get()).toMatchObject({ counts: { todo: 3, done: 1 }, visibleCounts: { todo: 3, done: 0 } });
+    expectConsistent(db);
+    const sql = raw(db);
+    sql.prepare("update tasks set type = 'task' where id = ?").run(epic.id);
+    expectConsistent(db);
+    sql.prepare("update tasks set type = 'epic' where id = ?").run(epic.id);
+    expectConsistent(db);
+    sql.prepare("delete from tasks where id = ?").run(epic.id);
+    expectConsistent(db);
+  });
+
   it("counts raw writes too (imports and data moves write rows directly)", async () => {
     const { db, task, p } = await seed();
     const a = await task({ title: "Imported parent" });
@@ -137,6 +173,7 @@ describe("task row counts and project status counts (R48)", () => {
       .map((st) => st.replace(/^(--[^\n]*\n)+/, "")).filter((st) => /^(UPDATE|INSERT)/.test(st));
     expect(backfill.length).toBe(5);
     for (const st of backfill) r.prepare(st).run();
+    backfillVisible(r);
     expectConsistent(db);
     expect(r.prepare("select comment_count, checklist_total, subtask_total, subtask_done from tasks where id = ?").all(a.id)[0]).toEqual({ comment_count: 1, checklist_total: 1, subtask_total: 1, subtask_done: 1 });
     expect(p.id).toBeTruthy();
@@ -172,6 +209,7 @@ describe("task row counts and project status counts (R48)", () => {
     const fix0209 = MIGRATIONS.filter((m) => /^0209_/.test(m.name)).flatMap((m) => m.statements);
     expect(fix0209.length).toBeGreaterThanOrEqual(5);
     for (const st of fix0209) r.prepare(st).run();
+    backfillVisible(r);
     expectConsistent(db);
     expect((r.prepare("select project_id from tasks where id = ?").all(sub2.id)[0] as { project_id: string }).project_id).toBe(p.id);
 
@@ -202,6 +240,7 @@ describe("task row counts and project status counts (R48)", () => {
     // Replaying 0209 must not fail UNIQUE(project_id, number); it reassigns fresh numbers in q and syncs project_counters.
     const fix0209 = MIGRATIONS.filter((m) => /^0209_/.test(m.name)).flatMap((m) => m.statements);
     for (const st of fix0209) r.prepare(st).run();
+    backfillVisible(r);
     expectConsistent(db);
 
     const movedP1 = r.prepare("select project_id, number from tasks where id = ?").all(p1.id)[0] as { project_id: string; number: number };

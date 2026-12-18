@@ -54,11 +54,13 @@ function presentStatus(s: StatusRow) {
   return { id: s.id, name: s.name, category: s.category, color: s.color, position: s.position };
 }
 
-function presentProject(p: ProjectRow, statuses: StatusRow[], counts?: Record<Category, number>) {
+const emptyProjectCounts = (): Record<Category, number> => ({ todo: 0, doing: 0, done: 0 });
+function presentProject(p: ProjectRow, statuses: StatusRow[], counts?: Record<Category, number>, visibleCounts?: Record<Category, number>) {
   return {
     id: p.id, name: p.name, description: p.description, key: p.key, color: p.color, archived: !!p.archivedAt,
     statuses: statuses.filter((s) => s.projectId === p.id).sort((a, b) => a.position - b.position).map(presentStatus),
-    counts: counts ?? { todo: 0, doing: 0, done: 0 },
+    counts: counts ?? emptyProjectCounts(),
+    ...(visibleCounts ? { visibleCounts } : {}),
     health: p.health ?? null, healthNote: p.healthNote, ownerId: p.ownerUserId ?? null,
     unitId: p.unitId ?? null,
     triage: !!p.triage,
@@ -80,17 +82,17 @@ function keyFrom(name: string) {
  * change sees it at once and others within a few seconds. Memory only.
  */
 export const PROJECT_COUNTS_MS = 20_000;
-const projectCountsCache = new Map<string, { at: number; rows: { projectId: string; status: Category; n: number }[] }>();
+const projectCountsCache = new Map<string, { at: number; rows: { projectId: string; status: Category; n: number; visibleN: number }[] }>();
 export function forgetProjectCounts(orgId?: string) { if (orgId) projectCountsCache.delete(orgId); else projectCountsCache.clear(); }
 async function projectCounts(deps: Deps, orgId: string) {
   const now = Date.now();
   const hit = projectCountsCache.get(orgId);
   if (hit && now - hit.at < PROJECT_COUNTS_MS) return hit.rows;
   // R48 (0088): a few summary rows (one per project and status, kept by triggers) instead of every live task.
-  const rows = await deps.db.select({ projectId: projectStatusCounts.projectId, status: projectStatusCounts.status, n: projectStatusCounts.n }).from(projectStatusCounts)
+  const rows = await deps.db.select({ projectId: projectStatusCounts.projectId, status: projectStatusCounts.status, n: projectStatusCounts.n, visibleN: projectStatusCounts.visibleN }).from(projectStatusCounts)
     .where(eq(projectStatusCounts.orgId, orgId));
   if (projectCountsCache.size >= 2_000) projectCountsCache.delete(projectCountsCache.keys().next().value as string);
-  projectCountsCache.set(orgId, { at: now, rows: rows as { projectId: string; status: Category; n: number }[] });
+  projectCountsCache.set(orgId, { at: now, rows });
   return rows;
 }
 
@@ -109,13 +111,14 @@ export async function listProjects(deps: Deps, orgId: string, opts: { includeArc
     deps.db.select().from(projectStatuses).where(and(inIds(projectStatuses.projectId, ids), isNull(projectStatuses.deletedAt))),
     projectCounts(deps, orgId),
   ]);
-  const byProject = new Map<string, Record<Category, number>>();
+  const byProject = new Map<string, { all: Record<Category, number>; visible: Record<Category, number> }>();
   for (const c of counts) {
-    const m = byProject.get(c.projectId) ?? { todo: 0, doing: 0, done: 0 };
-    m[c.status] = Number(c.n);
+    const m = byProject.get(c.projectId) ?? { all: emptyProjectCounts(), visible: emptyProjectCounts() };
+    m.all[c.status] = Number(c.n);
+    m.visible[c.status] = Number(c.visibleN);
     byProject.set(c.projectId, m);
   }
-  return ps.map((p) => presentProject(p, sts, byProject.get(p.id)));
+  return ps.map((p) => presentProject(p, sts, byProject.get(p.id)?.all, byProject.get(p.id)?.visible ?? emptyProjectCounts()));
 }
 
 async function projectRow(deps: Deps, orgId: string, id: string) {
