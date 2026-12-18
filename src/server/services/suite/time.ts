@@ -101,7 +101,7 @@ async function stopRow(deps: Deps, actor: SuiteActor, row: EntryRow, at?: Date) 
   const now = deps.now();
   // R95: "drop the away time" stops the timer at the last activity instead of now (never before it started).
   const until = at && at.getTime() < now.getTime() ? new Date(Math.max(at.getTime(), row.startedAt.getTime())) : now;
-  const seconds = entrySeconds(row, until);
+  const seconds = Math.max(until > row.startedAt ? 1 : 0, entrySeconds(row, until));
   const endedAt = new Date(row.startedAt.getTime() + seconds * 1000);
   await deps.db.update(timeEntries).set({ endedAt, seconds, updatedAt: now, version: row.version + 1 }).where(eq(timeEntries.id, row.id));
   await recordWrite(deps, actor, { entityType: "time_entry", entityId: row.id, op: "update", version: row.version + 1, verb: "time.stopped", data: { seconds, taskId: row.taskId },

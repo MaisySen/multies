@@ -226,6 +226,10 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
               </NavLink>
             );
           })}
+          {section.id === "tasks" && <Link to="/app/automations" className={cn(row, "text-fg/85 hover:bg-hover hover:text-fg")}>
+            <IconZap className="h-4 w-4 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{tl("nav", "Automations")}</span>
+          </Link>}
         </div>
 
         {layout.favourites.length > 0 && <>
