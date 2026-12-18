@@ -88,6 +88,22 @@ test("link library: empty state, save a page, add a link, tags, refused private 
   expect(errors).toEqual([]);
 });
 
+test("a saved comment appears without a fresh comments read", async ({ page }) => {
+  await demo(page);
+  const { doc } = await api<{ doc: { id: string } }>(page, "post", "/api/docs", { title: "QA saved comment" });
+  await page.goto(`/app/docs/${doc.id}`);
+  await page.getByTestId("doc-comments-button").click();
+  await expect(page.getByText("No comments yet")).toBeVisible();
+  await page.route(`**/api/docs-plus/docs/${doc.id}/comments`, (route) => route.request().method() === "GET"
+    ? route.fulfill({ json: { team: [], public: [], pending: 0, canModerate: true, publicOn: false } })
+    : route.continue());
+  await page.getByTestId("doc-comment-input").fill("A persisted first comment");
+  await page.getByTestId("doc-comments-panel").getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(page.getByTestId("doc-comment")).toHaveText(/A persisted first comment/);
+  await expect(page.getByText("No comments yet")).toHaveCount(0);
+  await expect(page.getByTestId("doc-comments-button")).toHaveAccessibleName("Comments, 1");
+});
+
 test("doc comments, shared link comments with review, and spell check", async ({ page, browser }) => {
   test.setTimeout(150_000);
   await demo(page);
