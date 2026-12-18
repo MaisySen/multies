@@ -15,7 +15,9 @@ import { Button } from "@/web/components/ui/button";
 import { useMe } from "@/web/lib/queries";
 import { workspaceTabs } from "@/web/lib/workspace-tabs-r58";
 import { showError } from "@/web/lib/show-error";
-import { clearOfflineData } from "@/web/lib/sw-client";
+import { accountWasKept, signOutToUseAnotherAccount } from "@/web/lib/account-kept"; // shared with Account and security
+import { providerOnlySite } from "@/web/lib/fresh-sign-in";
+import { useResetOnRestore } from "@/web/lib/page-show";
 import { tr } from "@/web/i18n";
 import "@/web/i18n/w2/en-meetings";
 
@@ -48,28 +50,30 @@ export function OtherWorkspace({ error }: { error: unknown }) {
   );
 }
 
-/** True when the page was opened from the app with ?account=kept (see auth/mobile-web-link.ts). */
-export function accountWasKept(search: string) {
-  return new URLSearchParams(search).get("account") === "kept";
-}
+export { accountWasKept } from "@/web/lib/account-kept";
 
-/** The notice for ?account=kept, or null. */
+/**
+ * The notice for ?account=kept, or null. "Sign out here" comes back to this meeting. On provider-only sites it goes
+ * through the provider's own sign in (prompt=login), so the provider's remembered session can't quietly bring the
+ * same account back.
+ */
 export function useAccountKept() {
   const me = useMe();
   const [shown] = useState(() => typeof window !== "undefined" && accountWasKept(window.location.search));
+  const [busy, setBusy] = useState(false);
+  useResetOnRestore(() => setBusy(false));
   if (!shown || !me.data?.user) return null;
   const name = me.data.user.name || me.data.user.email;
   const workspace = me.data.organization?.name ?? "";
   const signOut = async () => {
-    await clearOfflineData();
-    try { await (await import("@/web/lib/auth-client")).authClient.signOut(); } catch { /* already signed out: the login page follows either way */ }
-    const next = window.location.pathname + window.location.search.replace(/([?&])account=kept(&|$)/, "$1").replace(/[?&]$/, "");
-    window.location.assign(`/login?next=${encodeURIComponent(next)}`);
+    setBusy(true);
+    try { await signOutToUseAnotherAccount({ viaProvider: providerOnlySite(me.data) }); }
+    catch (e) { showError(e as Error); setBusy(false); }
   };
   return (
     <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-warn/20 bg-warn-soft p-3 text-[13px] text-fg" data-testid="meeting-account-kept">
       <p className="min-w-0 flex-1">{tr("meetings.account_kept", { name, workspace })}</p>
-      <Button size="sm" variant="secondary" onClick={() => void signOut()} data-testid="meeting-account-sign-out">{tr("meetings.sign_out_here")}</Button>
+      <Button size="sm" variant="secondary" loading={busy} onClick={() => void signOut()} data-testid="meeting-account-sign-out">{tr("meetings.sign_out_here")}</Button>
     </div>
   );
 }

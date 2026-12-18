@@ -312,6 +312,9 @@ export async function purgeDemoWorkspaces(deps: Deps) {
   const ids = old.map((o) => o.id);
   const demoMembers = await deps.db.select({ userId: members.userId }).from(members).where(inIds(members.organizationId, ids));
   await deps.db.delete(organizations).where(inIds(organizations.id, ids));
-  if (demoMembers.length) await deps.db.delete(users).where(inIds(users.id, demoMembers.map((m) => m.userId)));
+  if (demoMembers.length) {
+    await deps.db.delete(users).where(inIds(users.id, demoMembers.map((m) => m.userId)));
+    await (await import("../auth/auth0-mfa")).sweepAuth0DataAfterDelete(deps, demoMembers.map((m) => m.userId));
+  }
   return ids.length;
 }

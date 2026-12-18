@@ -62,6 +62,10 @@ describe("trust page facts", () => {
     const auth = readFileSync(new URL("../docs/auth.md", import.meta.url), "utf8");
     expect(auth).toMatch(/passkeys on the database connection/);
     expect(SIGN_IN[0]!.value).toMatch(/passkeys/);
+    // A passkey sign in asks for no second code, so the page must not say every sign in asks for one.
+    const twoFactor = SIGN_IN.find((f) => f.label === "Two factor")!.value;
+    expect(twoFactor).not.toMatch(/every sign in/i);
+    expect(twoFactor).toMatch(/passkey/i);
     const backup = readFileSync(new URL("../docs/runbooks/db-backup-restore.md", import.meta.url), "utf8");
     expect(backup).toMatch(/7 days on the free plan/);
     expect(BACKUPS[0]!.value).toMatch(/7 days/);

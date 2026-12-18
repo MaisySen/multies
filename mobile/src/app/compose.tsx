@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Crypto from "expo-crypto";
 import * as Haptics from "expo-haptics";
 import { Button, Chip, Field } from "@/components/ui";
+import { withTwoStepCover } from "@/components/two-step-gate";
 import { useQueryClient } from "@tanstack/react-query";
 import { useOverview, useThread } from "@/lib/queries";
 import { useSession } from "@/lib/session";
@@ -26,7 +27,7 @@ import { formatMobileAvailability } from "@/lib/availability";
 import { toolFeatureOn, useWebConfig } from "@/lib/web-config";
 import { tick, success } from "@/lib/haptics";
 
-export default function Compose() {
+function Compose() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ replyTo?: string; forward?: string; to?: string; subject?: string; restore?: string; all?: string; tools?: string }>();
   // A message taken back with Undo comes back exactly as it was.
@@ -279,3 +280,6 @@ export default function Compose() {
     </KeyboardAvoidingView>
   );
 }
+
+// Login fix (part 5): a native modal on iOS sits above the root two step check, so it carries its own copy.
+export default withTwoStepCover(Compose);

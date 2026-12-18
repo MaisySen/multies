@@ -27,6 +27,7 @@ import type { BrandPatch } from "@/shared/branding-schemas";
 import { LoadFailure } from "@/web/components/load-error-t1g";
 import { tr, tl } from "@/web/i18n"; // R104
 import "@/web/i18n/w2/en-home"; // R104B
+import "@/web/i18n/w3/en-branding"; // its English loads with this page
 
 type Draft = Omit<Brand, "logos">;
 const draftOf = (b: Brand): Draft => { const { logos: _l, ...d } = b; return d; };

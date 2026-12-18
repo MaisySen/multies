@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconCheckCircle, IconDownload, IconKey, IconLaptop, IconLogOut, IconMailWarning, IconShieldCheck, IconSmartphone } from "@/web/components/ui/icon";
 import { toast } from "sonner";
@@ -18,7 +19,11 @@ import { AccountSection, Section } from "./settings";
 import { BlockedPeople } from "./work/report-sheet-r35"; // R35
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { PasskeysSection } from "./passkeys-des1"; // DES1
-import { startAuth0MfaEnrollOrStepUp, type Auth0AuthMethodView, type Auth0MfaState } from "@/web/lib/auth0-mfa";
+import { isProviderPasskey, startAuth0MfaEnrollOrStepUp, startAuth0StepUp, type Auth0AuthMethodView, type Auth0MfaState } from "@/web/lib/auth0-mfa";
+import { ProviderStepUpNotice } from "@/web/components/provider-step-up"; // login fix: step up offered as a button
+import { FreshSignInStep } from "@/web/components/fresh-sign-in"; // login fix: adding a method needs a recent sign in
+import { TwoStepReturn } from "@/web/components/two-step-return"; // login fix: back from the provider's setup
+import { forgetTwoStepReturn } from "@/web/lib/two-step-return";
 
 /** Privacy rights (APP 12, GDPR Articles 15 and 20): a copy of everything held about you. */
 function YourDataSection() {
@@ -53,8 +58,10 @@ const useSecurity = () => {
 
 export function AccountSettings() {
   const config = useConfig(); // DES1: passkeys only while PASSKEY_DES1 is on
+  const blocked = !!useMe().data?.mfa?.blocked; // MPLAT-23: chat blocks can't be read past the two-step wall
   return (
     <div className="space-y-6">
+      <TwoStepReturn />
       <ProfileSection />
       <AccountSection />
       <TwoFactorSection />
@@ -64,10 +71,10 @@ export function AccountSettings() {
         <ButtonLink variant="secondary" to="/mnet/devices"><IconLaptop className="h-4 w-4" aria-hidden />Manage Mnet approvals</ButtonLink>
       </Section>}
       <YourDataSection />
-      {/* R35 (Apple 1.2): Privacy, the people you blocked in chat, with Unblock. */}
-      <Section title="Blocked people" description="People you block can't message you, and you won't see their messages in any workspace. They aren't told.">
+      {/* R35 (Apple 1.2): Privacy, the people you blocked in chat, with Unblock. MPLAT-23: shown once past the two-step wall. */}
+      {!blocked && <Section title="Blocked people" description="People you block can't message you, and you won't see their messages in any workspace. They aren't told.">
         <BlockedPeople />
-      </Section>
+      </Section>}
     </div>
   );
 }
@@ -155,6 +162,7 @@ function auth0MethodLabel(m: Auth0AuthMethodView): string {
 function TwoFactorSection() {
   const sec = useSecurity();
   const me = useMe();
+  const config = useConfig();
   const qc = useQueryClient();
   const auth0Only = !!me.data?.mfa?.auth0Managed && !me.data?.mfa?.localPasswordEnabled;
   const isAuth0 = sec.data?.loginMethod === "auth0" || auth0Only;
@@ -169,16 +177,16 @@ function TwoFactorSection() {
   const [pwFor, setPwFor] = useState<"enable" | "disable" | "regenerate" | null>(null);
   const [password, setPassword] = useState("");
   const [busyAuth0, setBusyAuth0] = useState(false);
+  const [stepUpFor, setStepUpFor] = useState<string | null>(null); // a method the provider wants its two-step for first
+  const [needsSignIn, setNeedsSignIn] = useState(false); // adding a method needs a sign in from the last 15 minutes
   const { confirm, dialogs } = useDialogs();
 
+  // Started here, not from the two-step wall: the wall's remembered page (if any) is not offered when they come back.
   const startStepUp = async () => {
+    forgetTwoStepReturn();
     setBusyAuth0(true);
     try {
-      await unwrap(authClient.signIn.social({
-        provider: "auth0",
-        callbackURL: "/app/settings/account?stepup=mfa",
-        errorCallbackURL: "/app/settings/account?error=stepup",
-      }));
+      await startAuth0StepUp();
     } catch (e) {
       showError(e as Error);
       setBusyAuth0(false);
@@ -186,11 +194,13 @@ function TwoFactorSection() {
   };
 
   const startEnroll = async () => {
+    forgetTwoStepReturn();
     setBusyAuth0(true);
     try {
       await startAuth0MfaEnrollOrStepUp();
     } catch (e) {
-      showError(e as Error);
+      if (e instanceof ApiError && e.code === "reauth_required") setNeedsSignIn(true);
+      else showError(e as Error);
       setBusyAuth0(false);
     }
   };
@@ -198,16 +208,14 @@ function TwoFactorSection() {
   const removeAuth0Method = useMutation({
     mutationFn: (methodId: string) => api.del<{ ok: boolean }>(`/account/auth0-mfa/${encodeURIComponent(methodId)}`),
     onSuccess: () => {
+      setStepUpFor(null);
       toast.success("Authentication method removed");
       void qc.invalidateQueries({ queryKey: AUTH0_MFA_KEY });
       void qc.invalidateQueries({ queryKey: qk.me });
     },
-    onError: (e: unknown) => {
-      if (e instanceof ApiError && e.code === "step_up_required") {
-        toast.info("Confirming two-step sign-in before removing that method...");
-        void startStepUp();
-        return;
-      }
+    onError: (e: unknown, methodId) => {
+      // The provider wants its own two-step first: offered as a button (ProviderStepUpNotice), never a redirect by itself.
+      if (e instanceof ApiError && e.code === "step_up_required") { setStepUpFor(methodId); return; }
       showError(e as Error);
     },
   });
@@ -233,12 +241,22 @@ function TwoFactorSection() {
     mutationFn: () => unwrap(authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") })),
     onSuccess: () => { setCodes(setup!.backupCodes); setSetup(null); qc.invalidateQueries({ queryKey: qk.me }); },
   });
+  // Back from signing in again for this section (#two-step): bring it into view once the provider's answer is in.
+  const loc = useLocation();
+  const scrolledFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (loc.hash !== "#two-step" || sec.isPending || (isAuth0 && auth0Mfa.isPending) || scrolledFor.current === loc.key) return;
+    scrolledFor.current = loc.key;
+    requestAnimationFrame(() => document.getElementById("two-step")?.scrollIntoView({ block: "start" }));
+  }, [loc.hash, loc.key, sec.isPending, isAuth0, auth0Mfa.isPending]);
   const tf = sec.data?.twoFactor;
   const hasLocalPassword = sec.data?.hasLocalPassword === true;
   const a0 = auth0Mfa.data;
-  const a0Methods = (a0?.methods ?? []).filter((m) => m.confirmed !== false);
+  // Passkeys the provider holds are listed once, under Passkeys (passkeys-des1.tsx), when that section is on.
+  const a0Methods = (a0?.methods ?? []).filter((m) => m.confirmed !== false && !(config.data?.passkeyDes1 && isProviderPasskey(m)));
+  const waiting = a0Methods.find((m) => m.id === stepUpFor);
   return (
-    <Section title="Two-factor authentication" description={isAuth0 ? "Your sign-in provider manages two-step for this session." : "Manage two-step for Multies password sign-ins."}>
+    <Section id="two-step" title="Two-factor authentication" description={isAuth0 ? "Your sign-in provider manages two-step for this session." : "Manage two-step for Multies password sign-ins."}>
       {dialogs}
       {!sec.isPending && isAuth0 && (
         <div className="mb-3 max-w-md space-y-3 rounded-lg border border-line bg-surface p-3" data-testid="auth0-two-step-status">
@@ -256,7 +274,9 @@ function TwoFactorSection() {
               <p className="mt-0.5 text-muted">
                 {a0?.enrolled || a0?.sessionMfaVerified
                   ? "Your sign-in provider protects your account with two-step verification."
-                  : "Set up an authenticator app or passkey with your sign-in provider to protect your account and meet workspace requirements."}
+                  : config.data?.passkeyDes1
+                    ? "Set up an authenticator app with your sign-in provider, or add a passkey under Passkeys below."
+                    : "Set up an authenticator app with your sign-in provider to protect your account."}
               </p>
             </div>
           </div>
@@ -296,6 +316,8 @@ function TwoFactorSection() {
               ))}
             </div>
           )}
+          {waiting && <ProviderStepUpNotice what={auth0MethodLabel(waiting).toLowerCase() === "authenticator app" ? "your authenticator app" : auth0MethodLabel(waiting)} />}
+          {needsSignIn && <FreshSignInStep returnTo="/app/settings/account#two-step" testId="two-step-fresh-sign-in" />}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" loading={busyAuth0} onClick={startEnroll}>
               <IconShieldCheck className="h-4 w-4" aria-hidden />

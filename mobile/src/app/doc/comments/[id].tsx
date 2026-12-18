@@ -3,6 +3,7 @@ import { Alert, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, Sty
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, EmptyState, IconButton, Loading } from "@/components/ui";
+import { withTwoStepCover } from "@/components/two-step-gate";
 import { useSession } from "@/lib/session";
 import { useWebConfig } from "@/lib/web-config";
 import { useOffline } from "@/lib/offline";
@@ -15,7 +16,7 @@ import { colors, radius, space } from "@/theme";
  * M1: a doc's comments (R103 Docs plus): the team thread and approved public comments. Add a team comment, edit or
  * delete your own, and owners, admins and the doc's maker show or hide public ones, exactly as the web allows.
  */
-export default function DocComments() {
+function DocComments() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const { me } = useSession();
@@ -140,3 +141,6 @@ const st = StyleSheet.create({
   composer: { padding: space.md, gap: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineStrong, backgroundColor: colors.surface },
   input: { color: colors.fg, fontSize: 16, backgroundColor: colors.elevated, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 10, minHeight: 44 },
 });
+
+// Login fix (part 5): a native modal on iOS sits above the root two step check, so it carries its own copy.
+export default withTwoStepCover(DocComments);

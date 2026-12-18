@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { eq } from "drizzle-orm";
 import { makeTestApp, Client } from "./helpers";
+import { sessions } from "@/server/db/schema";
 
 /** POL2 (HQ MB-345): the Devices card read. Better Auth's list answers 403 once a session is past its fresh window. */
 let ctx: Awaited<ReturnType<typeof makeTestApp>>;
@@ -25,6 +27,22 @@ describe("devices list (POL2, HQ MB-345)", () => {
     expect(theirs.body.sessions).toHaveLength(1);
     const theirIds = theirs.body.sessions.map((s: { id: string }) => s.id);
     expect(mine.body.sessions.some((s: { id: string }) => theirIds.includes(s.id))).toBe(false);
+  });
+
+  it("says how old each session is by the server's clock, never negative", async () => {
+    const a = new Client(ctx.app);
+    await a.signup("age-a@example.com");
+    const a2 = new Client(ctx.app);
+    await a2.login("age-a@example.com");
+    const list = (await a.get("/api/account/sessions")).body.sessions as { id: string; current: boolean; ageMs: number }[];
+    const other = list.find((s) => !s.current)!;
+    await ctx.db.update(sessions).set({ createdAt: new Date(Date.now() + 3_600_000) }).where(eq(sessions.id, other.id)); // a clock ahead
+    ctx.deps.now = () => new Date(Date.now() + 20 * 60_000);
+    const rows = (await a.get("/api/account/sessions")).body.sessions as { id: string; current: boolean; ageMs: number }[];
+    const mine = rows.find((s) => s.current)!;
+    expect(mine.ageMs).toBeGreaterThanOrEqual(20 * 60_000);
+    expect(mine.ageMs).toBeLessThan(25 * 60_000);
+    expect(rows.find((s) => s.id === other.id)!.ageMs).toBe(0);
   });
 
   it("signs out my other device, 404 for another person's session, 400 for this one, 401 signed out", async () => {

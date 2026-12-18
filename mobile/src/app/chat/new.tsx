@@ -3,13 +3,14 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { router, Stack } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, Button, EmptyState, Field, Icon, Loading } from "@/components/ui";
+import { withTwoStepCover } from "@/components/two-step-gate";
 import { useChatPeople, useStartDm } from "@/lib/queries";
 import { colors, font, space, TOUCH } from "@/theme";
 import { dmErrorText } from "@/lib/moderation";
 import { tr } from "@/i18n";
 
 /** Start a direct message with one or more teammates. Opens the existing DM if there is one. */
-export default function NewDirectMessage() {
+function NewDirectMessage() {
   const insets = useSafeAreaInsets();
   const people = useChatPeople();
   const start = useStartDm();
@@ -53,3 +54,6 @@ export default function NewDirectMessage() {
     </ScrollView>
   );
 }
+
+// Login fix (part 5): a native modal on iOS sits above the root two step check, so it carries its own copy.
+export default withTwoStepCover(NewDirectMessage);

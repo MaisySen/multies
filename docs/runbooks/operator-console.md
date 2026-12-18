@@ -51,7 +51,7 @@ A passkey counts only on an account that has two-step sign in turned on, and onl
 
 A session that gave no code cannot give itself a second factor. On an operator account (or one in `PLATFORM_ADMIN_EMAILS`), with the rule on:
 
-- adding a passkey needs a session that meets the rule (`two_factor_required`, with the same `details.reason` as the console);
+- adding a passkey needs a session that meets the rule (`two_factor_required`, with the same `details.reason` as the console), and, as for everyone, a sign in from the last 15 minutes (`reauth_required`);
 - reading the authenticator setup (`/two-factor/get-totp-uri`) and making new backup codes (`/two-factor/generate-backup-codes`) need a session that meets the rule too (`SECOND_FACTOR_REQUIRED`);
 - once two-step is on, turning it off (`/two-factor/disable`) or setting it up again (`/two-factor/enable`) needs such a session too (`SECOND_FACTOR_REQUIRED`). Turning it on for the first time does not.
 

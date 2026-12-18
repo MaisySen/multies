@@ -20,6 +20,7 @@ import { useConfig } from "@/web/lib/queries";
 import { dayLabel } from "@/shared/crm-td10";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-contacts"; // R104B
+import "@/web/i18n/w3/en-branding"; // its English loads with this page
 
 export type SuggestionKind = "contact_details" | "new_contact" | "last_contacted" | "next_step";
 export interface Suggestion { id: string; kind: SuggestionKind; target: { type: string; id: string | null; label: string }; fields: Record<string, string>; messageAt: string; current?: Record<string, string | null> }

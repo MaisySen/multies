@@ -35,6 +35,7 @@ import { backgroundAction, isPhoneDevice, PHONE_QUALITY, phoneBudget, readyVideo
 import { PhoneSaves } from "./video-phone-vid3"; // VID3
 import { t as tt, tr } from "@/web/i18n"; // VID3
 import "@/web/i18n/w2/en-meetings"; // R104B
+import "@/web/i18n/w3/en-meetingrec"; // its English loads with this page
 
 export interface ActionItem { text: string; assignee: string | null; due: string | null }
 export interface Recording {

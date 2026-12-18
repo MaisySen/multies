@@ -51,6 +51,20 @@ export type Role = "owner" | "admin" | "member";
 export interface Me {
   user: { id: string; email: string; name: string; emailVerified: boolean; twoFactor: boolean; platformAdmin: boolean };
   organization: { id: string; name: string; plan: string; isDemo: boolean; role: Role; timezone: string; country: string } | null;
+  /**
+   * Login fix (part 5): two step sign in for this session. blocked means the workspace needs a second step this session
+   * hasn't done, so most routes answer 403 mfa_required. Missing on older servers and in the sample workspace.
+   */
+  mfa?: MeMfa;
+}
+
+export interface MeMfa {
+  blocked: boolean;
+  graceEndsAt: string | null;
+  daysLeft: number | null;
+  auth0Managed: boolean;
+  localPasswordEnabled: boolean;
+  sessionMfaVerified: boolean;
 }
 
 /** Multiws: a workspace this person belongs to (GET /api/account/workspaces). */

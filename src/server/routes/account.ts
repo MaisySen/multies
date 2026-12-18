@@ -1,7 +1,7 @@
 import { isOperatorRole } from "@/shared/operator-permissions"; // OPS1: any operator role opens the console
 import { optionalWritesPaused } from "../services/write-budget";
 import { exportWorkspace, personalData } from "../services/privacy";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { and, count, desc, eq, gt, isNotNull, isNull, like, ne, notLike, sql } from "drizzle-orm";
 import type { AppEnv } from "../context";
@@ -12,7 +12,7 @@ import { createAuth0MfaEnrollmentTicket, deleteAuth0AuthMethod, deleteAuth0User,
 import { beforeUserDelete } from "../services/privacy";
 import { HttpError, notFound, tooMany } from "../lib/errors";
 import { authFor, localPasswordEnabled, providersAnswer } from "../auth";
-import { findAuth0AccountId, getAuth0MfaStatus, sessionHasAuth0Mfa, STEP_UP_FRESH_MS } from "../auth/auth0-mfa";
+import { findAuth0AccountId, forgetAuth0MethodList, getAuth0MfaStatus, getAuth0MfaStatusForPage, markAuth0HintStale, sessionHasAuth0Mfa, STEP_UP_FRESH_MS, sweepAuth0DataAfterDelete } from "../auth/auth0-mfa";
 import { verifyPassword } from "../lib/crypto";
 import { authHeaders } from "../lib/host-cookie";
 import { DbRateLimitStore, RateLimiter } from "../lib/rate-limit";
@@ -116,6 +116,22 @@ export function accountRoutes() {
   const demoDayStore = new DbRateLimitStore(() => demoDb());
   demoDayStore.init({ windowMs: 24 * 3600_000 });
   demoDayStore.prefix = "rl:demo-day:";
+  // Starting a two-step setup or removing a method each call Auth0: per person, counted in the database so every
+  // isolate shares it (AUTH0_MFA_CHANGES_PER_10MIN, default 10 per 10 minutes, room to retry a setup a few times).
+  let mfaDb: () => DB = () => { throw new Error("no database yet"); };
+  const mfaChangeStore = new DbRateLimitStore(() => mfaDb());
+  mfaChangeStore.init({ windowMs: 10 * 60_000 });
+  mfaChangeStore.prefix = "rl:auth0-mfa-change:";
+  const limitMfaChange = async (c: Context<AppEnv>) => {
+    const db = c.var.deps.db;
+    mfaDb = () => db;
+    const { totalHits, resetTime } = await mfaChangeStore.increment(c.var.auth.userId);
+    if (totalHits > c.var.deps.config.auth0MfaChangesPer10Min) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000));
+      c.header("retry-after", String(retryAfterSeconds));
+      throw new HttpError(429, "rate_limited", "You've tried this several times in the last few minutes. Wait a few minutes, then try again.", { retryAfterSeconds });
+    }
+  };
   return new Hono<AppEnv>()
     .get("/providers", (c) => {
       // idp: the one sign in and sign up page (Universal Login). password: the app's own form.
@@ -224,7 +240,9 @@ export function accountRoutes() {
         // signed out from here mid support); the workspace's activity log records that it happened.
         .from(sessions).where(and(eq(sessions.userId, auth.userId), gt(sessions.expiresAt, deps.now()), isNull(sessions.impersonatedBy))).orderBy(desc(sessions.updatedAt)).limit(50).all();
       c.header("cache-control", "no-store");
-      return c.json({ sessions: rows.map((r) => ({ ...r, current: r.id === auth.sessionId })) });
+      // ageMs by the server's clock (never negative), so the apps never judge "signed in recently" by the device's own.
+      const nowMs = deps.now().getTime();
+      return c.json({ sessions: rows.map((r) => ({ ...r, ageMs: Math.max(0, nowMs - new Date(r.createdAt).getTime()), current: r.id === auth.sessionId })) });
     })
     .post("/sessions/:id/revoke", async (c) => {
       const { auth, deps } = c.var;
@@ -286,6 +304,7 @@ export function accountRoutes() {
         },
         mfa: {
           blocked: !!auth.mfaBlocked,
+          passkeyOnly: !!auth.mfaPasskeyOnly,
           graceEndsAt: auth.mfaGraceEndsAt ?? null,
           daysLeft: auth.mfaDaysLeft ?? null,
           auth0Managed: !!c.var.deps.config.auth.auth0,
@@ -305,8 +324,9 @@ export function accountRoutes() {
     })
     .get("/auth0-mfa", async (c) => {
       const { auth, deps } = c.var;
+      // At most one provider lookup per person per short window (auth0-mfa.ts), so loads can't use up the tenant's limit.
       const [status, sessionMfaVerified, stepUpFresh] = await Promise.all([
-        getAuth0MfaStatus(deps, auth.userId),
+        getAuth0MfaStatusForPage(deps, auth.userId),
         sessionHasAuth0Mfa(deps, auth.userId, auth.sessionId),
         sessionHasAuth0Mfa(deps, auth.userId, auth.sessionId, STEP_UP_FRESH_MS),
       ]);
@@ -315,8 +335,16 @@ export function accountRoutes() {
     .post("/auth0-mfa/enroll", async (c) => {
       const { auth, deps } = c.var;
       if (!deps.config.auth.auth0) throw notFound("Two-step enrollment");
+      // An old or stolen session must not set up an authenticator of its own: same rule as adding a passkey.
+      const { signedInRecently } = await import("../services/passkeys-des1");
+      if (!(await signedInRecently(deps, auth.sessionId))) {
+        throw new HttpError(403, "reauth_required", "For your safety, sign out and sign in again, then set up the authenticator.");
+      }
       const accountId = await findAuth0AccountId(deps, auth.userId);
       if (!accountId) throw new HttpError(400, "auth0_not_linked", "No external sign-in is linked to this account.");
+      await limitMfaChange(c);
+      // The next check asks the provider again, so finishing the setup there is seen at once.
+      await markAuth0HintStale(deps, auth.userId);
       const ticket = deps.config.auth.auth0Management
         ? await createAuth0MfaEnrollmentTicket(deps.config.auth.auth0Management, accountId)
         : null;
@@ -342,10 +370,13 @@ export function accountRoutes() {
       }
       const accountId = await findAuth0AccountId(deps, auth.userId);
       if (!accountId) throw new HttpError(400, "auth0_not_linked", "No external sign-in is linked to this account.");
+      await limitMfaChange(c);
       const removed = await deleteAuth0AuthMethod(deps.config.auth.auth0Management, accountId, methodId);
       if (!removed.ok) {
         throw new HttpError(502, "auth0_delete_failed", "Could not remove that authentication method right now. Please try again.");
       }
+      // The saved list still names the removed method: it goes, and the lookup below saves the new one if it answers.
+      await forgetAuth0MethodList(deps, auth.userId);
       const status = await getAuth0MfaStatus(deps, auth.userId);
       if (auth.orgId) {
         await audit(deps.db, { orgId: auth.orgId, actorUserId: auth.userId, actorEmail: auth.email, action: "account.auth0_mfa_removed", metadata: { target: auth.userId, methodId }, ip: c.var.ip });
@@ -454,6 +485,7 @@ export function accountRoutes() {
         const out = await authFor(deps).api.signOut({ headers: c.req.raw.headers, asResponse: true });
         await beforeUserDelete(deps, auth.userId);
         await deps.db.delete(users).where(eq(users.id, auth.userId));
+        await sweepAuth0DataAfterDelete(deps, [auth.userId]);
         for (const cookie of out.headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
         return c.json({ ok: true, deletedWorkspaces: alone });
       }

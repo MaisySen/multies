@@ -24,6 +24,7 @@ import { FreeAddressCard, useFreeAddress } from "@/web/components/free-address";
 import { LoadError } from "@/web/components/load-error-t1g";
 import { t } from "@/web/i18n"; // PRIV1b (P66)
 import { isWorkspaceAdminRole } from "@/shared/roles";
+import "@/web/i18n/w3/en-priv1a"; // its English loads with this screen
 
 export function MailboxesPage() {
   const [params, setParams] = useSearchParams();

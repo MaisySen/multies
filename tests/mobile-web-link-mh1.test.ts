@@ -5,6 +5,8 @@ import { safeNext, newWebLinkCode, isWellFormedCode, webLinkIdentifier, WEB_LINK
 import { scrubEvent } from "@/shared/sentry-scrub";
 import { members, operatorImpersonations, organizations, sessions, users, verifications } from "@/server/db/schema";
 import { RATE_LIMITS } from "@/server/lib/rate-limit";
+import { authFor } from "@/server/auth/options";
+import { revokeAllUserSessions } from "@/server/services/console/users";
 import { newId } from "@/server/lib/crypto";
 import { API_CSP } from "@/server/lib/security-headers";
 
@@ -274,6 +276,193 @@ describe("MH1 app to web sign in handoff", () => {
     const res = await open(app, `/auth/mobile/web?code=${r.body.code}&next=${encodeURIComponent("/app/meetings/mtg_1?join=1")}`);
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/web/app/meetings/mtg_1?join=1");
+    expect(sessionCookie(res)).not.toBeNull();
+  });
+});
+
+/**
+ * A browser already signed in as the same person, more recently than the phone (they signed in again in the in app
+ * browser, say, then closed it before adding a passkey): the handoff keeps that session instead of replacing it with
+ * one stamped with the phone's older sign in time, which would ask them to sign in again every time.
+ */
+describe("MH1 handoff into a browser already signed in as the same person", () => {
+  const HOUR = 3600_000;
+  async function twoSessions(o: { phoneAgeMs: number; browserAgeMs: number }) {
+    const t = await setup();
+    const userId = (t.me.user?.id ?? t.me.id) as string;
+    const phoneSession = (await t.db.select().from(sessions).where(eq(sessions.userId, userId)).get())!;
+    const browser = new Client(t.app);
+    expect((await browser.login(t.email)).status).toBe(200);
+    const browserSession = (await t.db.select().from(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, phoneSession.id))).get())!;
+    await t.db.update(sessions).set({ createdAt: new Date(Date.now() - o.phoneAgeMs) }).where(eq(sessions.id, phoneSession.id));
+    await t.db.update(sessions).set({ createdAt: new Date(Date.now() - o.browserAgeMs) }).where(eq(sessions.id, browserSession.id));
+    const boundOrg = phoneSession.activeOrganizationId!;
+    return { ...t, userId, phoneSession, browser, browserSession, boundOrg };
+  }
+  const sessionRows = (t: { db: Awaited<ReturnType<typeof setup>>["db"] }, userId: string) => t.db.select().from(sessions).where(eq(sessions.userId, userId)).all();
+
+  it("keeps the newer session as it is, opens the bound workspace, and the code still works once", async () => {
+    const t = await twoSessions({ phoneAgeMs: HOUR, browserAgeMs: 60_000 });
+    const orgB = newId("org");
+    await t.db.insert(organizations).values({ id: orgB, name: "Other", slug: orgB });
+    await t.db.insert(members).values({ id: newId("mem"), organizationId: orgB, userId: t.userId, role: "owner" });
+    await t.db.update(sessions).set({ activeOrganizationId: orgB }).where(eq(sessions.id, t.browserSession.id)); // the browser was elsewhere
+    const before = (await t.db.select().from(sessions).where(eq(sessions.id, t.browserSession.id)).get())!;
+    const code = (await t.phone.post("/api/auth/mobile/web-link")).body.code as string;
+    const res = await open(t.app, `/auth/mobile/web?code=${code}&next=/app/settings/account`, t.browser.cookie);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/app/settings/account");
+    expect(sessionCookie(res)).toBeNull(); // no new session for this browser
+    expect(await sessionRows(t, t.userId)).toHaveLength(2);
+    const after = (await t.db.select().from(sessions).where(eq(sessions.id, t.browserSession.id)).get())!;
+    expect(after.createdAt.getTime()).toBe(before.createdAt.getTime()); // never made to look newer (or older)
+    expect(after.loginMethod).toBe(before.loginMethod);
+    expect(after.activeOrganizationId).toBe(t.boundOrg);
+    const me = await t.app.request("/api/account/me", { headers: { host: "localhost", cookie: t.browser.cookie } });
+    expect((await me.json()).organization.id).toBe(t.boundOrg);
+    const again = await open(t.app, `/auth/mobile/web?code=${code}&next=/app/settings/account`, t.browser.cookie);
+    expect(again.headers.get("location")).toBe("/login");
+  });
+
+  it("replaces it as before when the browser's session is older than the phone's", async () => {
+    const t = await twoSessions({ phoneAgeMs: HOUR, browserAgeMs: 2 * HOUR });
+    const code = (await t.phone.post("/api/auth/mobile/web-link")).body.code as string;
+    const res = await open(t.app, `/auth/mobile/web?code=${code}&next=/app/docs`, t.browser.cookie);
+    expect(res.headers.get("location")).toBe("/app/docs");
+    expect(sessionCookie(res)).not.toBeNull();
+    const rows = await sessionRows(t, t.userId);
+    expect(rows).toHaveLength(3);
+    const made = rows.find((r) => r.id !== t.phoneSession.id && r.id !== t.browserSession.id)!;
+    const phoneNow = rows.find((r) => r.id === t.phoneSession.id)!;
+    expect(made.createdAt.getTime()).toBe(phoneNow.createdAt.getTime()); // the phone's age, as before
+  });
+
+  it("replaces an impersonation session as before", async () => {
+    const t = await twoSessions({ phoneAgeMs: HOUR, browserAgeMs: 60_000 });
+    await t.db.update(sessions).set({ impersonatedBy: t.userId }).where(eq(sessions.id, t.browserSession.id));
+    const code = (await t.phone.post("/api/auth/mobile/web-link")).body.code as string;
+    const res = await open(t.app, `/auth/mobile/web?code=${code}&next=/app/docs`, t.browser.cookie);
+    expect(res.headers.get("location")).toBe("/app/docs");
+    expect(sessionCookie(res)).not.toBeNull();
+    expect(await sessionRows(t, t.userId)).toHaveLength(3);
+  });
+
+  it("replaces it as before when keeping it would change what a workspace that requires SSO allows", async () => {
+    const t = await twoSessions({ phoneAgeMs: HOUR, browserAgeMs: 60_000 });
+    await t.db.update(members).set({ role: "admin" }).where(and(eq(members.userId, t.userId), eq(members.organizationId, t.boundOrg)));
+    await t.db.update(organizations).set({ requireSso: true }).where(eq(organizations.id, t.boundOrg));
+    await t.db.update(sessions).set({ loginMethod: "auth0" }).where(eq(sessions.id, t.phoneSession.id)); // the phone used SSO
+    await t.db.update(sessions).set({ loginMethod: "email" }).where(eq(sessions.id, t.browserSession.id)); // this browser a password
+    const code = (await t.phone.post("/api/auth/mobile/web-link")).body.code as string;
+    const res = await open(t.app, `/auth/mobile/web?code=${code}&next=/app/docs`, t.browser.cookie);
+    expect(res.headers.get("location")).toBe("/app/docs");
+    expect(sessionCookie(res)).not.toBeNull();
+    const made = (await sessionRows(t, t.userId)).find((r) => r.id !== t.phoneSession.id && r.id !== t.browserSession.id)!;
+    expect(made.loginMethod).toBe("auth0");
+    expect((await t.db.select().from(sessions).where(eq(sessions.id, t.browserSession.id)).get())!.loginMethod).toBe("email");
+  });
+
+  it("refuses as before when the person is no longer in the bound workspace, and leaves the browser's session alone", async () => {
+    const t = await twoSessions({ phoneAgeMs: HOUR, browserAgeMs: 60_000 });
+    const orgB = newId("org");
+    await t.db.insert(organizations).values({ id: orgB, name: "Other", slug: orgB });
+    await t.db.insert(members).values({ id: newId("mem"), organizationId: orgB, userId: t.userId, role: "owner" });
+    await t.db.update(sessions).set({ activeOrganizationId: orgB }).where(eq(sessions.id, t.browserSession.id));
+    const code = (await t.phone.post("/api/auth/mobile/web-link")).body.code as string;
+    await t.db.delete(members).where(and(eq(members.userId, t.userId), eq(members.organizationId, t.boundOrg)));
+    const res = await open(t.app, `/auth/mobile/web?code=${code}&next=/app/docs`, t.browser.cookie);
+    expect(res.headers.get("location")).toBe("/login");
+    expect((await t.db.select().from(sessions).where(eq(sessions.id, t.browserSession.id)).get())!.activeOrganizationId).toBe(orgB);
+  });
+});
+
+describe("MH1 handoff, SSO the other way round", () => {
+  it("replaces as before when the browser used SSO but the phone didn't, in a workspace that requires it", async () => {
+    const t = await setup();
+    const userId = (t.me.user?.id ?? t.me.id) as string;
+    const phoneSession = (await t.db.select().from(sessions).where(eq(sessions.userId, userId)).get())!;
+    const browser = new Client(t.app);
+    expect((await browser.login(t.email)).status).toBe(200);
+    const browserSession = (await t.db.select().from(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, phoneSession.id))).get())!;
+    await t.db.update(sessions).set({ createdAt: new Date(Date.now() - 3600_000), loginMethod: "email" }).where(eq(sessions.id, phoneSession.id));
+    await t.db.update(sessions).set({ createdAt: new Date(Date.now() - 60_000), loginMethod: "auth0" }).where(eq(sessions.id, browserSession.id));
+    const code = (await t.phone.post("/api/auth/mobile/web-link")).body.code as string; // before the workspace required SSO
+    const org = phoneSession.activeOrganizationId!;
+    await t.db.update(members).set({ role: "admin" }).where(and(eq(members.userId, userId), eq(members.organizationId, org)));
+    await t.db.update(organizations).set({ requireSso: true }).where(eq(organizations.id, org));
+    const res = await open(t.app, `/auth/mobile/web?code=${code}&next=/app/docs`, browser.cookie);
+    expect(res.headers.get("location")).toBe("/app/docs");
+    expect(sessionCookie(res)).not.toBeNull();
+    const made = (await t.db.select().from(sessions).where(eq(sessions.userId, userId)).all()).find((r) => r.id !== phoneSession.id && r.id !== browserSession.id)!;
+    expect(made.loginMethod).toBe("email");
+    expect((await t.db.select().from(sessions).where(eq(sessions.id, browserSession.id)).get())!.loginMethod).toBe("auth0");
+  });
+});
+
+/**
+ * A code is tied to the phone session it was made from: signing that session out (alone or everywhere) before the
+ * code is used, or while it is being used, leaves no web session and no cookie, and lands on the usual expired result.
+ */
+describe("MH1 handoff code tied to the phone session it came from", () => {
+  async function minted() {
+    const t = await setup();
+    const userId = (t.me.user?.id ?? t.me.id) as string;
+    const phoneSession = (await t.db.select().from(sessions).where(eq(sessions.userId, userId)).get())!;
+    const code = (await t.phone.post("/api/auth/mobile/web-link")).body.code as string;
+    const rows = async () => (await t.db.select({ id: sessions.id }).from(sessions).where(eq(sessions.userId, userId)).all()).map((s) => s.id);
+    return { ...t, userId, phoneSession, code, rows };
+  }
+  const refusedLikeExpired = (res: Response) => {
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/login");
+    expect(sessionCookie(res)).toBeNull();
+  };
+
+  it("refuses once the phone signed that session out", async () => {
+    const t = await minted();
+    expect((await t.phone.post("/api/auth/sign-out", {})).status).toBe(200);
+    refusedLikeExpired(await open(t.app, `/auth/mobile/web?code=${t.code}&next=/app/docs`));
+    expect(await t.rows()).toEqual([]);
+  });
+
+  it.each([false, true])("refuses after an operator signs the person out everywhere (removing passkeys: %s)", async (removePasskeys) => {
+    const t = await minted();
+    await revokeAllUserSessions(t.deps, t.userId, { userId: "op", email: null }, { removePasskeys, reason: "takeover" });
+    refusedLikeExpired(await open(t.app, `/auth/mobile/web?code=${t.code}&next=/app/docs`));
+    expect(await t.rows()).toEqual([]);
+  });
+
+  it("refuses when the phone session is signed out while the code is being used, leaving no web session", async () => {
+    const t = await minted();
+    const api = authFor(t.deps).api as unknown as { mobileWebSession: (a: unknown) => Promise<unknown> };
+    const real = api.mobileWebSession.bind(api);
+    vi.spyOn(api, "mobileWebSession").mockImplementationOnce(async (a) => {
+      await t.db.delete(sessions).where(eq(sessions.userId, t.userId)); // sign out everywhere lands mid redeem
+      return real(a);
+    });
+    refusedLikeExpired(await open(t.app, `/auth/mobile/web?code=${t.code}&next=/app/docs`));
+    expect(await t.rows()).toEqual([]);
+  });
+
+  it("refuses when the phone session has expired, and a code made before this change (no session in it)", async () => {
+    const t = await minted();
+    await t.db.update(sessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(sessions.id, t.phoneSession.id));
+    refusedLikeExpired(await open(t.app, `/auth/mobile/web?code=${t.code}&next=/app/docs`));
+
+    const u = await minted();
+    const legacy = newWebLinkCode();
+    await u.db.insert(verifications).values({
+      id: newId("vrf"), identifier: await webLinkIdentifier(legacy), expiresAt: new Date(Date.now() + 60_000),
+      value: JSON.stringify({ u: u.userId, o: u.phoneSession.activeOrganizationId, m: "email", c: new Date(u.phoneSession.createdAt).getTime() }),
+    });
+    refusedLikeExpired(await open(u.app, `/auth/mobile/web?code=${legacy}&next=/app/docs`));
+  });
+
+  it("still works after the phone session was refreshed between making and using the code", async () => {
+    const t = await minted();
+    await t.db.update(sessions).set({ expiresAt: new Date(Date.now() + 30 * 86_400_000), updatedAt: new Date() }).where(eq(sessions.id, t.phoneSession.id));
+    const res = await open(t.app, `/auth/mobile/web?code=${t.code}&next=/app/docs`);
+    expect(res.headers.get("location")).toBe("/app/docs");
     expect(sessionCookie(res)).not.toBeNull();
   });
 });

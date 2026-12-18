@@ -463,6 +463,7 @@ export function authOptions(deps: Deps) {
         },
         afterDelete: async (user) => {
           deps.log?.info("account.deleted", { user: user.id });
+          await (await import("./auth0-mfa")).sweepAuth0DataAfterDelete(deps, [user.id]);
           await sendSystemEmail(deps, {
             to: user.email, accountSecurity: true, template: "account-deleted", subject: `Your ${deps.config.appName} account is deleted`, // PRIV1b (P37)
             text: `Your ${deps.config.appName} account and the workspaces only you belonged to are deleted, including their mail. Backups that still hold this data expire within 30 days.\n\nIf you did not do this, reply to this email straight away.`,

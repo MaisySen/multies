@@ -35,7 +35,8 @@ interface SessionValue {
   signOut(): Promise<void>;
   /** Deletes the account (live) or clears the sample workspace from this phone. Throws ApiError on failure. */
   deleteAccount(password?: string): Promise<void>;
-  refreshMe(): Promise<void>;
+  /** Reads /account/me again. Null when the person signed out while it was on its way (the answer is dropped). */
+  refreshMe(): Promise<Me | null>;
   /** Multiws: moves this phone to another workspace of this person's. Throws ApiError on failure. */
   switchWorkspace(id: string): Promise<void>;
 }
@@ -47,6 +48,8 @@ export function SessionProvider({ children, initialMode, transportOverride }: { 
   const [mode, setMode] = useState<Mode>(initialMode ?? "live");
   const [me, setMe] = useState<Me | null>(null);
   const jarRef = useRef<Jar>({});
+  // Login fix (part 5): bumped by every sign out, so a /account/me answer that lands afterwards never brings `me` back.
+  const signOuts = useRef(0);
 
   const signedOutRef = useRef<() => void>(() => {});
   const live = useMemo(() => new HttpTransport({
@@ -64,6 +67,7 @@ export function SessionProvider({ children, initialMode, transportOverride }: { 
   }, [mode, transport, transportOverride]);
 
   const clearLocal = useCallback(async () => {
+    signOuts.current += 1;
     jarRef.current = {};
     await secureStorage.remove(JAR_KEY).catch(() => {});
     await secureStorage.remove(MODE_KEY).catch(() => {});
@@ -203,7 +207,13 @@ export function SessionProvider({ children, initialMode, transportOverride }: { 
       await kv().clear().catch(() => {});
       setStatus("signedOut");
     },
-    async refreshMe() { setMe(await api.me()); },
+    async refreshMe() {
+      const at = signOuts.current;
+      const who = await api.me();
+      if (at !== signOuts.current) return null;
+      setMe(who);
+      return who;
+    },
     async switchWorkspace(id) {
       if (me?.organization?.id === id) return;
       // PRIV1b (MH1): nothing queued in the workspace being left is sent once the server is in the next one. Stop the

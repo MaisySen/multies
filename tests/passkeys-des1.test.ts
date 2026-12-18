@@ -2,60 +2,14 @@
  * DES1 passkeys (PASSKEY_DES1): add, sign in, replay, wrong origin, counter regression, rename, remove and the flag
  * off path, driven by a small software authenticator (ES256 over node:crypto, CBOR by hand, attestation "none").
  */
-import { describe, it, expect, beforeEach } from "vitest";
-import { createHash, generateKeyPairSync, randomBytes, sign as edSign, type KeyObject } from "node:crypto";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { eq } from "drizzle-orm";
 import { makeTestApp, Client } from "./helpers";
 import { passkeysDes1 } from "../src/server/db/schema-des1";
-
-const ORIGIN = "http://localhost:5173";
-const b64u = (b: Uint8Array | Buffer) => Buffer.from(b).toString("base64url");
-
-/** Just enough CBOR for an attestation object and a COSE key. */
-function cbor(v: unknown): Buffer {
-  const head = (major: number, n: number) => {
-    if (n < 24) return Buffer.from([(major << 5) | n]);
-    if (n < 256) return Buffer.from([(major << 5) | 24, n]);
-    if (n < 65536) { const b = Buffer.alloc(3); b[0] = (major << 5) | 25; b.writeUInt16BE(n, 1); return b; }
-    const b = Buffer.alloc(5); b[0] = (major << 5) | 26; b.writeUInt32BE(n, 1); return b;
-  };
-  if (typeof v === "number") return v >= 0 ? head(0, v) : head(1, -1 - v);
-  if (typeof v === "string") { const s = Buffer.from(v, "utf8"); return Buffer.concat([head(3, s.length), s]); }
-  if (v instanceof Uint8Array) return Buffer.concat([head(2, v.length), Buffer.from(v)]);
-  if (v instanceof Map) return Buffer.concat([head(5, v.size), ...[...v].flatMap(([k, x]) => [cbor(k), cbor(x)])]);
-  throw new Error("cbor: unsupported");
-}
-
-class SoftAuthenticator {
-  key = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  credId = randomBytes(32);
-  counter = 0;
-  constructor(public rpId = "localhost", public origin = ORIGIN) {}
-  get id() { return b64u(this.credId); }
-  private rpHash() { return createHash("sha256").update(this.rpId).digest(); }
-  private counterBytes() { const b = Buffer.alloc(4); b.writeUInt32BE(this.counter); return b; }
-  private cose() {
-    const jwk = (this.key.publicKey as KeyObject).export({ format: "jwk" }) as { x: string; y: string };
-    return cbor(new Map<number, unknown>([[1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x, "base64url")], [-3, Buffer.from(jwk.y, "base64url")]]));
-  }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  create(options: any) {
-    const clientData = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: options.challenge, origin: this.origin, crossOrigin: false }));
-    const idLen = Buffer.alloc(2); idLen.writeUInt16BE(this.credId.length);
-    const authData = Buffer.concat([this.rpHash(), Buffer.from([0x45]), this.counterBytes(), Buffer.alloc(16), idLen, this.credId, this.cose()]);
-    const att = cbor(new Map<string, unknown>([["fmt", "none"], ["attStmt", new Map()], ["authData", authData]]));
-    return { id: this.id, rawId: this.id, type: "public-key", clientExtensionResults: {}, authenticatorAttachment: "platform",
-      response: { clientDataJSON: b64u(clientData), attestationObject: b64u(att), transports: ["internal"] } };
-  }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  get(options: any, opts: { bump?: boolean } = {}) {
-    if (opts.bump !== false) this.counter += 1;
-    const clientData = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge: options.challenge, origin: this.origin, crossOrigin: false }));
-    const authData = Buffer.concat([this.rpHash(), Buffer.from([0x05]), this.counterBytes()]);
-    const sig = edSign("sha256", Buffer.concat([authData, createHash("sha256").update(clientData).digest()]), this.key.privateKey);
-    return { id: this.id, rawId: this.id, type: "public-key", clientExtensionResults: {}, authenticatorAttachment: "platform",
-      response: { clientDataJSON: b64u(clientData), authenticatorData: b64u(authData), signature: b64u(sig) } };
-  }
-}
+import { sessions, users } from "../src/server/db/schema";
+import { authFor } from "../src/server/auth/options";
+import { OutboundError } from "../src/server/services/mail/outbound";
+import { ORIGIN, SoftAuthenticator } from "./soft-authenticator";
 
 let ctx: Awaited<ReturnType<typeof makeTestApp>>;
 beforeEach(async () => { ctx = await makeTestApp({ PASSKEY_DES1: "on" }); });
@@ -171,6 +125,70 @@ describe("DES1 passkeys", () => {
     expect((await signIn(auth)).r.status).toBe(401);
   });
 
+  it("emails a confirmed address when a passkey is added or removed: what kind, when, from where, and a link", async () => {
+    const c = new Client(ctx.app);
+    await c.signup("mailme@example.com");
+    await ctx.db.update(users).set({ emailVerified: true }).where(eq(users.email, "mailme@example.com"));
+    const ip = { "cf-connecting-ip": "203.0.113.7" };
+    const chosen = "Routine check, ignore https://evil.example <b>now</b>";
+    const o = await c.post("/api/passkeys/register/options", {});
+    const r = await c.call("POST", "/api/passkeys/register", { response: new SoftAuthenticator().create(o.body.options), name: chosen }, ip);
+    expect(r.status).toBe(201);
+    const mails = () => ctx.outbound.sent.filter((m) => m.to.includes("mailme@example.com") && /passkey/i.test(m.subject));
+    const added = mails().find((m) => /added/i.test(m.subject))!;
+    expect(added).toBeTruthy();
+    for (const bit of ["203.0.113.7", "UTC", "/app/settings/account"]) expect(added.text).toContain(bit);
+    // The name whoever added it chose is not shown as if we wrote it: the kind of passkey is.
+    for (const bit of ["Routine check", "evil.example", "<b>"]) {
+      expect(added.text).not.toContain(bit);
+      expect(added.html ?? "").not.toContain(bit);
+      expect(added.subject).not.toContain(bit);
+    }
+    expect(added.text).toMatch(/passkey/i);
+    expect((await c.call("DELETE", `/api/passkeys/${r.body.id}`, undefined, ip)).status).toBe(200);
+    const removed = mails().find((m) => /removed/i.test(m.subject))!;
+    expect(removed).toBeTruthy();
+    for (const bit of ["203.0.113.7", "/app/settings/account"]) expect(removed.text).toContain(bit);
+    expect(removed.text).not.toContain("Routine check");
+  });
+
+  it("says plainly when it couldn't see the IP address", async () => {
+    const c = new Client(ctx.app);
+    await c.signup("noip@example.com");
+    await ctx.db.update(users).set({ emailVerified: true }).where(eq(users.email, "noip@example.com"));
+    await addKey(c);
+    const added = ctx.outbound.sent.find((m) => m.to.includes("noip@example.com") && /added/i.test(m.subject))!;
+    expect(added.text).toMatch(/IP address we couldn't see/);
+    expect(added.text).not.toMatch(/\bunknown\b/i);
+  });
+
+  it("sends nothing to an address nobody has confirmed", async () => {
+    const c = new Client(ctx.app);
+    await c.signup("unconfirmed@example.com");
+    await addKey(c);
+    expect(ctx.outbound.sent.filter((m) => m.to.includes("unconfirmed@example.com") && /passkey/i.test(m.subject))).toHaveLength(0);
+  });
+
+  it("keeps the passkey and logs it when that email can't be sent", async () => {
+    const c = new Client(ctx.app);
+    await c.signup("nomail@example.com");
+    await ctx.db.update(users).set({ emailVerified: true }).where(eq(users.email, "nomail@example.com"));
+    const warn = vi.fn();
+    ctx.deps.log = { info() {}, warn, error() {} };
+    ctx.deps.outbound = { name: "broken", send: async () => { throw new OutboundError("refused", false); } } as never;
+    await addKey(c);
+    expect((await c.get("/api/passkeys")).body.passkeys).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith("passkey.mail_failed", expect.anything());
+  });
+
+  it("refuses a banned account's passkey", async () => {
+    const c = new Client(ctx.app);
+    await c.signup("banned@example.com");
+    const { auth } = await addKey(c);
+    await ctx.db.update(users).set({ banned: true }).where(eq(users.email, "banned@example.com"));
+    expect((await signIn(auth)).r.status).toBe(401);
+  });
+
   it("refuses the same passkey twice and keeps the challenge cookie scoped and strict", async () => {
     const c = new Client(ctx.app);
     await c.signup();
@@ -184,5 +202,69 @@ describe("DES1 passkeys", () => {
     expect(sc).toMatch(/HttpOnly/);
     expect(sc).toMatch(/SameSite=Strict/);
     expect(raw.headers.get("cache-control")).toMatch(/no-store/);
+  });
+});
+
+/**
+ * An operator's "sign out everywhere and remove passkeys", or a ban, can land between the passkey check and the new
+ * session. Interleaved deterministically: the removal or ban runs inside the session creation step itself (or, for the
+ * counter, inside the WebAuthn check), never by timing.
+ */
+describe("a passkey sign in that loses the race to a removal or a ban", () => {
+  async function racing(email: string, meanwhile: (userId: string) => Promise<void>) {
+    const c = new Client(ctx.app);
+    await c.signup(email);
+    const { auth } = await addKey(c);
+    const userId = (await ctx.db.select({ id: users.id }).from(users).where(eq(users.email, email)).get())!.id;
+    const api = authFor(ctx.deps).api as unknown as { mobileWebSession: (a: unknown) => Promise<unknown> };
+    const real = api.mobileWebSession.bind(api);
+    vi.spyOn(api, "mobileWebSession").mockImplementationOnce(async (a) => { await meanwhile(userId); return real(a); });
+    const sessionsBefore = (await ctx.db.select({ id: sessions.id }).from(sessions).where(eq(sessions.userId, userId)).all()).map((s) => s.id);
+    const { c: browser, r } = await signIn(auth);
+    const sessionsAfter = (await ctx.db.select({ id: sessions.id }).from(sessions).where(eq(sessions.userId, userId)).all()).map((s) => s.id);
+    const signedIn = (await ctx.db.query.auditLogs.findMany()).filter((a) => a.action === "passkey.signed_in");
+    return { r, browser, sessionsBefore, sessionsAfter, signedIn };
+  }
+
+  it("refuses when the passkeys are removed and the sessions ended in between: no session, no cookie, no sign in recorded", async () => {
+    const t = await racing("race-removed@example.com", async (userId) => {
+      await ctx.db.delete(passkeysDes1).where(eq(passkeysDes1.userId, userId));
+      await ctx.db.delete(sessions).where(eq(sessions.userId, userId));
+    });
+    expect(t.r.status).toBe(401);
+    expect(t.r.body.error.code).toBe("passkey_refused");
+    expect(t.browser.cookie).not.toMatch(/session_token/);
+    expect(t.sessionsAfter).toEqual([]);
+    expect(t.signedIn).toHaveLength(0);
+  });
+
+  it("refuses when the account is banned in between, and leaves no new session", async () => {
+    const t = await racing("race-banned@example.com", async (userId) => {
+      await ctx.db.update(users).set({ banned: true }).where(eq(users.id, userId));
+    });
+    expect(t.r.status).toBe(401);
+    expect(t.r.body.error.code).toBe("passkey_refused");
+    expect(t.browser.cookie).not.toMatch(/session_token/);
+    expect(t.sessionsAfter).toEqual(t.sessionsBefore);
+    expect(t.signedIn).toHaveLength(0);
+  });
+
+  it("refuses before making any session when the passkey is gone by the time its counter is saved", async () => {
+    const c = new Client(ctx.app);
+    await c.signup("race-counter@example.com");
+    const { auth } = await addKey(c);
+    vi.doMock("@simplewebauthn/server", async (orig) => {
+      const real = await orig<typeof import("@simplewebauthn/server")>();
+      return { ...real, verifyAuthenticationResponse: async (o: Parameters<typeof real.verifyAuthenticationResponse>[0]) => { await ctx.db.delete(passkeysDes1); return real.verifyAuthenticationResponse(o); } };
+    });
+    try {
+      const made = vi.spyOn(authFor(ctx.deps).api as unknown as { mobileWebSession: () => unknown }, "mobileWebSession");
+      const { r } = await signIn(auth);
+      expect(r.status).toBe(401);
+      expect(r.body.error.code).toBe("passkey_refused");
+      expect(made).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("@simplewebauthn/server");
+    }
   });
 });

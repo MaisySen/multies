@@ -2,7 +2,8 @@ import { Platform } from "react-native";
 import { API_BASE } from "@/config";
 import { applySetCookie, cookieHeader, type Jar } from "@/lib/cookies";
 import { ApiError, NETWORK_ERROR, toApiError } from "./errors";
-import { refreshOutcome, sessionExpiry, shouldRefreshEarly, singleFlight, verdictFor, type RefreshOutcome } from "@/lib/auth-keep";
+import { isMfaRequired, refreshOutcome, sessionExpiry, shouldRefreshEarly, singleFlight, verdictFor, type RefreshOutcome } from "@/lib/auth-keep";
+import { reportMfaRequired } from "@/lib/two-step";
 
 export type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
@@ -125,6 +126,8 @@ export class HttpTransport implements Transport {
     try {
       return await this.send<T>(method, path, body, opts);
     } catch (err) {
+      // Login fix (part 5): a workspace wants two step sign in. Tell the check screen; the session stays (a 403 is "keep").
+      if (isMfaRequired(err)) reportMfaRequired();
       if (path.startsWith("/auth/")) throw err;
       const verdict = verdictFor(err);
       if (verdict === "keep") throw err;

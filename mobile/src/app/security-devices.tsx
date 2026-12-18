@@ -10,6 +10,8 @@ import { GroupRow, InsetGroup } from "@/components/grouped";
 import { Problem, ScreenHeader } from "@/components/m3-ui";
 import { useAccountSecurity } from "@/lib/mpar5-queries";
 import { openWeb } from "@/lib/web-open";
+import { useWebReturn } from "@/lib/web-return";
+import { ACCOUNT_WEB_PATH, TWO_STEP_WEB_PATH } from "@/lib/two-step";
 import { shortDate } from "@/lib/format";
 import { success, tick, warning } from "@/lib/haptics";
 import { ApiError } from "@/api/errors";
@@ -19,6 +21,10 @@ export default function SecurityDevicesScreen() {
   const insets = useSafeAreaInsets();
   const { mfa, sessions, passkeys, enrollMfa, removeMfaMethod, revokeSession } = useAccountSecurity();
   const header = <ScreenHeader title="Security & Devices" />;
+  // Login fix (part 5): two step and passkeys change on the web page, so read them again when the person comes back
+  // from it (or to the app from anywhere).
+  const openAndWatch = useWebReturn(() => { void mfa.refetch(); void passkeys.refetch(); });
+  const addPasskey = () => { tick(); void openAndWatch(() => openWeb(TWO_STEP_WEB_PATH)); };
 
   if (mfa.isError && sessions.isError) {
     return (
@@ -37,11 +43,22 @@ export default function SecurityDevicesScreen() {
     tick();
     enrollMfa.mutate(undefined, {
       onSuccess: (res) => {
-        if (res.ticketUrl) void openWeb(res.ticketUrl);
-        else if (res.fallbackStepUpUrl) void openWeb(res.fallbackStepUpUrl);
+        const url = res.ticketUrl || res.fallbackStepUpUrl;
+        if (url) void openAndWatch(() => openWeb(url));
         else success();
       },
-      onError: (e) => Alert.alert("Couldn't start enrollment", e.message),
+      onError: (e) => {
+        // Login fix (part 5): adding a sign in method needs a sign in from the last 15 minutes. The web account page
+        // asks for one and carries on, so offer that instead of the server's wording.
+        if (e instanceof ApiError && e.code === "reauth_required") {
+          Alert.alert("Sign in again first", "For your safety, Multies asks for a fresh sign in before adding a sign in method. Open your account page, sign in there, and carry on.", [
+            { text: "Not now", style: "cancel" },
+            { text: "Open account page", onPress: () => { void openAndWatch(() => openWeb(ACCOUNT_WEB_PATH)); } },
+          ]);
+          return;
+        }
+        Alert.alert("Couldn't start enrollment", e.message);
+      },
     });
   };
 
@@ -134,6 +151,14 @@ export default function SecurityDevicesScreen() {
                   <Text style={font.small}>No passkeys registered yet.</Text>
                 </View>
               )}
+              <GroupRow
+                icon="plus"
+                tile="purple"
+                label="Add a passkey"
+                sub="Face ID, fingerprint or device PIN. The page may ask you to sign in again first."
+                onPress={addPasskey}
+                testID="sec-passkey-add"
+              />
             </InsetGroup>
 
             <InsetGroup header={`Signed-in Devices (${deviceList.length})`}>

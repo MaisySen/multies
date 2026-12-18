@@ -16,6 +16,7 @@ import { ConnectMailboxForm, useConnections } from "@/web/components/connect-mai
 import type { ConnectionView } from "@/shared/mail-connect";
 import { browserTimeZone } from "@/web/lib/format";
 import { COUNTRIES, LANGUAGES, cleanLocale, guessCountry, isCountry } from "@/shared/locale";
+import "@/web/i18n/w3/en-onboarding"; // its English loads with this screen
 import { tr } from "@/web/i18n"; // R104
 
 /** Every IANA zone the browser knows, the person's own first. */
