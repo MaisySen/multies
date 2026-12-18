@@ -82,6 +82,23 @@ describe("chat reactions", () => {
     expect(t.replies[0].reactions).toMatchObject([{ emoji: "\u{1F440}", count: 1 }]);
   });
 
+  it("lists recent threads without disclosing private conversations or empty/deleted replies", async () => {
+    const mate = await teammate();
+    const g = await general();
+    const dm = (await c.post("/api/chat/dms", { userIds: [(await teammate("tia@acme.io", "Tia Third")).id] })).body.channel;
+    const pub = await post(g.id, "Public thread");
+    const hidden = await post(dm.id, "Private thread");
+    const blank = await post(g.id, "Empty thread");
+    await post(g.id, "Visible reply", c, pub.id);
+    await post(dm.id, "Private reply", c, hidden.id);
+    const removed = await post(g.id, "No longer visible", c, blank.id);
+    expect((await c.del(`/api/chat/messages/${removed.id}`)).status).toBe(200);
+    expect((await c.get("/api/chat/threads")).body.threads).toMatchObject([{ id: hidden.id }, { id: pub.id }]);
+    expect((await mate.client.get("/api/chat/threads")).body.threads).toEqual([{ id: pub.id, channelId: g.id, preview: "Public thread" }]);
+    expect((await c.del(`/api/chat/messages/${pub.id}`)).status).toBe(200);
+    expect((await mate.client.get("/api/chat/threads")).body.threads).toEqual([{ id: pub.id, channelId: g.id, preview: null }]);
+  });
+
   it("validates the emoji and caps distinct emoji per message", async () => {
     const g = await general();
     const m = await post(g.id, "Vote");
@@ -184,6 +201,42 @@ describe("chat search", () => {
     const stranger = new Client(ctx.app);
     await stranger.signup("eve@else.io", "Eve Else");
     expect((await stranger.get("/api/chat/search?q=invoice")).body.results).toEqual([]);
+  });
+});
+
+describe("channel lifecycle", () => {
+  beforeEach(setup);
+
+  it("allows the channel creator to manage it while a regular member can join, read and leave", async () => {
+    const mate = await teammate();
+    const channel = (await c.post("/api/chat/channels", { name: "qa-lifecycle" })).body.channel;
+    const url = `/api/chat/channels/${channel.id}`;
+    expect(channel.canManage).toBe(true);
+    expect((await mate.client.get(url)).body.channel.canManage).toBe(false);
+    expect((await mate.client.patch(url, { archived: true })).status).toBe(403);
+    expect((await mate.client.post(`${url}/join`, {})).body.channel.joined).toBe(true);
+    expect((await mate.client.post(`${url}/leave`, {})).status).toBe(200);
+    expect((await mate.client.post(`${url}/read`, {})).status).toBe(200);
+    expect((await mate.client.get(url)).body.channel.joined).toBe(false);
+    const m = await post(channel.id, "History survives");
+    expect((await c.patch(url, { archived: true })).body.channel.archived).toBe(true);
+    expect((await c.post(`${url}/messages`, { body: "Archived channel retry" })).status).toBe(409);
+    expect((await c.get(`${url}/messages`)).body.messages.map((row: { id: string }) => row.id)).toEqual([m.id]);
+    expect((await c.patch(url, { archived: false })).body.channel.archived).toBe(false);
+  });
+
+  it("keeps a private channel accessible when its only member tries to leave", async () => {
+    const channel = (await c.post("/api/chat/channels", { name: "private-qa", private: true })).body.channel;
+    const url = `/api/chat/channels/${channel.id}`;
+    expect((await c.post(`${url}/leave`, {})).status).toBe(409);
+    expect((await c.get(url)).body.channel.joined).toBe(true);
+  });
+
+  it("rejects an empty attachment before writing a partial message", async () => {
+    const channel = (await c.post("/api/chat/channels", { name: "qa-attachment" })).body.channel;
+    const url = `/api/chat/channels/${channel.id}/messages`;
+    expect((await c.post(url, { body: "Unsent", attachments: [{ filename: "empty.txt", contentBase64: " " }] })).status).toBe(422);
+    expect((await c.get(url)).body.messages).toEqual([]);
   });
 });
 

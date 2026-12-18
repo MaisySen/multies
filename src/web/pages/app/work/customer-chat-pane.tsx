@@ -140,8 +140,8 @@ export function CustomerSidebar({
         </div>
         <Link
           to="/app/settings/channels"
-          aria-label={pairedWa ? "WhatsApp connected" : "Connect WhatsApp"}
-          title={pairedWa ? "WhatsApp connected" : "Connect WhatsApp"}
+          aria-label="Customer channel settings"
+          title={pairedWa ? "WhatsApp connected" : "Customer channel settings"}
           data-testid="customer-connect-link"
           className="inline-flex h-7 items-center gap-1 rounded-md border border-line px-1.5 text-[11.5px] font-medium text-muted hover:bg-hover hover:text-fg"
         >
@@ -158,11 +158,13 @@ export function CustomerSidebar({
       ) : !visible.length ? (
         <div className="rounded-lg border border-dashed border-line p-3 text-center">
           <p className="text-[12.5px] font-medium text-fg">
-            {chatOn ? "No messages yet" : "Connect a channel"}
+            {filter === "all" ? "No messages yet" : "No conversations match this filter"}
           </p>
-          <ButtonLink to="/app/settings/channels" size="sm" variant="secondary" className="mt-2 h-7 px-2.5 text-[12px]">
-            Connect WhatsApp
-          </ButtonLink>
+          {filter !== "all" ? <button type="button" className="mt-2 text-[12px] text-brand-hover underline" onClick={() => onFilter("all")}>Show all conversations</button>
+            : !pairedWa && <>
+              {!chatOn && <p className="mt-1 text-[12px] text-subtle">Connect a channel to receive customer messages.</p>}
+              <ButtonLink to="/app/settings/channels" size="sm" variant="secondary" className="mt-2 sm:hidden">Connect WhatsApp</ButtonLink>
+            </>}
         </div>
       ) : (
         <ul className="space-y-0.5" aria-label="Customer conversations">

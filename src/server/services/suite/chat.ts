@@ -13,7 +13,7 @@ import type { Deps } from "../../context";
 import { chatChannels, chatFiles, chatMembers, chatMessages, chatTopics, docs, members as orgMembers, messages, projectGuests, tasks, users } from "../../db/schema";
 import { HttpError } from "../../lib/errors";
 import { isMimeType } from "../../lib/input-checks";
-import { actorOf, assertWritable, createdBy, iso, recordWrite, sortableId, type SuiteActor } from "./common";
+import { actorOf, assertWritable, createdBy, iso, isWorkspaceAdmin, recordWrite, sortableId, type SuiteActor } from "./common";
 import { notify } from "./notify";
 import { assignees, createTask, link } from "./tasks";
 import { emitEvent } from "../developer/webhooks";
@@ -95,11 +95,18 @@ async function membersOf(deps: Deps, channelIds: string[]) {
   return out;
 }
 
-function presentChannel(c: ChannelRow, viewerId: string | null, members: { id: string; name: string; email: string }[], extra: { unread?: number; mentions?: number; lastMessage?: { id: string; preview: string; authorName: string } | null } = {}, blocked?: Set<string>) {
+function canManageChannel(a: SuiteActor, c: ChannelRow) {
+  if (c.kind !== "channel") return false;
+  const who = actorOf(a);
+  return isWorkspaceAdmin(a) || (!!who.id && c.createdByType === who.type && c.createdById === who.id);
+}
+
+function presentChannel(c: ChannelRow, viewerId: string | null, members: { id: string; name: string; email: string }[], extra: { canManage?: boolean; unread?: number; mentions?: number; lastMessage?: { id: string; preview: string; authorName: string } | null } = {}, blocked?: Set<string>) {
   const others = members.filter((m) => m.id !== viewerId);
   return {
     id: c.id, kind: c.kind, name: c.kind === "dm" ? (others.map((m) => m.name || m.email).join(", ") || "Just you") : c.name,
     topic: c.topic, private: c.isPrivate, projectId: c.projectId, unitId: c.unitId ?? null, guestAccess: c.guestAccess, archived: c.archived,
+    canManage: !!extra.canManage,
     joined: viewerId ? members.some((m) => m.id === viewerId) : false,
     // R35: blockedByMe lets clients show Unblock and the quiet "Messages from people you blocked are hidden" row.
     members: members.map((m) => ({ id: `member:${m.id}`, name: m.name, email: m.email, blockedByMe: !!blocked?.has(m.id) })),
@@ -173,16 +180,47 @@ export async function listChannels(deps: Deps, a: SuiteActor, opts: { includeArc
     blockedIds(deps, viewer),
   ]);
   const lastBy = new Map(last.map((m) => [m.channelId, { id: m.id, preview: plainText(m.body, JSON.parse(m.mentions), JSON.parse(m.links)).slice(0, 140), authorName: m.authorName }]));
-  const out = rows.map((r) => presentChannel(r, viewer, mem.get(r.id) ?? [], { ...(unread.get(r.id) ?? {}), lastMessage: lastBy.get(r.id) ?? null }, blocked));
+  const out = rows.map((r) => presentChannel(r, viewer, mem.get(r.id) ?? [], { ...(unread.get(r.id) ?? {}), canManage: canManageChannel(a, r), lastMessage: lastBy.get(r.id) ?? null }, blocked));
   // DMs with recent messages first, channels by name.
   return out.sort((x, y) => (x.kind !== y.kind ? (x.kind === "channel" ? -1 : 1) : x.kind === "dm" ? (y.lastMessageAt ?? "").localeCompare(x.lastMessageAt ?? "") : x.name.localeCompare(y.name)));
+}
+
+/** Recent threads with visible replies, excluding conversations the viewer cannot read. */
+export async function recentThreads(deps: Deps, a: SuiteActor) {
+  const viewer = isKey(a) ? null : a.userId;
+  const memberChannels = deps.db.select({ id: chatMembers.channelId }).from(chatMembers)
+    .where(and(eq(chatMembers.orgId, a.orgId), viewer ? eq(chatMembers.userId, viewer) : sql`0`));
+  const allowedChannels = deps.db.select({ id: chatChannels.id }).from(chatChannels)
+    .where(and(eq(chatChannels.orgId, a.orgId), isNull(chatChannels.deletedAt), or(
+      and(eq(chatChannels.kind, "channel"), eq(chatChannels.isPrivate, false)),
+      inArray(chatChannels.id, memberChannels), // D1: a subquery, not a bound list
+    )));
+  const inAllowedChannel = inArray(chatMessages.channelId, allowedChannels); // D1: a subquery, not a bound list
+  const replies = deps.db.select({
+    rootId: chatMessages.parentId,
+    newest: sql<number>`max(${chatMessages.createdAt})`.as("latest_visible_reply"),
+  }).from(chatMessages).where(and(
+    eq(chatMessages.orgId, a.orgId), inAllowedChannel,
+    isNotNull(chatMessages.parentId), isNull(chatMessages.deletedAt), notBlockedBy(chatMessages.authorId, viewer),
+  )).groupBy(chatMessages.parentId).as("thread_replies");
+  const roots = await deps.db.select({ id: chatMessages.id, channelId: chatMessages.channelId, body: chatMessages.body, deletedAt: chatMessages.deletedAt, mentions: chatMessages.mentions })
+    .from(chatMessages).innerJoin(replies, eq(chatMessages.id, replies.rootId))
+    .where(and(eq(chatMessages.orgId, a.orgId), inAllowedChannel,
+      isNull(chatMessages.parentId), notBlockedBy(chatMessages.authorId, viewer)))
+    .orderBy(desc(replies.newest), desc(chatMessages.id)).limit(25);
+  return roots.map((root) => ({
+    id: root.id,
+    channelId: root.channelId,
+    preview: root.deletedAt ? null : plainText(root.body, JSON.parse(root.mentions))
+      .replace(/<#(?:project|contact|deal|meeting|form|invoice):[^>]+>/g, "Linked item").slice(0, 100),
+  }));
 }
 
 export async function getChannel(deps: Deps, a: SuiteActor, id: string) {
   const c = await visibleChannel(deps, a, id);
   const viewer = isKey(a) ? null : a.userId;
   const [mem, unread, blocked] = await Promise.all([membersOf(deps, [c.id]), viewer ? unreadFor(deps, a.orgId, viewer) : Promise.resolve(new Map()), blockedIds(deps, viewer)]);
-  return presentChannel(c, viewer, mem.get(c.id) ?? [], unread.get(c.id) ?? {}, blocked);
+  return presentChannel(c, viewer, mem.get(c.id) ?? [], { ...unread.get(c.id), canManage: canManageChannel(a, c) }, blocked);
 }
 
 async function orgUserIds(deps: Deps, orgId: string, ids: string[]) {
@@ -254,6 +292,7 @@ export async function updateChannel(deps: Deps, a: SuiteActor, id: string, patch
   assertWritable(a);
   const c = await visibleChannel(deps, a, id);
   if (c.kind === "dm") throw new HttpError(422, "validation_failed", "A direct message has no settings.");
+  if (!canManageChannel(a, c)) throw new HttpError(403, "forbidden", "Only the channel creator or a workspace admin can change channel settings.");
   const set: Partial<ChannelRow> = { updatedAt: deps.now(), version: c.version + 1 };
   if (patch.name !== undefined) {
     const name = slug(patch.name);
@@ -279,6 +318,7 @@ export async function updateChannel(deps: Deps, a: SuiteActor, id: string, patch
 export async function joinChannel(deps: Deps, a: SuiteActor, id: string) {
   if (isKey(a) || !a.userId) throw new HttpError(403, "forbidden", "People join channels; agents can read and post in public channels without joining.");
   const c = await visibleChannel(deps, a, id);
+  if (c.kind !== "channel" || c.archived) throw new HttpError(422, "validation_failed", "Only active channels can be joined.");
   const now = deps.now();
   await deps.db.insert(chatMembers).values({ channelId: c.id, userId: a.userId, orgId: a.orgId, lastReadAt: now, joinedAt: now }).onConflictDoNothing();
   return getChannel(deps, a, c.id);
@@ -287,7 +327,12 @@ export async function joinChannel(deps: Deps, a: SuiteActor, id: string) {
 export async function leaveChannel(deps: Deps, a: SuiteActor, id: string) {
   const c = await visibleChannel(deps, a, id);
   if (c.kind === "dm") throw new HttpError(422, "validation_failed", "You can't leave a direct message.");
-  await deps.db.delete(chatMembers).where(and(eq(chatMembers.channelId, c.id), eq(chatMembers.userId, a.userId)));
+  // A private channel with no members would be inaccessible even to its creator.
+  const left = await deps.db.delete(chatMembers).where(and(
+    eq(chatMembers.channelId, c.id), eq(chatMembers.userId, a.userId),
+    c.isPrivate ? sql`exists (select 1 from ${chatMembers} as other where other.channel_id = ${c.id} and other.user_id != ${a.userId})` : undefined,
+  )).returning({ id: chatMembers.userId });
+  if (c.isPrivate && !left.length) throw new HttpError(409, "last_member", "Add another member before leaving this private channel, or archive it instead.");
   return { ok: true };
 }
 
@@ -463,13 +508,16 @@ async function resolveLinks(deps: Deps, a: SuiteActor, raw: { type: ChatLink["ty
 type Author = { type: "member" | "agent" | "guest" | "system"; id: string | null; name: string };
 type Upload = { name: string; type: string; bytes: Uint8Array };
 
-async function storeFiles(deps: Deps, orgId: string, channelId: string, messageId: string, files: Upload[]) {
-  const store = deps.bodyStore;
-  const limit = store ? CHAT_FILE_STORED_LIMIT : CHAT_FILE_INLINE_LIMIT;
+function validateFiles(deps: Deps, files: Upload[]) {
+  const limit = deps.bodyStore ? CHAT_FILE_STORED_LIMIT : CHAT_FILE_INLINE_LIMIT;
   for (const f of files) {
     if (!f.bytes.length) throw new HttpError(422, "validation_failed", "That file is empty.");
     if (f.bytes.length > limit) throw new HttpError(413, "file_too_large", `Files can be up to ${Math.round(limit / 1_000_000)} MB here.`);
   }
+}
+
+async function storeFiles(deps: Deps, orgId: string, channelId: string, messageId: string, files: Upload[]) {
+  const store = deps.bodyStore;
   const { toB64 } = await import("../../lib/crypto");
   let i = 0;
   for (const f of files) {
@@ -489,6 +537,7 @@ async function writeMessage(deps: Deps, a: SuiteActor, c: ChannelRow, author: Au
   if (!body && !files.length) throw new HttpError(422, "validation_failed", "Write a message or attach a file.");
   if (body.length > 20_000) throw new HttpError(422, "validation_failed", "Messages can be up to 20,000 characters.");
   if (files.length > MAX_ATTACHMENTS) throw new HttpError(422, "validation_failed", `Attach up to ${MAX_ATTACHMENTS} files at a time.`);
+  validateFiles(deps, files);
   if (c.archived) throw new HttpError(409, "archived", "This channel is archived. Unarchive it to post.");
   let parent: MessageRow | null = null;
   if (input.parentId) {
@@ -590,6 +639,7 @@ export async function postMessageAcked(deps: Deps, a: SuiteActor, channelId: str
       return { message: (await present(deps, [seen]))[0], deduped: true };
     }
   }
+  if (c.archived) throw new HttpError(409, "archived", "This channel is archived. Unarchive it to post.");
   // People who post in a public channel join it, so they see its unread count from then on.
   if (who.type === "member" && who.id && !isKey(a) && c.kind === "channel" && !c.isPrivate) {
     await deps.db.insert(chatMembers).values({ channelId: c.id, userId: who.id, orgId: a.orgId, lastReadAt: deps.now(), joinedAt: deps.now() }).onConflictDoNothing();
@@ -701,8 +751,8 @@ export async function markRead(deps: Deps, a: SuiteActor, channelId: string, mes
   const userId = a.userId;
   // R32: a read marker is deferrable (services/write-priority.ts): coalesced near the daily budget, skipped at shed.
   await deferrableWrite(deps, "chat_read", `${userId}:${c.id}`, async () => {
-    if (c.kind === "channel" && !c.isPrivate) await deps.db.insert(chatMembers).values({ channelId: c.id, userId, orgId: a.orgId, lastReadAt: at, joinedAt: deps.now() }).onConflictDoUpdate({ target: [chatMembers.channelId, chatMembers.userId], set: { lastReadAt: at } });
-    else await deps.db.update(chatMembers).set({ lastReadAt: at }).where(and(eq(chatMembers.channelId, c.id), eq(chatMembers.userId, userId)));
+    // Reading a public channel is not joining it; Leave must survive visits and polling.
+    await deps.db.update(chatMembers).set({ lastReadAt: at }).where(and(eq(chatMembers.channelId, c.id), eq(chatMembers.userId, userId)));
   });
   // R32: the person's other tabs and devices clear the unread badge at once (no D1 write).
   await publishChat(deps, c, { t: "read", channelId: c.id, userId, at: at.toISOString() }, { audience: { userIds: [userId] } });
