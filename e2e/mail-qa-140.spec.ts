@@ -48,3 +48,66 @@ test("Mailboxes tells users about alias eligibility before showing a quota", asy
   await expect(page.getByText("Forwarding aliases require your own domain. A free Multies address can't have aliases.")).toBeVisible();
   await expect(page.getByRole("button", { name: "New alias" })).toHaveCount(0);
 });
+
+test("rules attach label validation to its input and distinguish an empty Inbox sample", async ({ page }) => {
+  await demo(page);
+  await page.route("**/api/mail/rules/test", (route) => route.fulfill({ json: { scanned: 0, matched: 0, sample: [] } }));
+  await page.goto("/app/mail/rules");
+  await page.getByTestId("rule-new").click();
+  const form = page.getByTestId("rule-editor");
+  await form.getByRole("textbox", { name: "Name", exact: true }).fill("Fixture rule");
+  await form.getByRole("textbox", { name: "Condition 1 value" }).fill("sender@example.test");
+  await page.getByTestId("rule-save").click();
+  const label = form.getByRole("textbox", { name: "Action 1 setting" });
+  await expect(label).toBeFocused();
+  await expect(label).toHaveAccessibleDescription("Name the label.");
+  await form.getByRole("button", { name: "Test on recent mail" }).click();
+  await expect(form.getByTestId("rule-test-result")).toContainText("No Inbox messages to test yet.");
+});
+
+test("Schedule for later tells you when a recipient is missing", async ({ page }) => {
+  await demo(page);
+  await page.route("**/api/mail/send", (route) => route.abort());
+  await page.route("**/api/mail-schedules/send", (route) => route.abort());
+  await page.goto("/app/mail");
+  await page.getByRole("button", { name: "Compose", exact: true }).click();
+  const compose = page.getByRole("dialog", { name: "New message" });
+  const schedule = compose.getByRole("button", { name: "Schedule for later" });
+  await expect(schedule).toBeDisabled();
+  await expect(schedule).toHaveAccessibleDescription("Add a recipient to schedule this message.");
+  await compose.getByRole("textbox", { name: "To", exact: true }).fill("receiver@example.test");
+  await expect(schedule).toBeEnabled();
+  await schedule.click();
+  await expect(compose.getByRole("menuitem", { name: "Pick date and time" })).toBeVisible();
+});
+
+test("bulk Move to offers labels and Inbox tabs without changing the sender's future mail", async ({ page }) => {
+  await demo(page);
+  const headers = { origin: new URL(page.url()).origin };
+  expect((await page.request.put("/api/mail/splits/style", { headers, data: { style: "classic" } })).ok()).toBe(true);
+  const overview = await (await page.request.get("/api/mail/overview")).json() as { mailboxes: { id: string; folders: { inbox?: { total: number } } }[] };
+  const box = overview.mailboxes.sort((a, b) => (b.folders.inbox?.total ?? 0) - (a.folders.inbox?.total ?? 0))[0];
+  const base = `/api/mail/messages?mailboxId=${box.id}&folder=inbox`;
+  const list = async (split: string) => (await (await page.request.get(`${base}&split=${split}`)).json()).messages as { id: string; threadId: string; subject: string }[];
+  const important = await list("important");
+  const other = await list("other");
+  const from = important.length > other.length ? "important" : "other";
+  const to = from === "important" ? "other" : "important";
+  const rows = from === "important" ? important : other;
+  expect(rows.length).toBeGreaterThanOrEqual(2);
+  const label = "QA organized";
+  expect((await page.request.post("/api/mail/labels", { headers, data: { threadId: rows[0].threadId, label } })).ok()).toBe(true);
+  await page.goto(`/app/mail?mailbox=${box.id}&split=${from}`);
+  const selected = page.getByRole("checkbox", { name: `Select ${rows[1].subject}`, exact: true });
+  const move = page.getByTestId("bulk-move");
+  await selected.click();
+  await move.selectOption({ value: `label:${label}` });
+  await expect(page.getByText("Label applied", { exact: true })).toBeVisible();
+  const labeled = await (await page.request.get(`/api/mail/messages?mailboxId=${box.id}&label=${encodeURIComponent(label)}`)).json();
+  expect(labeled.messages.map((message: { id: string }) => message.id)).toContain(rows[1].id);
+  const didTeach = page.waitForRequest((request) => request.url().includes("/api/mail/splits/teach"));
+  await selected.click();
+  await move.selectOption({ value: `tab:${to}` });
+  expect((await didTeach).postDataJSON()).toEqual({ messageId: rows[1].id, tab: to, sender: false });
+  await expect.poll(async () => (await list(to)).map((row) => row.id)).toContain(rows[1].id);
+});
