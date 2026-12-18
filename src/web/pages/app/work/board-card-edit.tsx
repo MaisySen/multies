@@ -133,7 +133,7 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
           them as a whole word (WCAG 2.5.3). Not in brackets: axe drops parenthetical text before it compares, which is why
           R43's "Assignee: Ann Brown (AB)" still failed. */}
       <span ref={assignRef} className="relative">
-        <button type="button" className={chip} aria-label={`${assignLabel}: ${t.title}`} aria-expanded={assignOpen} aria-haspopup="listbox" onClick={() => setAssignOpen((o) => !o)} data-testid="card-assignee">
+        <button type="button" className={chip} aria-label={`${assignLabel} for ${t.title}`} aria-expanded={assignOpen} aria-haspopup="listbox" onClick={() => setAssignOpen((o) => !o)} data-testid="card-assignee">
           {currentAssignees.length > 1 ? (
             <span className="inline-flex items-center">
               {currentAssignees.slice(0, 3).map((a, i) => (
