@@ -105,6 +105,7 @@ test("Cmd+K finds a word in a doc, a task and a chat message and opens each; My 
   await expect(page.getByText("My Work", { exact: true }).last()).toBeVisible();
   const due = page.getByTestId("mywork-due");
   await expect(due.getByText("Call Blue Harbor about invoices")).toBeVisible();
+  await expect(page.getByTestId("today-tasks").getByRole("link", { name: "Due today: 1" })).toBeVisible();
   await page.screenshot({ path: `${SHOTS_ROOT}/multies-r20/my-work.png`, fullPage: true });
   await due.getByText("Call Blue Harbor about invoices").click();
   await expect(page).toHaveURL(/\/app\/tasks\?project=.+&task=tsk_/);

@@ -4,7 +4,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { makeTestApp, Client } from "./helpers";
 import { deliverInbound } from "@/server/services/mail/delivery";
 import { escapeLike, excerpt, normaliseQuery, parseTypes, searchEverything, myWork, setSnoozedProvider, tableExists, dayIn } from "@/server/services/search";
-import { sendApprovals } from "@/server/db/schema";
+import { sendApprovals, tasks } from "@/server/db/schema";
+import { eq } from "drizzle-orm";
 
 /** Round 20: search everything (Cmd+K) and My Work. Reads only, and only what the caller can open. */
 
@@ -272,6 +273,7 @@ describe("search everything", () => {
 
 describe("My Work", () => {
   it("lists my tasks due today and overdue, not other people's or done ones", async () => {
+    setSnoozedProvider(null);
     const mate = await teammate();
     const today = todayUtc();
     const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
@@ -285,12 +287,29 @@ describe("My Work", () => {
     await c.patch(`/api/tasks/${done.id}`, { statusId: doneStatus.id });
     const w = (await c.get("/api/my-work?tz=UTC")).body;
     expect(w.date).toBe(today);
+    expect(w.taskTotals).toEqual({ dueToday: 1, overdue: 1 });
     expect(w.dueToday.map((x: { title: string }) => x.title)).toEqual(["Send the quote"]);
     expect(w.overdue.map((x: { title: string }) => x.title)).toEqual(["Late report"]);
     expect(w.dueToday[0].url).toMatch(/^\/app\/tasks\?project=.+&task=tsk_/);
     expect((await mate.client.get("/api/my-work?tz=UTC")).body.dueToday.map((x: { title: string }) => x.title)).toEqual(["Sam's job"]);
     // The section for snoozed mail is absent until a snooze source is wired in.
     expect(w.snoozed).toBeNull();
+  });
+
+  it("counts all overdue and today's tasks while keeping both lists bounded", async () => {
+    const original = (await c.post("/api/tasks", { title: "Today's task", assignee: `member:${ownerId}`, due: todayUtc() })).body.task;
+    const row = (await ctx.db.select().from(tasks).where(eq(tasks.id, original.id)).get())!;
+    const before = new Date(row.dueAt!.getTime() - 86_400_000);
+    for (let i = 1; i <= 202; i += 2) {
+      await ctx.db.insert(tasks).values(Array.from({ length: Math.min(2, 203 - i) }, (_, j) => ({
+        ...row, id: `tsk_mywork_fixture_${i + j}`, number: row.number + i + j, title: `Overdue ${i + j}`, dueAt: before,
+      })));
+    }
+    const r = await c.get("/api/my-work?tz=UTC");
+    expect(r.status).toBe(200);
+    expect(r.body.taskTotals).toEqual({ dueToday: 1, overdue: 202 });
+    expect(r.body.overdue).toHaveLength(200);
+    expect(r.body.dueToday).toHaveLength(1);
   });
 
   it("shows mentions of me, approvals waiting, threads on my tasks and today's meetings", async () => {

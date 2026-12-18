@@ -1,9 +1,10 @@
-import { IconAgent, IconChevronRight, IconFlag } from "@/web/components/ui/icon";
+import { IconAgent, IconChevronRight, IconEdit, IconFlag } from "@/web/components/ui/icon";
+import { useDialogs } from "@/web/components/ui/confirm";
 import { Avatar } from "@/web/components/ui/misc";
 import { initials } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { tone } from "@/web/components/app-bits";
-import { PRIORITY_COLOR, PRIORITY_LABEL, dueLabel, isOverdue, isAgentLike, useTags, type AssigneeOption, type CustomField, type Project, type Task } from "./data";
+import { PRIORITY_COLOR, PRIORITY_LABEL, dueLabel, isOverdue, isAgentLike, useTags, useTaskMutations, type AssigneeOption, type CustomField, type Project, type Task } from "./data";
 import { TypeIcon } from "./task-type";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { collapsedKey, groupTasks, type GroupBy } from "@/web/lib/task-groups-r84"; // R84
@@ -26,6 +27,15 @@ export function PhoneTaskList({ tasks: given, projects, onOpen, groupBy, fields 
   groupBy?: GroupBy | null; fields?: CustomField[]; people?: AssigneeOption[];
 }) {
   const tagList = useTags();
+  const { prompt, dialogs } = useDialogs();
+  const { update } = useTaskMutations();
+  const rename = async (task: Task) => {
+    const title = await prompt({
+      title: `Rename ${task.title}`, label: "Task title", initial: task.title,
+      validate: (value) => !value.trim() ? "Enter a task title." : value.trim().length > 300 ? "Use 300 characters or fewer." : null,
+    });
+    if (title !== null && title.trim() !== task.title) update.mutate({ id: task.id, patch: { title: title.trim() } });
+  };
   const tasks = useMemo(() => {
     const pmap = new Map(projects.map((p) => [p.id, p]));
     const ctx: TableContext = { projects: pmap, people, statusesFor: (t) => pmap.get(t.projectId)?.statuses ?? [] };
@@ -46,6 +56,7 @@ export function PhoneTaskList({ tasks: given, projects, onOpen, groupBy, fields 
   if (groups) {
     return (
       <div className="space-y-3" data-testid="phone-task-groups">
+        {dialogs}
         {groups.map((g) => {
           const open = !collapsed.has(g.key);
           return (
@@ -55,7 +66,7 @@ export function PhoneTaskList({ tasks: given, projects, onOpen, groupBy, fields 
                 {g.color && <span aria-hidden className="h-2.5 w-2.5 rounded-full" style={{ background: g.key.startsWith("status:") ? tone(g.color) : g.color }} />}
                 {g.label}<span className="font-normal text-subtle">{g.tasks.length}</span>
               </button>
-              {open && <PhoneTaskRows tasks={g.tasks} projects={projects} onOpen={onOpen} plain />}
+              {open && <PhoneTaskRows tasks={g.tasks} projects={projects} onOpen={onOpen} onRename={rename} plain />}
             </section>
           );
         })}
@@ -63,10 +74,10 @@ export function PhoneTaskList({ tasks: given, projects, onOpen, groupBy, fields 
       </div>
     );
   }
-  return <PhoneTaskRows tasks={tasks} projects={projects} onOpen={onOpen} />;
+  return <>{dialogs}<PhoneTaskRows tasks={tasks} projects={projects} onOpen={onOpen} onRename={rename} /></>;
 }
 
-function PhoneTaskRows({ tasks, projects, onOpen, plain }: { tasks: Task[]; projects: Project[]; onOpen: (id: string) => void; plain?: boolean }) {
+function PhoneTaskRows({ tasks, projects, onOpen, onRename, plain }: { tasks: Task[]; projects: Project[]; onOpen: (id: string) => void; onRename: (task: Task) => void; plain?: boolean }) {
   const name = (id: string) => projects.find((p) => p.id === id)?.name;
   const multi = new Set(tasks.map((t) => t.projectId)).size > 1;
   // R43 (MB-210): a long list keeps only the cards on screen in the DOM; spacers hold the scroll height.
@@ -79,9 +90,9 @@ function PhoneTaskRows({ tasks, projects, onOpen, plain }: { tasks: Task[]; proj
         const overdue = isOverdue(t);
         const n = win.start + i;
         return (
-          <li key={t.id} className="border-b border-line last:border-b-0" data-win-row={n} data-task-id={t.id} aria-setsize={tasks.length} aria-posinset={n + 1}>
+          <li key={t.id} className="flex items-center border-b border-line last:border-b-0" data-win-row={n} data-task-id={t.id} aria-setsize={tasks.length} aria-posinset={n + 1}>
             <button type="button" onClick={() => onOpen(t.id)} data-testid="phone-task-row"
-              className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-150 active:bg-hover motion-reduce:transition-none">
+              className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-1 text-left transition-colors duration-150 active:bg-hover motion-reduce:transition-none">
               <span className="min-w-0 flex-1">
                 <span className={cn("line-clamp-2 text-[15px] font-medium leading-snug", t.status === "done" ? "text-muted line-through decoration-line-strong" : "text-fg")}>{t.title}</span>
                 <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-subtle">
@@ -100,6 +111,7 @@ function PhoneTaskRows({ tasks, projects, onOpen, plain }: { tasks: Task[]; proj
                 : <span className="shrink-0" aria-label={`Assigned to ${t.assignee.name}`}><Avatar label={initials(t.assignee.name)} className="h-7 w-7 text-[10.5px]" /></span>)}
               <IconChevronRight className="h-4 w-4 shrink-0 text-subtle" aria-hidden />
             </button>
+            <button className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" type="button" aria-label={`Rename ${t.title}`} onClick={() => onRename(t)}><IconEdit className="h-4 w-4" aria-hidden /></button>
           </li>
         );
       })}
