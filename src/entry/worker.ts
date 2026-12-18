@@ -9,6 +9,7 @@ import { kvToolFileStore, type AiRunner } from "../server/services/tools/p2-bind
 import { movedPath } from "../shared/moved-path"; // R121
 import { WEB_META_PATHS } from "../server/routes/web-meta-r32"; // R32: /version.json, /llms.txt
 import { isKnownPage } from "../shared/known-routes";
+import { bookingNoscript } from "../shared/booking-html";
 import { canonicalUrl, metaFor, SITE_URL } from "../web/components/seo-meta";
 import { jsonLdForPath } from "../shared/json-ld";
 import { markdownForPublicPage } from "../shared/public-markdown";
@@ -636,12 +637,17 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
   const meta = metaFor(url.pathname);
   const res = withSecurityHeaders(new Response(request.method === "HEAD" ? null : shell.body, { status: isKnownPage(url.pathname) ? 200 : 404, headers: shell.headers }), headers);
   if (embedForm) res.headers.delete("x-frame-options"); // R93
-  if (privatePage) res.headers.set("referrer-policy", "no-referrer"); // R112
+  if (privatePage || url.pathname.startsWith("/book/")) res.headers.set("referrer-policy", "no-referrer"); // R112 and Booking share links
   if (!meta.noindex) {
     res.headers.set("vary", "Accept");
     res.headers.set("link", '</llms.txt>; rel="alternate"; type="text/plain", </api/v1/openapi.json>; rel="service-desc", </.well-known/mcp/server-card.json>; rel="service-meta"');
   }
-  res.headers.set("cache-control", htmlCacheControl("no-cache"));
+  if (bookingNoscript(url.pathname)) {
+    res.headers.set("cache-control", "private, no-store");
+    res.headers.set("x-robots-tag", "noindex");
+  } else {
+    res.headers.set("cache-control", htmlCacheControl("no-cache"));
+  }
   const prerendered = typeof __MYMAIL_PUBLIC_HTML__ === "object" && !!publicHtmlFor(url.pathname, __MYMAIL_PUBLIC_HTML__);
   let formMetaOverride: { title: string; description: string; image?: string } | undefined;
   const formSlugMatch = formsV2EnvOn && request.method === "GET" ? /^\/f\/([A-Za-z0-9_-]{3,80})(?:\/embed)?\/?$/.exec(url.pathname) : null;
@@ -695,6 +701,8 @@ function withPageMeta(res: Response, path: string, prerendered = false, override
     // R76: a prerendered page already carries its content for those readers; the facts then follow it in <noscript>, so
     // the markup React hydrates is left exactly as the build rendered it.
     .on("#root", { element: (el) => {
+      const bookingFallback = bookingNoscript(path);
+      if (bookingFallback) { el.after(bookingFallback, { html: true }); return; }
       if (!STATIC_FACTS_PATHS.has(cleanPath(path))) return;
       if (prerendered) el.after(`<noscript>${residencyStaticHtml()}</noscript>`, { html: true });
       else el.setInnerContent(residencyStaticHtml(), { html: true });
