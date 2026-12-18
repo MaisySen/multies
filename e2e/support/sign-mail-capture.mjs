@@ -4,6 +4,7 @@
  * and never relays. Use with SMTP_HOST=127.0.0.1 and SMTP_PORT pointing here, not the LogOutbound driver.
  */
 import { createServer } from "node:net";
+import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,8 +32,9 @@ createServer((socket) => {
         data = null;
         recipients = [];
         try {
-          const { subject, text } = await PostalMime.parse(message);
-          writeFileSync(join(outbox, `${Date.now()}-${String(++count).padStart(6, "0")}.json`), JSON.stringify({ to, subject, text }), { mode: 0o600 });
+          const { subject, text, attachments } = await PostalMime.parse(message);
+          const attachmentHashes = attachments.map(({ content }) => createHash("sha256").update(Buffer.from(content)).digest("hex"));
+          writeFileSync(join(outbox, `${Date.now()}-${String(++count).padStart(6, "0")}.json`), JSON.stringify({ to, subject, text, attachmentHashes }), { mode: 0o600 });
           line("250 accepted into the synthetic outbox");
         } catch { line("451 could not capture test mail"); }
       } else {
