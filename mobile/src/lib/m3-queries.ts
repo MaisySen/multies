@@ -19,6 +19,17 @@ export function useForms() {
   const { transport, mode } = useSession();
   return useQuery({ queryKey: [...m3Keys.forms, mode], retry, networkMode: "always", queryFn: () => transport.request<FormsResponse>("GET", "/forms") });
 }
+export function useToggleForm() {
+  const { transport, mode } = useSession();
+  const client = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    retry: false,
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+      transport.request("PATCH", `/forms/${encodeURIComponent(id)}`, { enabled }),
+    onSuccess: () => client.invalidateQueries({ queryKey: [...m3Keys.forms, mode] }),
+  });
+}
 export function useFormResponses(id: string | undefined) {
   const { transport, mode } = useSession();
   const interval = usePollWhileVisible(15_000);
@@ -33,13 +44,14 @@ export function useFormResponses(id: string | undefined) {
     },
   });
   const latestId = list.data?.pages[0]?.responses[0]?.id ?? null;
+  const enabled = list.data?.pages[0]?.enabled;
   useQuery({
-    queryKey: ["form-response-head", mode, id, latestId],
+    queryKey: ["form-response-head", mode, id, latestId, enabled],
     enabled: !!id && !!interval && list.isSuccess && list.data.pages.length === 1,
     retry: false, refetchInterval: interval,
     queryFn: async ({ signal }) => {
-      const head = await transport.request<{ id: string | null }>("GET", `/forms/${encodeURIComponent(id!)}/response-head`);
-      if (!signal.aborted && head.id !== latestId) {
+      const head = await transport.request<{ id: string | null; enabled?: boolean }>("GET", `/forms/${encodeURIComponent(id!)}/response-head`);
+      if (!signal.aborted && (head.id !== latestId || (head.enabled !== undefined && head.enabled !== enabled))) {
         await client.invalidateQueries({ queryKey: [...m3Keys.forms, mode] });
       }
       return head;

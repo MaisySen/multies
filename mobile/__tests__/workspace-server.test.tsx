@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { request } from "node:http";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react-native";
+import { Alert } from "react-native";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpTransport } from "@/api/transport";
 import type { Jar } from "@/lib/cookies";
@@ -68,6 +69,22 @@ local("signed-in HTTP requests populate the native directories and detail screen
     mockParams = params;
     await render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
     await screen.findByTestId(id, {}, { timeout: 12_000 });
+    if (id === "form-edit-studio") {
+      const prompt = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      try {
+        for (const label of ["Pause form", "Resume form"]) {
+          await fireEvent.press(await screen.findByText(label));
+          const action = prompt.mock.calls.at(-1)?.[2]?.find(button => button.text === label);
+          expect(action).toBeDefined();
+          await act(async () => { action?.onPress?.(); });
+          await screen.findByText(label === "Pause form" ? "Resume form" : "Pause form");
+          const live = await transport.request<{ enabled: boolean }>("GET", `/forms/${form.id}/response-head`);
+          expect(live.enabled).toBe(label === "Resume form");
+        }
+      } finally {
+        prompt.mockRestore();
+      }
+    }
     if (id === "contact-name") {
       expect(screen.getByTestId("contact-next-task")).toBeTruthy();
       await fireEvent.press(screen.getByTestId("toggle-contact-docs"));

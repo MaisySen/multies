@@ -9,7 +9,7 @@ import type { Deps } from "../../context";
 import { formSubmissions, formVersions, forms } from "../../db/schema";
 import { hmacSha256Hex, randomToken, safeEqual } from "../../lib/crypto";
 import { HttpError, notFound } from "../../lib/errors";
-import { canManageForm } from "./common";
+import { canManageForm, requireFormOpen } from "./common";
 import { assertWritable, recordWrite, type SuiteActor } from "../suite/common";
 import {
   evaluateFormGraph,
@@ -137,7 +137,9 @@ export async function createFormPaymentIntent(
     .get();
   if (!form) throw notFound("Form");
 
+  if (!form.enabled) throw notFound("Form");
   const definition = await loadAuthoritativeDefinition(deps, form);
+  requireFormOpen(definition.settings, form.submitCount, deps.now());
   const evaluated = evaluateFormGraph(definition, input.answers ?? {}, input.hidden ?? {});
   if (evaluated.submissionBlock) {
     throw new HttpError(422, "submission_blocked", evaluated.submissionBlock.message);

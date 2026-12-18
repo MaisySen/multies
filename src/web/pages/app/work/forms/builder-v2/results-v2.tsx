@@ -78,6 +78,7 @@ interface SubmissionRow {
 }
 
 interface ResponsesApiPayload {
+  enabled?: boolean;
   fields: Array<{ id: string; label: string; type: string }>;
   responses: SubmissionRow[];
   total: number;
@@ -248,15 +249,17 @@ export function FormResultsV2Panel({
   const watchNewest = subTab === "responses" && !selectedId && !offset && !searchQuery.trim() && !term && filterMode === "all";
   const latestId = responsesQuery.data?.responses[0]?.id ?? null;
   useQuery({
-    queryKey: ["forms-v2-response-head", formId, latestId],
+    queryKey: ["forms-v2-response-head", formId, latestId, responsesQuery.data?.enabled],
     enabled: watchNewest && responsesQuery.isSuccess,
     refetchInterval: 15_000,
     refetchOnWindowFocus: "always",
     retry: false,
     queryFn: async ({ signal }) => {
-      const head = await api.get<{ id: string | null }>(`/forms/${encodeURIComponent(formId)}/response-head`);
-      if (!signal.aborted && head.id !== latestId) {
+      const head = await api.get<{ id: string | null; enabled?: boolean }>(`/forms/${encodeURIComponent(formId)}/response-head`);
+      const changed = head.enabled !== undefined && head.enabled !== responsesQuery.data?.enabled;
+      if (!signal.aborted && (head.id !== latestId || changed)) {
         await Promise.all([
+          ...(changed ? [qc.invalidateQueries({ queryKey: ["form-v2", formId] })] : []),
           qc.invalidateQueries({ queryKey: ["forms-v2-responses", formId] }),
           qc.invalidateQueries({ queryKey: ["forms-v2-telemetry", formId] }),
           qc.invalidateQueries({ queryKey: ["forms"] }),
@@ -561,7 +564,9 @@ export function FormResultsV2Panel({
               <EmptyState
                 icon={<IconChart className="h-6 w-6" />}
                 title="No responses yet"
-                body="Share the published form to collect responses. Preview answers won’t appear here."
+                body={responsesQuery.data.enabled === false
+                  ? "This form is paused. Resume it to collect responses."
+                  : "Share the published form to collect responses. Preview answers won’t appear here."}
                 action={
                   onShare || onPreview ? (
                     <div className="flex flex-wrap items-center justify-center gap-2">

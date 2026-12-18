@@ -9,7 +9,7 @@ import { formSubmissions, forms, organizations } from "../../db/schema";
 import { randomToken } from "../../lib/crypto";
 import { HttpError, notFound } from "../../lib/errors";
 import { assertWritable, createdBy, iso, recordWrite, sortableId, type SuiteActor } from "./common";
-import { hashFormSenderIp, loadPublicFormBySlug } from "../forms/common";
+import { hashFormSenderIp, loadPublicFormBySlug, requireFormOpen } from "../forms/common";
 import { mappedLeadName } from "../forms/lead-name";
 import { createTask, getProject, parseAssignee, validateAssignee } from "./tasks";
 import { requireShield } from "../spam-shield";
@@ -242,7 +242,10 @@ export async function updateForm(deps: Deps, actor: SuiteActor, id: string, patc
     const nextFields = JSON.parse(set.fields ?? f.fields) as FormField[];
     set.routing = JSON.stringify(await normaliseRouting(deps, actor.orgId, nextFields, patch.routing !== undefined ? patch.routing : JSON.parse(f.routing || "[]")));
   }
-  checkTarget((set.target ?? f.target) as "task" | "contact" | "review", JSON.parse(set.fields ?? f.fields) as FormField[]);
+  // A link toggle does not change intake mapping. V2 forms can also accept phone-only leads.
+  if (patch.target !== undefined || patch.fields !== undefined) {
+    checkTarget((set.target ?? f.target) as "task" | "contact" | "review", JSON.parse(set.fields ?? f.fields) as FormField[]);
+  }
   await deps.db.update(forms).set(set).where(eq(forms.id, id));
   await recordWrite(deps, actor, { entityType: "form", entityId: id, op: "update", version: f.version + 1, verb: "form.updated" });
   return present(await formRow(deps, actor.orgId, id), deps.config.appUrl, featureOn(deps, "formsTd2", actor.orgId));
@@ -489,15 +492,7 @@ export async function submitForm(deps: Deps, slug: string, raw: Record<string, u
         throw new HttpError(401, "password_required", "Enter the form password to submit.");
       }
     }
-    if (v2Def.settings.closeAt) {
-      const closeMs = Date.parse(v2Def.settings.closeAt);
-      if (Number.isFinite(closeMs) && closeMs <= deps.now().getTime()) {
-        throw new HttpError(410, "form_closed", v2Def.settings.closedMessage || "This form is closed.");
-      }
-    }
-    if (typeof v2Def.settings.maxSubmissions === "number" && v2Def.settings.maxSubmissions > 0 && f.submitCount >= v2Def.settings.maxSubmissions) {
-      throw new HttpError(410, "form_closed", v2Def.settings.closedMessage || "This form has reached its submission limit.");
-    }
+    requireFormOpen(v2Def.settings, f.submitCount, deps.now());
     if (v2Def.settings.preventDuplicates) {
       const prior = await deps.db
         .select({ id: formSubmissions.id })

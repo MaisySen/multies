@@ -328,6 +328,7 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
       )}
       <MenuItem
         icon={<IconExternalLink />}
+        disabled={!f.enabled}
         onSelect={() => {
           window.open(f.url, "_blank", "noopener,noreferrer");
         }}
@@ -609,12 +610,12 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
                   <div className="flex min-w-0 items-center gap-2.5">
                     <Switch checked={f.enabled} disabled={!isAdmin} onChange={() => void toggle(f)} label={`Turn ${f.name} ${f.enabled ? "off" : "on"}`} />
-                    <CopyButton
+                    {f.enabled && <CopyButton
                       value={f.url}
                       context={f.name}
                       label={tr("forms.copy_link")}
                       className="h-7 pointer-coarse:min-h-11 bg-transparent px-2 max-sm:px-1.5 text-[12px] text-muted hover:bg-hover hover:text-fg"
-                    />
+                    />}
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     {plus && !calls && canManagePlus(f) && (
@@ -723,12 +724,12 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
                       )}
                     </>
                   )}
-                  <CopyButton
+                  {f.enabled && <CopyButton
                     value={f.url}
                     context={f.name}
                     label={tr("forms.copy_link")}
                     className="h-7 pointer-coarse:min-h-11 bg-transparent px-2 max-sm:px-1.5 text-[12px] text-muted hover:bg-hover hover:text-fg"
-                  />
+                  />}
                   {plus && !calls && canManagePlus(f) && (
                     <button
                       type="button"
@@ -1004,14 +1005,15 @@ export function PublicFormPage() {
   // TD7: brand, closed page, password gate and counts wrap whichever renderer the form uses.
   const inner = q.data && chat && !pro ? <main className="min-h-dvh bg-bg text-fg"><ChatForm slug={slug!} form={q.data as PublicFormData} embed={embed} /></main>
     : q.data && td2 ? <PublicFormTd2 slug={slug!} form={q.data as Td2PublicForm} oneAtATime={chat} embed={embed} />
-    : <ClassicPublicForm />;
+    : <ClassicPublicForm form={q.data} />;
   return q.data && slug ? <Td7Shell slug={slug} form={q.data}>{inner}</Td7Shell> : inner;
 }
 
-function ClassicPublicForm() {
+// The outer page owns the fetch. Mounting another observer here on a 404
+// retried the failed request and repeatedly switched the page to its skeleton.
+function ClassicPublicForm({ form: f }: { form?: PublicFormRow }) {
   const { slug } = useParams();
-  const q = usePublicForm(slug);
-  const shield = useShield("fplus", "/pub/forms/shield", !!q.data?.plus);
+  const shield = useShield("fplus", "/pub/forms/shield", !!f?.plus);
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [trap, setTrap] = useState("");
@@ -1020,7 +1022,6 @@ function ClassicPublicForm() {
   const opened = useRef(Date.now());
   // F13: no outside human check script runs on the form page (page policy is our own scripts only); the hidden trap
   // field, the timing check, the limits and the Forms plus shield stop spam.
-  const f = q.data;
   // R31: the same rules as the server (src/shared/form-logic.ts): hidden questions are skipped and never required.
   const logicFields = (f?.fields ?? []).map((x) => ({ ...x, required: !!x.required }));
   const shown = visibleFieldIds(logicFields, answers);
@@ -1033,7 +1034,7 @@ function ClassicPublicForm() {
     try {
       const sendable = Object.fromEntries(Object.entries(answers).filter(([k]) => shown.has(k)));
       // R93: with Forms plus, hidden values from the link and the spam shield ride along.
-      const hidden = q.data?.plus ? pickHidden(q.data.plus.hiddenFields, new URLSearchParams(window.location.search)) : undefined;
+      const hidden = f?.plus ? pickHidden(f.plus.hiddenFields, new URLSearchParams(window.location.search)) : undefined;
       const r = await shield.send(async (sh) => api.post<{ ok: boolean; message: string }>(`/public/forms/${slug}`, { ...td7Body(slug), answers: sendable, website: trap, elapsedMs: await formElapsedMs(opened.current), hidden, shield: sh ? { ...sh, hp: trap } : undefined }));
       setDone(r.message);
     } catch (e) {
@@ -1044,8 +1045,8 @@ function ClassicPublicForm() {
   return (
     <main className="min-h-dvh bg-bg px-4 py-10 text-fg">
       <div className="mx-auto max-w-lg">
-        {q.isPending ? <Skeleton className="h-64" /> : !f ? (
-          <Card className="p-8 text-center"><h1 className="text-lg font-semibold">This form isn't available</h1><p className="mt-1 text-[13px] text-muted">It may have been turned off.</p></Card>
+        {!f ? (
+          <Card className="p-8 text-center"><h1 className="text-lg font-semibold">This form isn't available</h1><p className="mt-1 text-[13px] text-muted">The link may be paused or no longer valid. Check with the person who shared it.</p></Card>
         ) : done ? (
           <Card className="p-8 text-center" data-testid="form-done"><h1 className="text-lg font-semibold">Sent</h1><p className="mt-2 text-[14px] text-muted">{done}</p></Card>
         ) : (

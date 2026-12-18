@@ -864,6 +864,7 @@ export function formsV2Routes() {
       return c.json({
         formId: res.form.id,
         slug: res.form.slug,
+        enabled: res.form.enabled,
         name: res.form.name,
         definition: res.definition,
         draftVersion: res.draftVersion,

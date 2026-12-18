@@ -11,6 +11,7 @@ import { EditorExit } from "../../editor-exit";
 import { useDialogs } from "@/web/components/ui/confirm";
 import { handleTabKeys } from "@/web/lib/tab-keys";
 import { useMediaQuery } from "@/web/lib/use-compact";
+import { useMe } from "@/web/lib/queries";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -65,12 +66,14 @@ import { ImportFormV2Modal } from "./import-modal";
 import { LogicDagSimulator } from "./logic-dag";
 import { OutlineRail } from "./outline-rail";
 import { FormResultsV2Panel } from "./results-v2";
+import { ResponseLimits } from "./response-limits";
 
 type StudioTab = "build" | "logic" | "connect" | "results";
 type CanvasMode = "document" | "slide";
 
 interface FormV2Payload {
   formId: string;
+  enabled: boolean;
   slug: string;
   name: string;
   definition: FormDefinitionV2;
@@ -160,6 +163,9 @@ export function FormStudioV2Page() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const qc = useQueryClient();
+  const role = useMe().data?.organization?.role;
+  const canToggle = role === "owner" || role === "admin";
+  const [changingLink, setChangingLink] = useState(false);
 
   const formQuery = useQuery({
     queryKey: ["form-v2", formId],
@@ -198,6 +204,7 @@ export function FormStudioV2Page() {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [limitsOpen, setLimitsOpen] = useState(false);
   const [fullPreviewOpen, setFullPreviewOpen] = useState(false);
   const [previewDevice, setPreviewDevice] = useState<"desktop" | "mobile">("desktop");
   const [previewResetKey, setPreviewResetKey] = useState(0);
@@ -358,7 +365,8 @@ export function FormStudioV2Page() {
       );
       setPublishedVersion(res.publishedVersion);
       setReviewBanner(null);
-      toast.success(`Published version v${res.publishedVersion}`);
+      toast.success(formQuery.data?.enabled === false ? "Published. The form link remains paused." : `Published version v${res.publishedVersion}`);
+      void qc.invalidateQueries({ queryKey: ["forms"] });
       void qc.invalidateQueries({ queryKey: ["form-v2-versions", formId] });
     } catch (err) {
       if (err instanceof ApiError && err.details && typeof err.details === "object" && "issues" in err.details) {
@@ -453,6 +461,31 @@ export function FormStudioV2Page() {
     toast.success("Exported form definition JSON");
   };
 
+  const toggleLink = async () => {
+    const current = formQuery.data;
+    if (!canToggle || !current || changingLink || publishing || savingRef.current) return;
+    const enabled = current.enabled === false;
+    if (!(await confirm({
+      title: enabled ? "Resume this form?" : "Pause this form?",
+      description: enabled
+        ? "The same link will work again. Closing dates and submission limits still apply."
+        : "People with the link won’t be able to submit. Existing responses and draft edits stay here.",
+      confirmLabel: enabled ? "Resume form" : "Pause form",
+    }))) return;
+    setChangingLink(true);
+    try {
+      await api.patch(`/forms/${encodeURIComponent(current.formId)}`, { enabled });
+      qc.setQueryData<FormV2Payload>(["form-v2", current.formId], prev => prev && { ...prev, enabled });
+      void qc.invalidateQueries({ queryKey: ["forms"] });
+      void qc.invalidateQueries({ queryKey: ["forms-v2-responses", current.formId] });
+      toast.success(enabled ? "Form link resumed" : "Form paused");
+    } catch (error) {
+      showError(error as Error);
+    } finally {
+      setChangingLink(false);
+    }
+  };
+
   const handleTrashForm = async () => {
     if (!formId || savingRef.current || publishing) return;
     if (!(await confirm({ title: "Move this form to Trash?", description: "People will no longer be able to respond. Unsaved edits will be lost.", confirmLabel: "Move to Trash", tone: "danger" }))) return;
@@ -513,8 +546,9 @@ export function FormStudioV2Page() {
     setPanel(compact ? "inspector" : null);
   };
 
-  const isPublishedLive = publishedVersion > 0 && !dirty && draftVersion <= publishedVersion;
-  const statusLabel = saving
+  const paused = meta.enabled === false;
+  const isPublishedLive = !paused && publishedVersion > 0 && !dirty && draftVersion <= publishedVersion;
+  const statusLabel = paused ? "Paused" : saving
     ? "Saving..."
     : isPublishedLive
       ? "Published"
@@ -745,6 +779,7 @@ export function FormStudioV2Page() {
             size="sm"
             variant="secondary"
             onClick={() => setShareOpen(true)}
+            disabled={paused || changingLink}
             className="text-xs"
             aria-label="Share"
             title="Share"
@@ -758,7 +793,7 @@ export function FormStudioV2Page() {
             size="sm"
             variant="primary"
             loading={publishing}
-            disabled={saving || !!conflictMsg || restoringVersion !== null}
+            disabled={saving || changingLink || !!conflictMsg || restoringVersion !== null}
             onClick={() => void handlePublish()}
             className="!bg-fg !text-bg shadow-xs hover:opacity-90"
             data-testid="studio-publish-btn"
@@ -779,8 +814,14 @@ export function FormStudioV2Page() {
             <MenuLabel>
               {collab.status === "connected"
                 ? `Multiplayer live (${collab.peerCount} ${collab.peerCount === 1 ? "editor" : "editors"})`
-                : `Draft v${draftVersion}${publishedVersion > 0 ? ` · Live v${publishedVersion}` : ""}`}
+                : `Draft v${draftVersion}${publishedVersion > 0 ? ` · Published v${publishedVersion}` : ""}`}
             </MenuLabel>
+            <MenuItem icon={<IconSliders />} onSelect={() => setLimitsOpen(true)}>Response limits</MenuItem>
+            {canToggle && (
+              <MenuItem disabled={changingLink || saving || publishing} onSelect={() => void toggleLink()}>
+                {paused ? "Resume form" : "Pause form"}
+              </MenuItem>
+            )}
             <MenuItem
               icon={<IconUndo />}
               disabled={undoStack.length === 0}
@@ -807,6 +848,14 @@ export function FormStudioV2Page() {
           </Menu>
         </div>
       </header>
+
+      {paused && (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-warn-soft px-4 py-2 text-sm text-warn" role="status">
+          <span>Form paused. The link is off until you resume it.</span>
+          {canToggle && <Button size="sm" variant="secondary" className="max-sm:min-h-11" loading={changingLink}
+            disabled={saving || publishing} onClick={() => void toggleLink()}>Resume form</Button>}
+        </div>
+      )}
 
       {/* Quiet Alert Banners (Import Review, Draft Conflict, Publish Issues) */}
       {(reviewBanner || conflictMsg || publishIssues.length > 0) && (
@@ -1063,7 +1112,7 @@ export function FormStudioV2Page() {
               onEditQuestion={editQuestion}
               formId={formId}
               definition={definition}
-              onShare={() => setShareOpen(true)}
+              onShare={paused || changingLink ? undefined : () => setShareOpen(true)}
               onPreview={() => setFullPreviewOpen(true)}
             />
           </div>
@@ -1079,6 +1128,17 @@ export function FormStudioV2Page() {
         onUndo={handleUndo}
         onDefinitionUpdated={(next) => commitDefinition(next)}
       />
+
+      <SlideOverDrawer open={limitsOpen} onClose={() => setLimitsOpen(false)} size="md"
+        title="Response limits" description="The form closes when it reaches either limit. Clear both limits to remove them."
+        testId="response-limits-drawer">
+        <div className="grid min-w-0 gap-5">
+          <ResponseLimits settings={definition.settings}
+            onChange={settings => commitDefinition({ ...definition, settings })} />
+          <p className="text-sm text-muted">Publish your changes to update the live form. Paused links stay paused.</p>
+          <Button size="sm" className="min-h-11 justify-self-end" onClick={() => setLimitsOpen(false)}>Done</Button>
+        </div>
+      </SlideOverDrawer>
 
       {/* VERSION HISTORY SLIDE-OVER */}
       <SlideOverDrawer

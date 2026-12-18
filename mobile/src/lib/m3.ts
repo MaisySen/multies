@@ -12,7 +12,7 @@ export interface GoalsResponse { goals: Goal[]; summary?: { goals: number; progr
 
 export interface Form { id: string; name: string; description: string | null; url: string; enabled: boolean; submitCount: number; lastSubmitAt: string | null }
 export interface FormsResponse { forms: Form[] }
-export interface FormResponses { fields: { id: string; label: string; type: string }[]; responses: { id: string; contactId?: string | null; reviewContactId?: string | null; answers: Record<string, unknown>; createdAt: string }[]; total: number }
+export interface FormResponses { enabled?: boolean; fields: { id: string; label: string; type: string }[]; responses: { id: string; contactId?: string | null; reviewContactId?: string | null; answers: Record<string, unknown>; createdAt: string }[]; total: number }
 
 export interface Automation { id: string; name: string; trigger: string; action: string; enabled: boolean; runCount: number; lastRunAt: string | null; lastError: string | null }
 export interface AutomationsResponse { automations: Automation[] }

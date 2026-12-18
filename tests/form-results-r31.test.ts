@@ -142,11 +142,13 @@ describe("form results", () => {
     const form = await makeForm();
     const org = (await ctx.db.select({ orgId: forms.orgId }).from(forms).where(eq(forms.id, form.id)).get())!.orgId;
     const head = `/api/forms/${form.id}/response-head`;
-    expect((await c.get(head)).body).toEqual({ id: null });
+    expect((await c.get(head)).body).toEqual({ id: null, enabled: true });
     await seed(form.id, org, 3);
-    expect((await c.get(head)).body).toEqual({ id: "fsb_000002" });
+    expect((await c.get(head)).body).toEqual({ id: "fsb_000002", enabled: true });
+    expect((await c.patch(`/api/forms/${form.id}`, { enabled: false })).status).toBe(200);
+    expect((await c.get(`/api/forms/${form.id}/responses`)).body.enabled).toBe(false);
     await ctx.db.update(formSubmissions).set({ deletedAt: new Date() }).where(eq(formSubmissions.id, "fsb_000002"));
-    expect((await c.get(head)).body).toEqual({ id: "fsb_000001" });
+    expect((await c.get(head)).body).toEqual({ id: "fsb_000001", enabled: false });
     const other = new Client(ctx.app);
     await other.signup("check-head@example.org");
     expect((await other.get(head)).status).toBe(404);

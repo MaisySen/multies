@@ -320,6 +320,21 @@ describe("Forms v2 post-submit actions", () => {
 });
 
 describe("Forms v2 Stripe Connect payments", () => {
+  it("rejects paused, expired and full forms before attempting payment", async () => {
+    const ctx = await setup();
+    const checkout = (formId: string) => createFormPaymentIntent(ctx.deps, { formId, answers: {} });
+    await seedForm(ctx, "paused", makeDefinition(), { enabled: false });
+    await expect(checkout("paused")).rejects.toMatchObject({ status: 404 });
+    await seedForm(ctx, "expired", makeDefinition({
+      settings: { ...DEFAULT_SETTINGS_V2, closeAt: ctx.deps.now().toISOString(), closedMessage: "Registration ended" },
+    }));
+    await expect(checkout("expired")).rejects.toMatchObject({ code: "form_closed", message: "Registration ended" });
+    await seedForm(ctx, "full", makeDefinition({
+      settings: { ...DEFAULT_SETTINGS_V2, maxSubmissions: 1 },
+    }), { submitCount: 1 });
+    await expect(checkout("full")).rejects.toMatchObject({ code: "form_closed" });
+  });
+
   it("does not start checkout for a branch where submission is blocked", async () => {
     const ctx = await setup();
     await seedForm(ctx, "frm_blocked", makeDefinition({

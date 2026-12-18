@@ -63,6 +63,74 @@ async function createForm(page: Page, layout = "page", allowSaveResume = false, 
   return { api, id: form.id, slug: form.url.split("/f/")[1] };
 }
 
+test("pause and resume preserve the same published link and responses", async ({ page, context }) => {
+  const { id, slug } = await createForm(page);
+  const guest = await context.newPage();
+  await guest.goto("/f/" + slug);
+  await guest.getByRole("textbox", { name: /Your name/ }).fill("Rowan QA");
+  await guest.getByText("Growth", { exact: true }).click();
+  await guest.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect.poll(async () => (await (await page.request.get("/api/forms/" + id + "/responses")).json()).total).toBe(1);
+  await page.goto("/app/forms/" + id + "/edit?tab=results");
+  await page.getByTestId("studio-overflow-menu").click();
+  await page.getByText("Pause form", { exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Pause form" }).click();
+  await expect(page.getByTestId("version-pill")).toHaveText("Paused");
+  await expect(page.getByTestId("studio-share-btn")).toBeDisabled();
+  await expect(page.getByText("Rowan QA", { exact: true }).first()).toBeVisible();
+  let unavailableReads = 0;
+  guest.on("request", request => {
+    if (new URL(request.url()).pathname === "/api/public/forms/" + slug) unavailableReads++;
+  });
+  await guest.reload();
+  await expect(guest.getByText("This form isn't available")).toBeVisible();
+  await expect(guest.getByRole("textbox")).toHaveCount(0);
+  await shot(guest, "paused-link");
+  expect(unavailableReads).toBe(1);
+  await page.getByRole("button", { name: "Resume form" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Resume form" }).click();
+  await expect(page.getByTestId("studio-share-btn")).toBeEnabled();
+  await guest.reload();
+  await expect(guest.getByRole("textbox", { name: /Your name/ })).toBeVisible();
+  expect((await (await page.request.get("/api/forms/" + id + "/responses")).json()).total).toBe(1);
+});
+
+test.describe("Sydney closing time", () => {
+  test.use({ timezoneId: "Australia/Sydney" });
+  test("published limits keep the local time and close an already open page at the deadline", async ({ page, context }) => {
+    const { id, slug, api } = await createForm(page);
+    await page.goto("/app/forms/" + id + "/edit");
+    async function limits() {
+      await page.getByTestId("studio-overflow-menu").click();
+      await page.getByText("Response limits", { exact: true }).click();
+    }
+    await limits();
+    const date = page.getByLabel("Close form on date (optional)");
+    await date.fill("2031-01-10T17:30");
+    await expect(date).toHaveValue("2031-01-10T17:30");
+    await page.getByLabel("Maximum submissions (optional)").fill("25");
+    await page.getByLabel("Closed message").fill("Workshop registration ended");
+    await shot(page, "limits-phone");
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(page.getByTestId("studio-publish-btn")).toBeEnabled();
+    const publish = page.waitForResponse(r => r.url().endsWith(api + "/publish"));
+    await page.getByTestId("studio-publish-btn").click();
+    expect((await publish).status()).toBe(200);
+    const stored = await (await page.request.get(api + "?which=published")).json();
+    expect(stored.definition.settings).toMatchObject({ closeAt: "2031-01-10T06:30:00.000Z", maxSubmissions: 25 });
+    await page.reload();
+    await limits();
+    await expect(date).toHaveValue("2031-01-10T17:30");
+    const guest = await context.newPage();
+    await guest.clock.install({ time: new Date("2031-01-10T06:29:00Z") });
+    await guest.goto("/f/" + slug);
+    await expect(guest.getByRole("textbox", { name: /Your name/ })).toBeVisible();
+    await guest.clock.fastForward(61_000);
+    await expect(guest.getByTestId("v2-form-closed")).toContainText("Workshop registration ended");
+    await expect(guest.getByRole("button", { name: "Submit" })).toHaveCount(0);
+  });
+});
+
 test("Studio controls fit on phones and tablets, preview is isolated, failed autosave protects navigation", async ({ page }) => {
   const { api, id } = await createForm(page, "one_at_a_time");
   const responses: string[] = [];
@@ -230,7 +298,7 @@ test("opt-in name-only intake updates open results without merging people who sh
   await page.getByTestId("studio-tab-results").click();
   await expect(page.getByText("No responses yet", { exact: true })).toBeVisible();
   const head = "/api/forms/" + id + "/response-head";
-  expect(await (await page.request.get(head)).json()).toEqual({ id: null });
+  expect(await (await page.request.get(head)).json()).toEqual({ id: null, enabled: true });
   const guest = await browser.newPage({ baseURL, viewport: { width: 375, height: 812 }, hasTouch: true });
   try {
     for (const plan of ["Starter", "Growth"]) {
@@ -244,7 +312,7 @@ test("opt-in name-only intake updates open results without merging people who sh
     await expect(table.getByText("Workshop QA", { exact: true })).toHaveCount(2, { timeout: 23_000 });
     await expect(page.getByTestId("results-filter-all")).toHaveText("All (2)");
     const { responses } = await (await page.request.get("/api/forms/" + id + "/responses")).json();
-    expect(await (await page.request.get(head)).json()).toEqual({ id: responses[0].id });
+    expect(await (await page.request.get(head)).json()).toEqual({ id: responses[0].id, enabled: true });
     expect(responses[0].contactId).toBeTruthy();
     expect(responses[1].contactId).toBeTruthy();
     expect(responses[0].contactId).not.toEqual(responses[1].contactId);

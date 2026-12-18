@@ -146,7 +146,7 @@ function present(s: typeof formSubmissions.$inferSelect & { contactId: string | 
 /** One form lookup and the newest visible response ID. No answers, totals,
  * CRM joins or signed links are needed to detect an arrival. */
 export async function newestResponse(deps: Deps, orgId: string, id: string) {
-  const row = await deps.db.select({ id: formSubmissions.id }).from(forms)
+  const row = await deps.db.select({ id: formSubmissions.id, enabled: forms.enabled }).from(forms)
     .leftJoin(formSubmissions, and(eq(formSubmissions.formId, forms.id),
       eq(formSubmissions.orgId, orgId), isNull(formSubmissions.deletedAt)))
     .where(and(eq(forms.orgId, orgId), eq(forms.id, id), isNull(forms.deletedAt)))
@@ -157,7 +157,7 @@ export async function newestResponse(deps: Deps, orgId: string, id: string) {
 
 /** One page of responses, newest first unless sorted by a question (sort: "createdAt" or a field id). */
 export async function formResponses(deps: Deps, orgId: string, formId: string, q: ResponsesQuery = {}) {
-  const { fields: allFields } = await formFor(deps, orgId, formId);
+  const { row, fields: allFields } = await formFor(deps, orgId, formId);
   const fields = allFields.filter((x) => !isLayout(x.type)); // TD2: layout blocks take no answer
   const limit = Math.max(1, Math.min(200, Math.floor(q.limit ?? 50)));
   const offset = Math.max(0, Math.floor(q.offset ?? 0));
@@ -179,7 +179,7 @@ export async function formResponses(deps: Deps, orgId: string, formId: string, q
   );
   return {
     fields: fields.map((f) => ({ id: f.id, label: f.label, type: f.type })),
-    responses, total: Number(total?.n ?? 0), limit, offset,
+    responses, total: Number(total?.n ?? 0), limit, offset, enabled: row.enabled,
     // TD2: each response's files and signatures (names and sizes only; bytes open through the signed in file path).
     ...(featureOn(deps, "formsTd2", orgId) ? { files: await filesFor(deps, orgId, formId, rows.map((r) => r.id)) } : {}),
   };

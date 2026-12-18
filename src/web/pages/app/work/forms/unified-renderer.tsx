@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { api, ApiError, errorMessage } from "@/web/lib/api";
+import { formClosure } from "@/shared/form-availability";
 import { formElapsedMs, useShield } from "@/web/lib/use-shield";
 import { Logo } from "@/web/components/logo";
 import { Button } from "@/web/components/ui/button";
@@ -713,24 +714,30 @@ function FormSession({
     reached: new Set(),
   });
 
-  // Closed-form evaluation
-  const isFormClosed = useMemo(() => {
-    if (isClosedProp) return true;
-    if (previewMode) return false;
-    if (settings.closeAt) {
-      const closeTs = Date.parse(settings.closeAt);
-      if (Number.isFinite(closeTs) && Date.now() >= closeTs) return true;
-    }
-    if (
-      typeof settings.maxSubmissions === "number" &&
-      settings.maxSubmissions > 0 &&
-      typeof submitCount === "number" &&
-      submitCount >= settings.maxSubmissions
-    ) {
-      return true;
-    }
-    return false;
-  }, [isClosedProp, previewMode, settings.closeAt, settings.maxSubmissions, submitCount]);
+  const [closedOnServer, setClosedOnServer] = useState<string | null>(null);
+  const [, refreshDeadline] = useState(0);
+  const isFormClosed = !!isClosedProp || (!previewMode && (!!closedOnServer ||
+    formClosure(settings, submitCount ?? 0, Date.now()) !== null));
+  // A respondent may leave the page open past a deadline. Avoid a polling loop
+  // and recheck on tab return in case the browser suspended background timers.
+  useEffect(() => {
+    if (previewMode || !settings.closeAt || isFormClosed || submittedResult) return;
+    const end = Date.parse(settings.closeAt);
+    if (!Number.isFinite(end)) return;
+    let timer: number;
+    const check = () => {
+      window.clearTimeout(timer);
+      const delay = end - Date.now();
+      if (delay <= 0) refreshDeadline(n => n + 1);
+      else timer = window.setTimeout(check, Math.min(delay, 2_147_483_647));
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [settings.closeAt, previewMode, isFormClosed, submittedResult]);
 
   // Reduced motion listener
   useEffect(() => {
@@ -1110,7 +1117,11 @@ function FormSession({
         }
         return true;
       } catch (err) {
-        if (err instanceof ApiError && err.fields && Object.keys(err.fields).length > 0) {
+        if (err instanceof ApiError && err.status === 404) {
+          setClosedOnServer("This form is no longer available. Check with the person who shared it.");
+        } else if (err instanceof ApiError && err.code === "form_closed") {
+          setClosedOnServer(err.message);
+        } else if (err instanceof ApiError && err.fields && Object.keys(err.fields).length > 0) {
           setErrors(err.fields);
           revealQuestion(err.fields);
           for (const fieldId of Object.keys(err.fields)) {
@@ -1833,7 +1844,7 @@ function FormSession({
       </div>
       {!urlOptions.hideHeaders && <h1 className="text-2xl font-semibold tracking-tight">{formTitle}</h1>}
       <p className="mx-auto max-w-prose whitespace-pre-wrap text-[15px] leading-relaxed opacity-75" role="status">
-        {settings.closedMessage?.trim() || "This form is no longer accepting responses."}
+        {closedOnServer || settings.closedMessage?.trim() || "This form is no longer accepting responses."}
       </p>
     </div>
   );
@@ -2021,6 +2032,8 @@ function FormSession({
   };
 
   const renderFormBody = () => {
+    if (submittedResult) return renderCompletedView();
+    if (isFormClosed) return renderClosedView();
     if (isPasswordLocked) {
       return (
         <form
@@ -2069,13 +2082,6 @@ function FormSession({
         </form>
       );
     }
-    if (isFormClosed) {
-      return renderClosedView();
-    }
-    if (submittedResult) {
-      return renderCompletedView();
-    }
-
     // Chat conversational layout
     if (settings.layout === "chat") {
       const historySteps = pages.slice(0, clampedStep);

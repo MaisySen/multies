@@ -46,6 +46,7 @@ jest.mock("@/lib/docs-queries", () => ({
   ] } }),
 }));
 jest.mock("@/lib/m3-queries", () => ({
+  useToggleForm: () => ({ isPending: false }),
   useFormResponses: () => ({
     refetch: mockRefresh,
     data: { pages: [{
@@ -166,6 +167,7 @@ it("searches descriptions, recovers from an empty result and hands off to Forms"
 
 it("opens older responses, discloses long and repeated-label answers, and hands editing to the signed-in web route", async () => {
   await render(<FormResponsesScreen />);
+  expect(screen.queryByTestId("form-toggle")).toBeNull();
   expect(screen.getByText("Red, Blue")).toBeTruthy();
   expect(screen.getByText("false")).toBeTruthy();
   expect(screen.queryByText("Final note")).toBeNull();

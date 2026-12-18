@@ -2,7 +2,34 @@
 
 18 December 2026 · Windows Chrome and Samsung Galaxy A12 (SM-A127F, Android 13) · local branch `agent/multies-ux-dec18`
 
-## Follow-up field test
+## Signed-in comparison and final device run
+
+This section supersedes the sign-in and cleanup items in the earlier rounds. The comparison used regular accounts, synthetic records and unshared QA links. The local Multies server ran with demo mode disabled. No customer messages were sent.
+
+| Workflow | Direct observation |
+| --- | --- |
+| Create and publish | Built a new form with required name and email in each signed-in account. Published both, checked blank responses and malformed email, then sent one valid synthetic response per product. Both owner dashboards showed one completed response. |
+| Typeform | Mobile preview switched to the phone view. On the published page an invalid email returned focus to that field and showed a message. The webhook needed an explicit switch to activate after saving. The delivery showed HTTP 200 and both submitted values. The responses table supported search, filters, exports and tags. At 390 pixels, the row showed email and date. Tapping the row opened both answers. Manual closure was available. The tested account required an upgrade for a scheduled close, cap and custom message. |
+| Tally | Inserted both fields using slash commands. The error summary counted down from two to one and focused the invalid field. The delivery log showed HTTP 200, both values and no retries. The owner saw one completed submission and no partials. At 390 pixels the 721-pixel table put the email column beyond the initial viewport. Close date, maximum submissions and closed message controls were visible. |
+| Multies | Mobile results cards showed both short fields without horizontal scrolling. A published form preserved a Sydney summer close time through reload and closed an already open respondent tab on schedule. A separate pause test retained the existing response, disabled sharing and restored the original link on resume. |
+| Physical Android | On the Galaxy A12 a separately signed native Android release build used a disposable account with local email authentication over USB. Opened More, Forms and a new two-question form. A browser submission appeared in the open native list without a refresh. Pausing on the phone blocked the browser link. Resuming restored both fields and the Send button. The phone retained exactly one response. The isolated package and its USB mapping were removed. |
+
+### Findings fixed in the final round
+
+- A paused public link could cause a repeated fetch on every mount. One browser run logged 1,943 unsuccessful reads of the same public form endpoint in about five seconds. The outer page now owns the request. The regression requires one read, a stable message and no inputs.
+- Response limits are accessible from More form actions in Studio. The closing time uses the time zone of the editing device and preserves the selected instant through daylight saving. The test verified that 17:30 on 10 January 2031 in Sydney round-trips as 06:30 UTC.
+- A deadline or response cap now blocks checkout before a payment intent can be created. This was verified in service tests. No real payment was made.
+- Owners and admins can pause and resume the link in Studio and the native response screen. A paused form keeps its responses and draft state. A link toggle leaves contact intake mapping alone.
+
+### Verification and cleanup
+
+All 24 distinct editor journeys passed across the runs. One assertion initially expected just a response ID. It now also checks the link state. Its rerun and both new journeys passed. All 99 tests across 12 server and shared suites and 42 tests across five native suites passed. The native run included HTTP requests against the regular local app and used forced Jest exit. Root and mobile TypeScript checks, focused ESLint, the web build and the Android build passed. Mobile lint reported 42 warnings and no errors.
+
+Verified both closed competitor links in fresh browser tabs. Typeform's test endpoint is off. The temporary Tally endpoint was removed. Both closed forms and one synthetic response per form remain for review. The approved Privyr form and two synthetic clients were deleted and their absence verified. The supplied reference packages were used for navigation and feature comparisons only.
+
+This measures specific workflows. It does not establish a product-wide ranking. No iPhone was attached. Production push, production mobile sign-in, provider reauthorization and deployment remain outside the verified results.
+
+## Earlier follow-up field test
 
 The second round used the regular Multies server with demo mode off, disposable accounts and synthetic records. The fixes are local. The following results update the initial findings below.
 
