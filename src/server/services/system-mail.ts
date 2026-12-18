@@ -40,6 +40,8 @@ export interface SystemEmail {
   element?: ReactElement;
   /** Org the email is about, for the delivery log. */
   orgId?: string;
+  /** Short-lived verification challenges should not turn into stale queued email. */
+  retry?: boolean;
   /**
    * PRIV1b (P37): mail that can take over an account (password reset, email confirmation, invitation, account deleted).
    * Delivered inside the platform only to a mailbox at exactly that address, never through an alias or a catch all
@@ -151,6 +153,7 @@ export async function sendSystemEmail(deps: Deps, e: SystemEmail): Promise<Syste
     return { delivered: res.status === "sent", via: "provider", detail: res.detail };
   } catch (err) {
     if (!(err instanceof OutboundError) || err.retryable) {
+      if (e.retry === false) return { delivered: false, via: "provider" };
       // Provider unavailable: retry from the job queue so the person still gets it.
       await enqueue(deps, "system-mail.send", { to, subject: e.subject, text, html, messageId, orgId: e.orgId ?? null }, { orgId: e.orgId ?? null, delayMs: 30_000, maxAttempts: 6 });
       return { delivered: false, via: "provider", detail: "Delayed: the email provider is unavailable right now. It will be retried automatically." };

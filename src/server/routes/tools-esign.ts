@@ -37,7 +37,7 @@ import { PUBLIC_HEADERS, attachmentDisposition, esc, formToken, gateP2, publicOn
 import { SIGN_PAGE_JS, VERIFY_PAGE_JS } from "../services/tools/sign-page-script";
 import { TOOLS_UPLOAD_HEADER } from "./tools";
 import { ESIGN_NOTE, SIGN_BULK_MAX, SIGN_MAX_SIGNERS, type SignField } from "@/shared/share-sign";
-import { BULK_MAX_ROWS, bulkSend, checkCode, deleteTemplate, eventCtx, isVerified, listTemplates, maskEmail, parseList, recordJson, saveTemplate, sendCode, sendFromTemplate, verifyByHash } from "../services/tools/esign-v2";
+import { BULK_MAX_ROWS, bulkSend, checkCode, deleteTemplate, eventCtx, hasActiveCode, isVerified, listTemplates, maskEmail, parseList, recordJson, saveTemplate, sendCode, sendFromTemplate, verifyByHash } from "../services/tools/esign-v2";
 import { featureOn } from "../services/console/flags"; // OPS1 feature flags (esignV2: the platform wide value)
 
 const Field = z.object({ signer: z.number().int().min(0).max(SIGN_MAX_SIGNERS - 1).default(0), kind: z.enum(["signature", "initials", "date", "text", "checkbox"]), page: z.number().int().min(1).max(500), x: z.number().finite(), y: z.number().finite(), w: z.number().finite().positive(), h: z.number().finite().positive(), label: z.string().max(40).optional() });
@@ -157,6 +157,8 @@ function message(title: string, text: string) {
 
 const dateText = (ms: number | null) => (ms ? new Date(ms).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" }) + " UTC" : "");
 
+const inactiveLinkHelp = "Open the most recent email for this request. A reminder replaces earlier links. If the latest link still doesn't work, ask the sender to check the request.";
+
 async function signerPage(c: Context<AppEnv>, v: SignerView, token: string) {
   const { r, s } = v;
   if (v.state === "signed") {
@@ -165,23 +167,29 @@ async function signerPage(c: Context<AppEnv>, v: SignerView, token: string) {
     return message("You have signed", `You signed ${r.title} on ${dateText(s.signed_at)}. ${r.status === "completed" ? "Everyone has signed. The signed copy was emailed to you." : allSigned ? "Everyone has signed. The signed copy is on its way to your email." : "When everyone has signed, the signed copy is emailed to you."}`);
   }
   if (v.state === "declined") return message("You declined to sign", `You declined to sign ${r.title}. ${v.sender || "The sender"} has been told.`);
-  if (v.state === "closed") return message("This signing link is no longer active", r.status === "cancelled" ? "The request was cancelled by the sender." : r.status === "completed" ? "Everyone has signed already." : "Ask the person who sent it for a new one.");
+  if (v.state === "closed") return message("This signing link is no longer active",
+    r.status === "cancelled" ? "The request was cancelled by the sender."
+      : r.status === "completed" ? "Everyone has signed already."
+        : r.status === "expired" ? "The signing request expired. Ask the sender for a new request."
+          : r.status === "declined" ? "A signer declined this request." : inactiveLinkHelp);
   if (v.state === "waiting_turn") return message("Not your turn yet", `${r.title} is signed in order. You will get an email when it is your turn.`);
   const fields = fieldsFor(v);
   const ft = await formToken(c, "sign", s.token_hash!);
   // R107: a v2 request first confirms the signer by a code to their email (bound to this link).
-  const verified = !r.v2 || isVerified(s, c.var.deps.now().getTime());
+  const now = c.var.deps.now().getTime();
+  const verified = !r.v2 || isVerified(s, now);
   if (!verified) {
+    const codeActive = hasActiveCode(s, now);
     return shell(`Sign ${r.title}`, `<div class="card" id="idv-app" data-ft="${ft}">
 <p class="muted small">${v.workspace ? `${esc(v.workspace)}: ` : ""}${esc(v.sender || "Someone")} asks you to sign</p>
 <h1>${esc(r.title)}</h1>
 <ol class="steps" aria-label="Steps"><li aria-current="step">Confirm it is you</li><li>Read</li><li>Sign</li></ol>
 <h2>Confirm it is you</h2>
-<p>We will email a 6 digit code to ${esc(maskEmail(s.email))}. It works once, for 10 minutes.</p>
-<div class="row"><button type="button" id="code-send">Email me a code</button></div>
-<div id="code-box" class="hidden"><label for="code">Code from the email</label><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*">
+<p>We will email a 6 digit code to ${esc(maskEmail(s.email))}. It works once for up to 10 minutes, while the request is open.</p>
+<div class="row"><button type="button" id="code-send"${codeActive ? ' class="hidden"' : ""}>Email me a code</button></div>
+<div id="code-box"${codeActive ? "" : ' class="hidden"'}><label for="code">Code from the email</label><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*">
 <div class="row"><button type="button" id="code-check">Confirm</button><button type="button" class="sec" id="code-again">Send a new code</button></div></div>
-<p id="status" class="muted" role="status" aria-live="polite"></p>
+<p id="status" class="muted" role="status" aria-live="polite">${codeActive ? "Enter the most recent code. If it hasn't arrived, check your spam folder or request a new one." : ""}</p>
 <p class="note">${esc(ESIGN_NOTE)} The code shows the document is signed by the person it was sent to.</p>
 </div>`, true);
   }
@@ -228,7 +236,7 @@ export function esignPublicRoutes() {
   const posts = new RateLimiter(20, 60_000);
   const checks = new RateLimiter(20, 60_000);
   const tooMany = (c: Context<AppEnv>) => c.html(message("Too many requests", "Try again in a minute."), 429, { ...PUBLIC_HEADERS, "retry-after": "60" });
-  const gone = (c: Context<AppEnv>) => c.html(message("This signing link is no longer active", "Ask the person who sent it for a new one."), 404, PUBLIC_HEADERS);
+  const gone = (c: Context<AppEnv>) => c.html(message("This signing link is no longer active", inactiveLinkHelp), 404, PUBLIC_HEADERS);
   return new Hono<AppEnv>()
     .get("/_/sign.js", () => new Response(SIGN_PAGE_JS, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" } }))
     // R107: anyone holding a signed copy can check it; the PDF is hashed in the browser and only the hash is sent.
@@ -281,7 +289,7 @@ export function esignPublicRoutes() {
       if (!publicOn(c, "esign")) return c.json({ message: "This signing link is no longer active." }, 404);
       if (!posts.take(c.var.ip)) return c.json({ message: "Too many requests. Try again in a minute." }, 429);
       const v = await findSigner(c.var.deps, c.req.param("token"));
-      if (!v) return c.json({ message: "This signing link is no longer active." }, 404);
+      if (!v) return c.json({ message: inactiveLinkHelp }, 404);
       const body = (await c.req.json().catch(() => null)) as { ft?: string; action?: string; images?: unknown; reason?: unknown; code?: unknown; consent?: unknown; tz?: unknown } | null;
       if (!body || !v.s.token_hash || !(await publicPostOk(c, "sign", v.s.token_hash, typeof body.ft === "string" ? body.ft : null))) return c.json({ message: "Request blocked. Open the link again." }, 403);
       const country = countryOf(c.req.raw.headers);
@@ -290,8 +298,8 @@ export function esignPublicRoutes() {
       if (body.action === "code_send" || body.action === "code_check") {
         if (!v.r.v2) return c.json({ message: "This link does not use a code." }, 400);
         const res = body.action === "code_send" ? await sendCode(c.var.deps, v, { ...ctx, ipCountry: country } as typeof ctx) : await checkCode(c.var.deps, v, body.code, ctx);
-        if (res.ok) return c.json({ ok: true, message: res.message ?? null });
-        return c.json({ message: res.message }, (res.status ?? 400) as 400, res.retryAfter ? { "retry-after": String(res.retryAfter) } : undefined);
+        if (res.ok) return c.json({ ok: true, message: res.message ?? null, canEnterCode: res.canEnterCode });
+        return c.json({ message: res.message, canEnterCode: res.canEnterCode }, (res.status ?? 400) as 400, res.retryAfter ? { "retry-after": String(res.retryAfter) } : undefined);
       }
       if (body.action === "decline") {
         if (v.r.v2 && !isVerified(v.s, c.var.deps.now().getTime())) return c.json({ message: "Confirm it is you with the code we email you first." }, 403);

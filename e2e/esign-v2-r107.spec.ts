@@ -8,8 +8,8 @@ import { join } from "node:path";
  * link, used and wrong codes, templates for a member vs an admin, and the public check page; shots at 1280 and
  * 390 in light, dark and Forest with axe. Local only: SIGN_E2E=1 E2E_BASE_URL=http://localhost:PORT, the server
  * started with Tools on (TOOLS_FEATURES share,esign, ESIGN_V2 on), DOC_ENGINE_URL at e2e/support/sign-engine.mjs,
- * and SIGN_OUTBOX naming the server's OUTBOX_DIR (codes and links are read from the local outbox; every address
- * is an example.com one and nothing leaves the machine).
+ * and SMTP_HOST=127.0.0.1 / SMTP_PORT pointing at e2e/support/sign-mail-capture.mjs. SIGN_OUTBOX points at
+ * that receiver's capture directory. The LogOutbound driver doesn't deliver codes and must not be used for this test.
  */
 test.skip(process.env.SIGN_E2E !== "1", "needs a local server with Tools on and the stand in engine");
 test.describe.configure({ mode: "serial" });
@@ -101,6 +101,22 @@ async function verifyCode(page: Page, email: string) {
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page.locator("#sign-app")).toBeVisible({ timeout: 10_000 });
 }
+
+test("Signing QA: enter a code after refreshing the signer page", async ({ page }) => {
+  await signUp(page.request, `sender-reload-${Date.now()}@example.com`, "Sam Sender", "Sign Code Reload");
+  const { bob } = await send(page.request, "any");
+  await expect.poll(() => linksTo(bob).length).toBe(1);
+  await page.goto(linksTo(bob)[0]);
+  await page.getByRole("button", { name: "Email me a code" }).click();
+  await expect(page.locator("#code")).toBeVisible();
+  await expect.poll(() => codeTo(bob)).toMatch(/^\d{6}$/);
+  await page.reload();
+  await expect(page.locator("#code")).toBeVisible();
+  await page.locator("#code").fill(codeTo(bob));
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(page.locator("#sign-app")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign", exact: true })).toBeDisabled();
+});
 
 test("signer flow in order: code, consent, fields; the next signer only after; finished copy checks out on the check page", async ({ page, browser, baseURL }) => {
   await signUp(page.request, `sender-${Date.now()}@example.com`, "Sam Sender", "Sign Test Co");

@@ -11,6 +11,7 @@ import { zipSync, strToU8 } from "fflate";
 import { eq, sql } from "drizzle-orm";
 import { makeTestApp, Client } from "./helpers";
 import { messages, users, members, sessions, mailboxAccess } from "@/server/db/schema";
+import { OutboundError } from "@/server/services/mail/outbound";
 import { MemoryToolFileStore } from "@/server/services/tools/p2-bindings";
 import { runSignPass } from "@/server/services/tools/esign";
 import { CODE_MAX_PER_HOUR, CODE_MAX_TRIES, CODE_MIN_GAP_MS, CODE_TTL_MS, cleanRoles, cleanPeople, parseList, sendPending, verifyByHash, maskEmail, validTz, deviceOf } from "@/server/services/tools/esign-v2";
@@ -71,6 +72,7 @@ function fakeEngine() {
 async function setup(env: Record<string, string> = ON) {
   const engine = fakeEngine();
   const ctx = await makeTestApp(env, { fetch: engine.fetch });
+  ctx.deps.outbound = { name: "test-outbox", send: async (mail) => ({ ...await ctx.outbound.send(mail), provider: "test-outbox", status: "sent" }) };
   let clock = Date.parse("2026-10-30T04:00:00Z");
   ctx.deps.now = () => new Date(clock);
   ctx.deps.toolFiles = new MemoryToolFileStore(() => clock);
@@ -229,6 +231,60 @@ describe("R107 e-sign v2: the email code", () => {
     // The code itself is never stored or written to the record.
     const all = JSON.stringify(await t.db.all(sql`select * from sign_events`)) + JSON.stringify(await t.db.all(sql`select * from sign_signers`));
     expect(all).not.toContain(c2);
+  });
+
+  it("Signing QA: reopens the issued code entry on reload and confirms without asking for a new code", async () => {
+    const t = await setup();
+    await two(t);
+    const [b] = await links(t, "bob@example.com");
+    const p = await openPage(t, b.path);
+    expect(p.html).toContain('id="code-box" class="hidden"');
+    const issue = await signPost(t, b.path, { ft: p.ft, action: "code_send" });
+    expect(issue.status).toBe(200);
+    expect(issue.body.canEnterCode).toBe(true);
+    const again = await openPage(t, b.path);
+    expect(again.html).toContain('<div id="code-box">');
+    expect(again.html).toContain("Enter the most recent code");
+    const checked = await signPost(t, b.path, { ft: again.ft, action: "code_check", code: codeFor(t, "bob@example.com") });
+    expect(checked.status).toBe(200);
+    expect((await openPage(t, b.path)).html).toContain('id="sign-app"');
+    expect(codesSent(t, "bob@example.com")).toBe(1);
+  });
+
+  it("Signing QA: does not claim delivery or queue a stale code when email cannot be sent", async () => {
+    const t = await setup();
+    await two(t);
+    const [b] = await links(t, "bob@example.com");
+    const p = await openPage(t, b.path);
+    t.deps.outbound = t.outbound; // Log mode captures locally and reports not delivered.
+    const unavailable = await signPost(t, b.path, { ft: p.ft, action: "code_send" });
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.body).toMatchObject({ canEnterCode: false, message: expect.stringContaining("couldn't send") });
+    expect((await openPage(t, b.path)).html).toContain('id="code-box" class="hidden"');
+    expect((await signPost(t, b.path, { ft: p.ft, action: "code_check", code: codeFor(t, "bob@example.com") })).status).toBe(409);
+    expect((await signPost(t, b.path, { ft: p.ft, action: "code_send" })).status).toBe(429);
+    t.advance(CODE_MIN_GAP_MS);
+    t.deps.outbound = { name: "unavailable-fixture", send: async () => { throw new OutboundError("Fixture temporarily unavailable", true); } };
+    expect((await signPost(t, b.path, { ft: p.ft, action: "code_send" })).status).toBe(503);
+    expect(await t.db.all(sql`select id from jobs where org_id = ${t.orgId} and type = 'system-mail.send'`)).toEqual([]);
+    expect(await t.db.all(sql`select action from sign_events where action = 'code_sent'`)).toEqual([]);
+  });
+
+  it("Signing QA: explains a superseded link and shows expiry consistently for sender and signer", async () => {
+    const t = await setup();
+    const { id } = await two(t, "any", { remindDays: 1, expiresDays: 2 });
+    const [old] = await links(t, "bob@example.com");
+    t.advance(86_400_000 + 1000);
+    expect((await runSignPass(t.deps)).reminded).toBe(2);
+    expect((await t.c.get(`/api/tools/esign/${id}`)).body.status).toBe("out");
+    const superseded = await openPage(t, old.path);
+    expect(superseded.status).toBe(404);
+    expect(superseded.html).toContain("Open the most recent email");
+    const latest = (await links(t, "bob@example.com")).at(-1)!;
+    expect((await openPage(t, latest.path)).html).toContain("Confirm it is you");
+    t.advance(86_400_000);
+    expect((await t.c.get(`/api/tools/esign/${id}`)).body.status).toBe("expired");
+    expect((await openPage(t, latest.path)).html).toContain("The signing request expired");
   });
 
   it("asks wait 60 seconds between codes and allow 5 an hour", async () => {
