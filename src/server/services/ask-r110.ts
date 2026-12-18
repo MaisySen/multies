@@ -216,7 +216,7 @@ function cardText(kind: string, payload: Record<string, unknown>): { label: stri
   return { label: "Create a task", detail: String(payload.title ?? "") };
 }
 
-type MsgRow = { id: string; thread_id: string; question: string; answer: string; sources: string; status: string; created_at: number; meta?: string | null };
+export type MsgRow = { id: string; thread_id: string; question: string; answer: string; sources: string; status: string; created_at: number; meta?: string | null };
 type CardRow = { id: string; message_id: string; kind: string; target_id: string | null; payload: string; status: string; result_id: string | null };
 
 const parseJson = <T,>(s: string, d: T): T => { try { return JSON.parse(s) as T; } catch { return d; } };
@@ -354,10 +354,14 @@ const SELECTION_MAX = 6;
 
 /** Search is local. Only metadata leaves this endpoint. On submission, re-read
  * every record by id with the current viewer's access and AI withholding rules. */
-export async function pickAskRecords(deps: Deps, actor: SuiteActor, raw: unknown) {
+export async function assertMaisyAccess(deps: Deps, actor: SuiteActor) {
   assertPerson(actor);
   if (await excluded(deps, actor.orgId)) throw new HttpError(403, "ask_unavailable", EXCLUDED_MESSAGE);
   await assertAiAllowed(deps, actor.orgId);
+}
+
+export async function pickAskRecords(deps: Deps, actor: SuiteActor, raw: unknown) {
+  await assertMaisyAccess(deps, actor);
   const q = typeof raw === "string" ? raw.trim().slice(0, 200) : "";
   if (q.length < 3) return { items: [] };
   const found = await retrieveR98(deps, { kind: "actor", actor }, q, { limit: 12, forAi: true });
@@ -669,7 +673,7 @@ export async function deleteThread(deps: Deps, actor: SuiteActor, id: string) {
   return { ok: true };
 }
 
-async function ownMessage(deps: Deps, actor: SuiteActor, id: string) {
+export async function ownMessage(deps: Deps, actor: SuiteActor, id: string) {
   const userId = assertPerson(actor);
   const [row] = await deps.db.all<MsgRow>(sql`select id, thread_id, question, answer, sources, status, created_at, meta from ask_messages where id = ${id} and org_id = ${actor.orgId} and user_id = ${userId} limit 1`);
   if (!row) throw new HttpError(404, "not_found", "That answer was not found.");

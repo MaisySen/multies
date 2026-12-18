@@ -10,6 +10,8 @@ import { useMaisyRecords } from "@/web/components/maisy-records";
 import { MaisyScope, type MaisyMode } from "@/web/components/maisy-scope";
 import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnswerActions } from "./answer-actions";
+import { VoiceInput } from "./voice-input";
 import { toast } from "sonner";
 import { api, ApiError, errorMessage } from "@/web/lib/api";
 import { cn } from "@/web/lib/cn";
@@ -279,7 +281,7 @@ function ProposalCard({
   );
 }
 
-function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: string) => void }) {
+function MessageCard({ m, onSaved, memory, model }: { memory: boolean; model: boolean; m: WorkspaceAskMessage; onSaved: (docId: string) => void }) {
   const qc = useQueryClient();
   const [projectId, setProjectId] = useState("");
   const [privateAsk, setPrivateAsk] = useState<string | null>(null);
@@ -445,6 +447,9 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
         </div>
       </div>
 
+      {(m.status === "answered" || m.status === "partial") && (
+        <AnswerActions m={m} memory={memory} model={model} />
+      )}
       <ConfirmDialog
         open={!!privateAsk}
         onClose={() => setPrivateAsk(null)}
@@ -908,7 +913,7 @@ export function WorkspaceAiChatTab({
               <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-elevated px-3.5 py-2 text-[14px] text-fg" data-testid="ask-question" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                 {m.question}
               </p>
-              <MessageCard m={m} onSaved={(docId) => setNotice({ kind: "saved", docId })} />
+              <MessageCard m={m} memory={teamAiOn} model={!!state?.available && !state.lookupOnly} onSaved={(docId) => setNotice({ kind: "saved", docId })} />
             </div>
           ))}
 
@@ -1002,6 +1007,8 @@ export function WorkspaceAiChatTab({
               </span>
             )}
             <span className="flex-1" />
+            {state?.available && mode !== "local" && <VoiceInput disabled={streaming || !!offlineQueued}
+              onText={value => { setQuestion(q => [q, value].filter(Boolean).join("\n")); box.current?.focus(); }} room={1000 - question.length - (question ? 1 : 0)} />}
             {question.trim().length >= 3 && !allPrompts.some((p) => p.text === question.trim()) && (
               <Button size="sm" variant="ghost" onClick={() => savePrompt.mutate(question.trim())} disabled={savePrompt.isPending} data-testid="ask-save-prompt">
                 Save prompt

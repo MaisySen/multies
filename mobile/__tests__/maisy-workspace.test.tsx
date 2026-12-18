@@ -33,6 +33,7 @@ async function setup(withLookup = false) {
       messages: [
         {
           id: "msg",
+          status: "answered",
           question: "Follow up",
           answer: "Review the changes",
           sources: [],
@@ -97,6 +98,27 @@ test("renders the server quota and object receipt, and asks before a high-impact
   await waitFor(() =>
     expect(mockTransport.request).toHaveBeenCalledWith("POST", "/ask/proposals/pending/apply", { confirmed: true }),
   );
+});
+
+test("saves privately, learns only an explicit correction, and checks before sharing", async () => {
+  await setup();
+  const dialog = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  await fireEvent.press(screen.getByText("Save privately"));
+  await waitFor(() => expect(mockTransport.request).toHaveBeenCalledWith("POST", "/ask/library/msg", {}));
+  await fireEvent.press(screen.getByText("Teach a correction"));
+  await fireEvent.changeText(screen.getByLabelText("Personal correction"), "List the next deadline first.");
+  await fireEvent.press(screen.getByText("Save personal note"));
+  await waitFor(() => expect(mockTransport.request).toHaveBeenCalledWith("POST", "/team-ai/memory", {
+    scope: "personal", text: "List the next deadline first.",
+  }));
+  dialog.mockClear();
+  dialog.mockImplementation((_title, _message, buttons) => buttons?.find(b => b.style === "cancel")?.onPress?.());
+  await fireEvent.press(screen.getByTestId("ask-save-doc-msg"));
+  expect(dialog.mock.calls[0][0]).toBe("Save as a shared doc?");
+  expect(mockTransport.request.mock.calls.some(c => c[1].endsWith("/doc"))).toBe(false);
+  dialog.mockImplementation((_title, _message, buttons) => buttons?.find(b => b.text === "Save shared doc")?.onPress?.());
+  await fireEvent.press(screen.getByTestId("ask-save-doc-msg"));
+  expect(mockTransport.request.mock.calls.filter(c => c[1].endsWith("/doc"))).toHaveLength(1);
 });
 
 test("sends only selected record references and clears them after one turn", async () => {

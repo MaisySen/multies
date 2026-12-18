@@ -22,6 +22,18 @@ Local lookup works without a connected model when workspace AI is enabled. It ne
 
 The task count excludes triage. Up to eight recent matches appear with links. Queries with unrecognised constraints stay out of automatic counting. A keyword search can still find relevant records. Re-run a lookup to refresh its snapshot.
 
+## Working with answers
+
+**Private library.** Save privately keeps the answer in Library. Saving again preserves edits. Restore an earlier version as a new version. Versions share the original access checks. Editing does not verify citations. The library allows 30 versions within a 450,000-byte history. Deleting a chat also removes its entries. A shared Doc is a separate copy.
+
+**Handoffs.** After a Local lookup or Selected records answer with one to six items, choose Prepare handoff. Confirm the model request. Maisy retrieves current excerpts, asks for disagreements, next steps and a follow-up draft, checks that every record is cited, then saves the result privately. Read the sources to check that each claim is accurate. Only one handoff can start per original answer, even across two clients. A failed or interrupted run needs a fresh lookup to avoid replaying a billed request. An incomplete draft may still appear in chat.
+
+**Learning.** Teach a correction saves only the personal preference you type. It uses the existing memory control, can be edited or removed on web and never changes model weights.
+
+**Voice.** Web chat can record up to a minute or accept a file. The app can import an existing voice note. Approve before a clip of at most 5 MB goes to the displayed provider with the workspace key. The endpoint does not save audio or create a conversation. Edit the transcript before submitting. Cancelling after upload cannot recall data already received by the provider.
+
+**Scheduled agents.** In Skills, start from Lead follow-up, Cross-app status check or Release readiness. Review the tools and instructions. Specify the project and connected app for recurring checks. In Schedules & Review, attach the skill to a matching trigger. Use the review queue when working with sensitive records. Saving a skill alone starts no jobs. Individual GitHub issues, pull requests and commits, Notion pages and ClickUp tasks with recognized web URLs link to their source. Verify other records in the connected app.
+
 ## Controls and review
 
 - On web, in the side panel and in the native Ask screen, Selected records keeps picks across searches. On send, the server reads the selected IDs with the current permissions and AI exclusions. A missing or inaccessible record stops the whole request. A successful send clears the list. The mode stays selected until you switch it. Reopen the picker after a Local lookup or Selected records answer to choose again from the last results. Nothing starts checked on a new turn. Choosing records does not submit a question. The list of excerpts sent can include items the answer did not cite.

@@ -13,6 +13,7 @@ import { Badge, Card, EmptyState, PageHeader, Skeleton } from "@/web/components/
 import { IconSparkle, IconWarning } from "@/web/components/ui/icon";
 import { LoadFailure } from "@/web/components/load-error-t1g";
 import { AI_KEY_FIX_PATH } from "@/shared/ai-connect-ai2";
+import { LibraryTab } from "./library-tab";
 import { WorkspaceAiChatTab } from "./chat-tab";
 import { WorkspaceAiSkillsTab } from "./skills-tab";
 import { WorkspaceAiMemoryTab } from "./memory-tab";
@@ -21,6 +22,7 @@ import type { TeamAiState, WorkspaceAiTab, WorkspaceAskState } from "./types";
 
 const TABS: [WorkspaceAiTab, string][] = [
   ["chat", "Chat"],
+  ["library", "Library"],
   ["skills", "Skills"],
   ["memory", "Memory"],
   ["schedules", "Schedules & Review"],
@@ -31,7 +33,7 @@ export function WorkspaceAiPage() {
   const [params, setParams] = useSearchParams();
   const askOn = !!config.data?.askR110;
   const teamAiOn = !!config.data?.teamaiTd8;
-  const visibleTabs = TABS.filter(([id]) => (id === "chat" ? askOn : teamAiOn));
+  const visibleTabs = TABS.filter(([id]) => (id === "chat" || id === "library" ? askOn : teamAiOn));
   const requestedTab = params.get("tab");
   const activeTab: WorkspaceAiTab = visibleTabs.find(([id]) => id === requestedTab)?.[0] ?? visibleTabs[0]?.[0] ?? "chat";
 
@@ -167,7 +169,7 @@ export function WorkspaceAiPage() {
       )}
 
       {visibleTabs.length > 0 && (
-        <div role="tablist" aria-label="Workspace AI sections" className="inline-flex max-w-full overflow-x-auto rounded-lg bg-fill p-0.5">
+        <div role="tablist" aria-label="Workspace AI sections" className="flex max-w-full flex-wrap rounded-lg bg-fill p-0.5 sm:inline-flex">
           {visibleTabs.map(([id, label], idx) => (
             <button
               key={id}
@@ -181,7 +183,7 @@ export function WorkspaceAiPage() {
               onKeyDown={(e) => onTabKeyDown(e, idx)}
               data-testid={`workspace-ai-tab-${id}`}
               className={cn(
-                "min-h-9 whitespace-nowrap rounded-md px-3.5 py-1.5 text-[13px] font-medium transition-colors",
+                "min-h-11 grow whitespace-nowrap rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors sm:min-h-9 sm:px-3.5",
                 activeTab === id ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg",
               )}
             >
@@ -200,7 +202,8 @@ export function WorkspaceAiPage() {
           )
         )}
 
-        {activeTab !== "chat" && (
+        {activeTab === "library" && <LibraryTab />}
+        {activeTab !== "chat" && activeTab !== "library" && (
           teamState.isError && !teamState.data ? (
             <LoadFailure error={teamState.error} onRetry={() => void teamState.refetch()} />
           ) : !teamState.data ? (

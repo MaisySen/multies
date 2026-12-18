@@ -17,6 +17,7 @@ import { tick } from "@/lib/haptics";
 import { openWeb } from "@/lib/web-open";
 import { colors, font, radius, space } from "@/theme";
 import { askSourceNativeRoute, cleanQuestion, proposalStatusLabel, type AskMessage, type AskMode, type AskRecord } from "@/lib/mpar4";
+import { PrivateActions, PrivateLibrary, VoiceNote } from "@/components/maisy-library";
 import { AskRecordPicker } from "@/components/ask-record-picker";
 import { useAskActions, useAskState, useAskThread, useAskThreads } from "@/lib/mpar4-queries";
 
@@ -162,6 +163,7 @@ export default function AskScreen() {
         {statusNotice ? <Banner tone="ok" icon="check-circle" text={statusNotice} /> : null}
 
         <View style={st.metaRow}>
+          <PrivateLibrary />
           <Badge label={s.routing?.provider ? `${s.routing.provider}` : "Workspace AI"} tone="brand" icon="sparkle" />
           {mode !== "local" && s.routing?.source !== "own_key" && cap != null && left != null
             ? <Text style={font.tiny} testID="ask-usage">{`${left} of ${cap} left today`}</Text> : null}
@@ -329,13 +331,18 @@ export default function AskScreen() {
               );
             })}
 
-            <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+            <PrivateActions message={m} model={!s.lookupOnly} />
+            {m.status !== "restricted" && <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
               {(() => {
                 const savingDoc = actions.saveToDoc.isPending && actions.saveToDoc.variables?.messageId === m.id;
                 return (
                   <Pressable
                     onPress={async () => {
                       if (savingDoc) return;
+                      const share = await new Promise<boolean>(resolve => Alert.alert("Save as a shared doc?",
+                        "Everyone in the workspace may see this answer, including private details. Save privately to keep it to yourself.",
+                        [{ text: "Cancel", style: "cancel", onPress: () => resolve(false) }, { text: "Save shared doc", onPress: () => resolve(true) }]));
+                      if (!share) return;
                       try {
                         await actions.saveToDoc.mutateAsync({ messageId: m.id, share: true });
                         setStatusNotice("Saved to Docs.");
@@ -355,7 +362,7 @@ export default function AskScreen() {
                   </Pressable>
                 );
               })()}
-            </View>
+            </View>}
           </Card>
           </MotionEntrance>
         ))}
@@ -403,6 +410,7 @@ export default function AskScreen() {
           ? "Search Multies without a model. Results stay in history."
           : mode === "selected" ? "Only the selected excerpts and this message. Clears after sending."
           : "Only this message goes to the model. Saved in history."}</Text>}
+        {mode !== "local" && !offline && <VoiceNote onText={text => setQuestion(q => [q, text].filter(Boolean).join("\n"))} />}
         {formError ? <Text style={{ color: colors.bad, fontSize: 13 }}>{formError}</Text> : null}
         <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
           <TextInput

@@ -2280,5 +2280,12 @@ export const MIGRATIONS: { name: string; statements: string[] }[] = [
       "UPDATE mnet_enrollments SET join_seen_at = created_at;",
       "INSERT INTO mnet_grants (id, enrollment_id, workspace_id, kind, target_id, level, created_at, updated_at)\n SELECT 'mgr_' || lower(hex(randomblob(8))), id, workspace_id, 'mine', '', 'control', created_at, created_at FROM mnet_enrollments WHERE status = 'active';"
     ]
+  },
+  {
+    "name": "0217_maisy_library",
+    "statements": [
+      "-- The source message is the access boundary. Deleting a thread removes its private library entries.\nCREATE TABLE `maisy_library` (\n  `message_id` text PRIMARY KEY NOT NULL REFERENCES `ask_messages`(`id`) ON DELETE CASCADE,\n  `favorite` integer NOT NULL DEFAULT 0,\n  `revision` integer NOT NULL DEFAULT 1,\n  `versions` text NOT NULL,\n  `updated_at` integer NOT NULL\n);",
+      "CREATE TABLE `maisy_handoffs` (\n  `source_id` text PRIMARY KEY NOT NULL REFERENCES `ask_messages`(`id`) ON DELETE CASCADE,\n  `result_id` text REFERENCES `ask_messages`(`id`) ON DELETE SET NULL,\n  `status` text NOT NULL,\n  `started_at` integer NOT NULL\n);"
+    ]
   }
 ];

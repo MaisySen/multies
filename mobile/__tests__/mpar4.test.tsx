@@ -4,7 +4,7 @@
 import { configure, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Share } from "react-native";
+import { Alert, Share } from "react-native";
 import { SessionProvider } from "@/lib/session";
 import { SampleTransport } from "@/sample/transport";
 import type { Transport } from "@/api/transport";
@@ -215,7 +215,12 @@ describe("MPAR4 screens", () => {
     await screen.findByText("Applied");
     expect(t.calls.some((c) => c.method === "POST" && c.path === "/ask/proposals/prop_1/apply")).toBe(true);
 
+    const approval = jest.spyOn(Alert, "alert").mockImplementation((_title, _message, buttons) => {
+      buttons?.find(b => b.text === "Save shared doc")?.onPress?.();
+    });
     await fireEvent.press(screen.getByTestId("ask-save-doc-amsg_1"));
+    expect(approval.mock.calls[0][0]).toBe("Save as a shared doc?");
+    approval.mockRestore();
     await screen.findByText(/Saved to Docs/);
     expect(t.calls.some((c) => c.method === "POST" && c.path === "/ask/messages/amsg_1/doc")).toBe(true);
 

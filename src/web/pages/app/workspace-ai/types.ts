@@ -202,6 +202,6 @@ export interface LiveToolStep {
   matchCount?: number;
 }
 
-export type WorkspaceAiTab = "chat" | "skills" | "memory" | "schedules";
+export type WorkspaceAiTab = "chat" | "library" | "skills" | "memory" | "schedules";
 
 export type { InstructionSet, MemoryEntry, Routine, RunEntry, TeamAiState };

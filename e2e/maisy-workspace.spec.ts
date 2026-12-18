@@ -75,6 +75,22 @@ for (const width of [1280, 390]) {
       await expect(lookup).toHaveAttribute("aria-pressed", "true");
     } else {
       await textOnly.click();
+      // Controlled transcription adapter. Browsers never need microphone permission in this check.
+      let uploads = 0;
+      await page.route("**/api/ask/voice*", async route => {
+        const upload = route.request().method() === "PUT";
+        if (upload) uploads++;
+        await route.fulfill({ json: upload ? { text: "Review my Friday notes." } : { provider: "openai" } });
+      });
+      await page.getByRole("button", { name: "Voice", exact: true }).click();
+      await page.getByLabel("Choose audio file").setInputFiles({ name: "clip.webm", mimeType: "audio/webm", buffer: Buffer.from([0, 1, 2]) });
+      expect(uploads).toBe(0);
+      await page.getByRole("button", { name: "Transcribe with openai" }).click();
+      await page.getByLabel("Edit transcript").fill("Review my Saturday notes.");
+      await page.getByRole("button", { name: "Add to question" }).click();
+      await expect(box).toHaveValue("Review my Saturday notes.");
+      expect(uploads).toBe(1);
+      await expect(result).toHaveCount(1);
       await expect(page.getByTestId("chat-memory-consent")).toHaveCount(0);
       await expect(box).toHaveAttribute("placeholder", /Paste your text/);
       await box.fill(
@@ -127,6 +143,8 @@ for (const width of [1280, 390]) {
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
     }
+    await result.first().getByRole("button", { name: "Save privately" }).click();
+    await expect(result.first().getByText("Open library")).toBeVisible();
     const link = result
       .first()
       .getByTestId("ask-source")
@@ -139,6 +157,23 @@ for (const width of [1280, 390]) {
       page.getByText("Label boxes", { exact: true }).first(),
     ).toBeVisible();
 
+    await page.goto("/app/ai?tab=library");
+    await page.getByRole("button", { name: "Favorite", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Unfavorite" })).toBeVisible();
+    await page.getByRole("button", { name: "Edit & versions" }).click();
+    await page.getByLabel("Entry title").fill("Friday packing list");
+    await page.getByLabel("Entry text").fill("Check the boxes twice.");
+    await page.getByRole("button", { name: "Save version" }).click();
+    await expect(page.getByText("Friday packing list")).toBeVisible();
+    await page.getByRole("button", { name: "Edit & versions" }).click();
+    await page.getByRole("combobox", { name: "Version" }).selectOption("1");
+    await page.getByRole("button", { name: "Restore as new version" }).click();
+    await expect(page.getByText("Friday packing list")).toHaveCount(0);
+    await expect(page.getByText(/2 matching tasks/).first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (process.env.SHOTS_DIR) await page.screenshot({ path: process.env.SHOTS_DIR + "/library-" + width + ".png" });
+
+    // Memory downloads never include library contents.
     await page.goto("/app/ai?tab=memory");
     const scope = page.getByLabel("Memory scope");
     await expect(scope).toHaveValue("personal");

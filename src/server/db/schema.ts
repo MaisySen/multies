@@ -4083,6 +4083,19 @@ export const askMessages = sqliteTable("ask_messages", {
   /** TD1 (0151): JSON { coverage, about } shown with the answer. Null on older answers. */
   meta: text("meta"),
 }, (t) => [index("ask_messages_thread_idx").on(t.threadId, t.createdAt), index("ask_messages_user_idx").on(t.orgId, t.userId, t.createdAt)]);
+export const maisyLibrary = sqliteTable("maisy_library", {
+  messageId: text("message_id").primaryKey().references(() => askMessages.id, { onDelete: "cascade" }),
+  favorite: integer("favorite", { mode: "boolean" }).notNull().default(false),
+  revision: integer("revision").notNull().default(1),
+  versions: text("versions").notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+});
+export const maisyHandoffs = sqliteTable("maisy_handoffs", {
+  sourceId: text("source_id").primaryKey().references(() => askMessages.id, { onDelete: "cascade" }),
+  resultId: text("result_id").references(() => askMessages.id, { onDelete: "set null" }),
+  status: text("status").notNull(),
+  startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+});
 export const askCards = sqliteTable("ask_cards", {
   id: text("id").primaryKey(),
   messageId: text("message_id").notNull().references(() => askMessages.id, { onDelete: "cascade" }),

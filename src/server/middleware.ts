@@ -33,6 +33,8 @@ export const csrfGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
   // Tools P2: the same for every upload under /api/tools/ (AI documents, share, sign), each with the header.
   // R77: a workspace logo upload (raw image bytes) under /api/branding/logo/ with the same header.
   if (hasBody && c.req.header("x-multies-upload") === "1" && ((m === "POST" && c.req.path.startsWith("/api/tools/")) || (m === "PUT" && c.req.path.startsWith("/api/branding/logo/")) || (m === "POST" && c.req.path === "/api/direct/tiktok/videos" /* R83: a TikTok video upload */) || (m === "POST" && /^\/api\/portals\/[^/]+\/files$/.test(c.req.path) /* R120: a file shared into a client portal */) || (m === "PUT" && (c.req.path === "/api/drive/upload" || /^\/api\/drive\/items\/[^/]+\/content$/.test(c.req.path)) /* R101: a drive upload or new version */) || (m === "PUT" && c.req.path === "/api/expenses/upload" /* R106: a receipt photo or PDF */))) return next();
+  // Voice clips use the same upload header and origin check as other binary uploads.
+  if (hasBody && m === "PUT" && c.req.path === "/api/ask/voice" && c.req.header("x-multies-upload") === "1") return next();
   // R112: a report, a reply or a handler message with files is a form upload with the same custom header.
   if (hasBody && m === "POST" && c.req.header("x-multies-upload") === "1" && /^\/api\/(pub\/report\/[a-z0-9]{8,40}\/(cases|reply)|reporting\/cases\/[A-Za-z0-9_]{1,80}\/messages)$/.test(c.req.path)) return next();
   // TD2: a file or signature for a public form question, raw bytes with the same custom header.

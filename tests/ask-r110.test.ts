@@ -152,7 +152,19 @@ describe("asking (member, admin, guest, key, revoked access)", () => {
     expect(result.status).toBe(200);
     expect(result.body.message.sources).toMatchObject([{ cited: true }, { cited: false }]);
     expect(prompts).toHaveLength(1);
+    const path = "/api/ask/library/" + result.body.message.id;
+    expect((await client.post(path)).status).toBe(200);
+    expect((await c.get(path)).status).toBe(404);
+    expect((await client.patch(path, { revision: 1, title: "Edited", text: "Private revised text" })).status).toBe(200);
+    expect((await client.patch(path, { revision: 1, favorite: true })).status).toBe(409);
+    expect((await client.patch(path, { revision: 2, restore: 1 })).status).toBe(200);
+    const detail = (await client.get(path)).body;
+    expect(detail.versions).toHaveLength(3);
+    expect(detail.current).toMatchObject({ restoredFrom: 1, text: result.body.message.answer });
     await ctx.deps.db.run(sql`update crm_entries set private = 1 where id = ${second}`);
+    expect((await client.get(path)).status).toBe(404);
+    expect((await client.get("/api/ask/library")).body.items).toEqual([]);
+    expect((await client.post("/api/ask/handoffs/" + result.body.message.id)).status).toBe(404);
     expect((await find()).body.items).toMatchObject([{ id: first }]);
     expect((await send()).status).toBe(404);
     expect(prompts).toHaveLength(1);
@@ -160,6 +172,31 @@ describe("asking (member, admin, guest, key, revoked access)", () => {
     expect(again.body.messages[0]).toMatchObject({ status: "restricted", sources: [] });
     expect(again.body.messages[0].answer).not.toContain("Found it");
     expect((await client.post(`/api/ask/messages/${result.body.message.id}/doc`)).status).toBe(403);
+  });
+
+  it("claims one handoff, saves a checked draft and removes versions with the result thread", async () => {
+    await note("Osprey delivery date");
+    const result = await c.post("/api/ask", { mode: "local", question: "Osprey" });
+    const action = "/api/ask/handoffs/" + result.body.message.id;
+    const runs = await Promise.all([c.post(action), c.post(action)]);
+    expect(runs.some(r => r.status === 200)).toBe(true);
+    expect(runs.every(r => [200, 409].includes(r.status))).toBe(true);
+    expect((await c.post(action)).body.reused).toBe(true);
+    expect(prompts).toHaveLength(1);
+    const { items } = (await c.get("/api/ask/library")).body;
+    expect(items).toHaveLength(1);
+    expect(items[0].current.title).toContain("Handoff");
+    expect((await c.del("/api/ask/threads/" + items[0].threadId)).status).toBe(200);
+    expect((await c.get("/api/ask/library")).body.items).toEqual([]);
+  });
+
+  it("blocks an incomplete handoff and keeps the library empty", async () => {
+    await note("Osprey arrival dates");
+    await note("Osprey delivery schedule");
+    const result = await c.post("/api/ask", { mode: "local", question: "Osprey" });
+    const run = await c.post("/api/ask/handoffs/" + result.body.message.id);
+    expect(run.status).toBe(422);
+    expect((await c.get("/api/ask/library")).body.items).toEqual([]);
   });
 
   it("hides a saved answer once access to a cited item is removed", async () => {

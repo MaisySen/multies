@@ -18,8 +18,8 @@ import { contentPath, tooBig, tooBigLine, uploadPath, versionPath, type DriveDet
 export interface DriveIo { auth: FileAuth | null; transport: Transport }
 
 /** Picks files from Files (or, with only "images", photos through the same system picker). */
-export async function pickForDrive(only?: "images", multiple = true): Promise<PickedFile[]> {
-  const res = await DocumentPicker.getDocumentAsync({ multiple, copyToCacheDirectory: true, type: only === "images" ? ["image/*", "video/*"] : ["*/*"] });
+export async function pickForDrive(only?: "images" | "audio", multiple = true): Promise<PickedFile[]> {
+  const res = await DocumentPicker.getDocumentAsync({ multiple, copyToCacheDirectory: true, type: only === "audio" ? ["audio/*"] : only === "images" ? ["image/*", "video/*"] : ["*/*"] });
   if (res.canceled) return [];
   return res.assets.map((a) => ({ uri: a.uri, name: a.name || "file", size: toNumber(a.size), type: a.mimeType || typeForName(a.name || "") }));
 }

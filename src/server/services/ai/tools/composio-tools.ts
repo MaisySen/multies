@@ -40,6 +40,25 @@ function recordObj(v: unknown): Record<string, unknown> {
   return {};
 }
 
+/** Only link to a specific native record returned by the matching provider.
+ * Search lists and unknown response shapes keep the connection link. */
+export function connectedRecordLink(slug: string, data: Record<string, unknown>): string {
+  const fallback = "/app/settings/apps";
+  const obj = recordObj(data.response_data ?? data);
+  const raw = slug.startsWith("GITHUB_") ? obj.html_url : obj.url;
+  if (typeof raw !== "string" || raw.length > 1024) return fallback;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.username || url.password || url.port) return fallback;
+    const supported = (slug.startsWith("GITHUB_") && url.hostname === "github.com"
+      && /^\/[\w.-]+\/[\w.-]+\/(issues|pull|commit)\/[\da-f]+\/?$/i.test(url.pathname))
+      || (slug.startsWith("CLICKUP_") && url.hostname === "app.clickup.com" && /^\/t\/(?:\d+\/)?[\w-]+\/?$/.test(url.pathname))
+      || (slug.startsWith("NOTION_") && ["notion.so", "www.notion.so"].includes(url.hostname)
+        && /\/[\w%-]*[\da-f]{32}\/?$/i.test(url.pathname));
+    return supported ? url.origin + url.pathname : fallback;
+  } catch { return fallback; }
+}
+
 export const COMPOSIO_TOOLS: WorkspaceTool[] = [
   {
     name: "list_connected_apps",
@@ -114,13 +133,14 @@ export const COMPOSIO_TOOLS: WorkspaceTool[] = [
       const auth = authFromCtx(ctx);
       const toolArgs = recordObj(args.args);
       const res = await executeAccountTool(ctx.deps, auth, accountId, toolSlug, toolArgs, { allowMemberRead: true });
+      if (!res.ok || res.error) return { ok: false, error: "Connected app read failed. No record was verified." };
       const rawText = scrubSensitiveEgress(JSON.stringify(res.data ?? {}, null, 2));
       const { source, fencedBlock } = registerSource(ctx, {
         type: "tables",
         id: `app:${accountId}:${toolSlug}:${ctx.collectedSources.length + 1}`,
-        title: `${toolSlug} (${accountId})`,
+        title: toolSlug.replaceAll("_", " "),
         subtitle: "Connected app read",
-        url: "/app/settings/apps",
+        url: connectedRecordLink(toolSlug, res.data),
         at: ctx.deps.now(),
         sourceSystem: "Imported",
         isImported: true,
