@@ -93,17 +93,17 @@ export function beginCall(o: {
     stopLocalRoomTracks(room);
     const s = getCallSession();
     if (!s || s.connection !== room) return; // hung up here: already handled
+    if (!connected && !endedCalls.hasEnded(s.meetingId)) {
+      setCallState(room, "failed", "disconnected");
+      return;
+    }
     if (endedCalls.hasEnded(s.meetingId) || !shouldAttemptRejoin(reason == null ? null : String(reason))) {
       endCallSession(s.meetingId);
       if (s.kind !== "room") reportLeft(s.meetingId, true);
       return;
     }
-    if (connected) {
-      endCallSession(s.meetingId);
-      if (s.kind !== "room") reportLeft(s.meetingId);
-    } else {
-      setCallState(room, "failed", "disconnected");
-    }
+    endCallSession(s.meetingId);
+    if (s.kind !== "room") reportLeft(s.meetingId);
   };
 
   room.on(RoomEvent.Connected, onConnected);

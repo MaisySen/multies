@@ -1044,7 +1044,7 @@ export const ne: Bundle = {
   "meetings.only_the_host_or_an_admin_can_turn_on_webinar_mo": "आयोजक वा एडमिनले मात्र वेबिनार मोड खोल्न सक्छन्।",
   "meetings.open_doc": "डक खोल्नुहोस्",
   "meetings.open_it_a_few_minutes_before_the_start": "सुरु हुनुभन्दा केही मिनेट अघि खोल्नुहोस्।",
-  "meetings.open_settings_ai": "Settings > AI खोल्नुहोस्",
+  "meetings.open_settings_ai": "AI सेटिङ खोल्नुहोस्",
   "meetings.open_task": "काम खोल्नुहोस्",
   "meetings.open_the_replay": "रिप्ले खोल्नुहोस्",
   "meetings.open_webinar": "वेबिनार खोल्नुहोस्",

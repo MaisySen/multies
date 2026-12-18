@@ -1044,7 +1044,7 @@ export const hi: Bundle = {
   "meetings.only_the_host_or_an_admin_can_turn_on_webinar_mo": "सिर्फ़ होस्ट या एडमिन वेबिनार मोड चालू कर सकते हैं।",
   "meetings.open_doc": "डॉक खोलें",
   "meetings.open_it_a_few_minutes_before_the_start": "शुरू होने से कुछ मिनट पहले खोलें।",
-  "meetings.open_settings_ai": "Settings > AI खोलें",
+  "meetings.open_settings_ai": "AI सेटिंग खोलें",
   "meetings.open_task": "काम खोलें",
   "meetings.open_the_replay": "रीप्ले खोलें",
   "meetings.open_webinar": "वेबिनार खोलें",

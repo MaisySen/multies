@@ -129,15 +129,22 @@ test("the Chat call dock shows connection failure and retry without bogus media 
   await setup(page);
   const { channels } = await (await page.request.get("/api/chat/channels")).json() as { channels: { id: string; name: string }[] };
   const channel = channels.find((c) => c.name === "general")!;
+  await page.route(/\/api\/config$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), meetings: true } });
+  });
+  let leftCalls = 0;
+  await page.route(/\/api\/chat\/calls\/[^/]+\/left$/, async (route) => { leftCalls++; await route.continue(); });
   await page.route(`**/api/chat/channels/${channel.id}/call`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
     const response = await route.fetch();
     const out = await response.json();
     await route.fulfill({ response, json: { ...out, meeting: { ...out.meeting, videoEnabled: true } } });
   });
   await page.route(/\/api\/meetings\/[^/]+\/join$/, (route) =>
-    route.fulfill({ json: { url: "wss://127.0.0.1:9", token: "stub", room: "stub" } }),
+    route.fulfill({ json: { url: "wss://127.0.0.1:9443", token: "stub", room: "stub" } }),
   );
-  await page.routeWebSocket(/127\.0\.0\.1:9/, () => { /* hold the media handshake open until it times out */ });
+  await page.routeWebSocket(/127\.0\.0\.1:9443/, () => { /* hold the media handshake open until it times out */ });
   await page.goto(`/app/chat/${channel.id}`);
   await page.getByTestId("chat-call").click();
   await page.getByTestId("prejoin-join").click();
@@ -145,6 +152,10 @@ test("the Chat call dock shows connection failure and retry without bogus media 
   await expect(page.getByTestId("call-dock-count")).toHaveCount(0);
   await expect(page.getByTestId("call-dock-mic")).toHaveCount(0);
   await expect(page.getByTestId("call-dock-retry")).toBeVisible({ timeout: 18_000 });
+  await page.getByTestId("call-dock-retry").click();
+  await expect(page.getByTestId("call-dock").getByTestId("prejoin-join")).toBeVisible();
+  expect(leftCalls).toBe(0);
+  await expect(page).toHaveURL(new RegExp(`/app/chat/${channel.id}$`));
   await page.getByTestId("call-dock-leave").click();
-  await expect(page.getByTestId("call-dock-retry")).toHaveCount(0);
+  await expect(page.getByTestId("call-dock")).toHaveCount(0);
 });

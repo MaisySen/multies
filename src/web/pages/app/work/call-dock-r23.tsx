@@ -21,12 +21,12 @@ import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { cn } from "@/web/lib/cn";
 import { initials } from "@/web/lib/format";
-import { closeCallDock, useCallDock } from "./call-r23";
+import { closeCallDock, openCallDock, useCallDock } from "./call-r23";
 import { PreJoin, type JoinPrefs } from "./prejoin-r31";
 import { DockSoFar, LobbyRequests } from "./lobby-r32";
 import { RecordingLayer } from "./meeting-recording";
 import {
-  DOCK_SIZE, dockSize, setCallView, sessionFor, useCallElapsed, useCallSession, type CallSession,
+  DOCK_SIZE, dockSize, endCallSession, setCallView, sessionFor, useCallElapsed, useCallSession, type CallSession,
 } from "@/web/lib/call-session-meet";
 import { beginCall, CallStage, leaveCall, reportLeft } from "./call-session-room";
 import {
@@ -457,9 +457,12 @@ function DockWindow({ ask, session }: { ask: ReturnType<typeof useCallDock>; ses
   };
   const retry = () => {
     if (docked?.state === "failed") {
-      const targetPath = docked.path;
-      leaveCall(docked.meetingId);
-      navigate(`${targetPath}?join=1`);
+      const { meetingId, title, path } = docked;
+      // Restart the client connection without telling the server the last caller left.
+      // That can end a Chat call before this retry asks for its new token.
+      endCallSession(meetingId);
+      setPhoneCollapsed(false);
+      openCallDock({ meetingId, title, path });
       return;
     }
     if (joining) void join.refetch();
