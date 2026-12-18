@@ -1210,6 +1210,12 @@ describe("CRM Leads v2 vertical slice (Privyr T1-T6, T10, T12, T13)", () => {
     expect(liBucket?.total).toBe(2);
     expect(liBucket?.contacted).toBe(1);
 
+    expect((await t.leadsClient.get(`/api/crm/leads/contacts/${mayaId}`)).body.contact.firstResponseAt).toBeNull();
+    const uncontacted = await t.leadsClient.get("/api/crm/leads/contacts?contactedStatus=uncontacted");
+    expect(uncontacted.body.contacts.map((row: { id: string }) => row.id)).not.toContain(mayaId);
+    const contacted = await t.leadsClient.get("/api/crm/leads/contacts?contactedStatus=contacted");
+    expect(contacted.body.contacts.map((row: { id: string }) => row.id)).toContain(mayaId);
+
     // 6. Bulk mark_uncontacted & archive
     const bulkUn = await t.leadsClient.post("/api/crm/leads/contacts/bulk", {
       contactIds: [mayaId],
@@ -1224,6 +1230,20 @@ describe("CRM Leads v2 vertical slice (Privyr T1-T6, T10, T12, T13)", () => {
     });
     expect(bulkArch.status).toBe(200);
     expect(bulkArch.body.updated).toBe(1);
+
+    const logged = await t.leadsClient.post(`/api/crm/leads/contacts/${mayaId}/activity`, {
+      kind: "call", summary: "Called the synthetic lead",
+    });
+    expect(logged.status).toBe(201);
+    const evidence = (await t.leadsClient.get(`/api/crm/leads/contacts/${mayaId}`)).body.contact.firstResponseAt;
+    expect(evidence).toBeTruthy();
+    const keepEvidence = await t.leadsClient.post("/api/crm/leads/contacts/bulk", {
+      contactIds: [mayaId], action: "mark_uncontacted",
+    });
+    expect(keepEvidence.body).toMatchObject({ updated: 0, failed: 1 });
+    expect((await t.leadsClient.get(`/api/crm/leads/contacts/${mayaId}`)).body.contact.firstResponseAt).toBe(evidence);
+    const visible = await t.leadsClient.get("/api/crm/leads/contacts");
+    expect(visible.body.contacts.map((row: { id: string }) => row.id)).not.toContain(noahId);
 
     // 7. Automation settings + AI Lead Qualifier weaving + Inbound Auto-Responder hook
     const putAuto = await t.leadsClient.put("/api/crm/leads/automation-settings", {
