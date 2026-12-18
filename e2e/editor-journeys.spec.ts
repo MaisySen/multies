@@ -189,11 +189,18 @@ test("the validation summary jumps to the chosen question and updates as errors 
   const email = page.locator('[name="q_email"]');
   await expect(email).toBeFocused();
   await email.fill("not-an-email");
-  await page.getByTestId("v2-submit-btn").click();
+  // A submit on this page must focus the first invalid field before the next
+  // interaction; deferring focus can send a correction intended for email elsewhere.
+  const focusedName = await page.getByTestId("v2-submit-btn").evaluate((submit) => {
+    (submit as HTMLButtonElement).click();
+    return document.activeElement?.getAttribute("name");
+  });
+  expect(focusedName).toBe("q_name");
   await expect(page.getByText("Enter a valid email address.", { exact: true })).toBeVisible();
   await email.fill("qa-review@example.org");
+  await expect(email).toHaveValue("qa-review@example.org");
   await expect(summary.getByRole("status")).toHaveText("2 questions need attention");
-  await expect(summary.getByRole("button", { name: "Work email" })).toHaveCount(0);
+  await expect(summary.getByRole("button")).toHaveText(["Your name", "Choose a plan"]);
 });
 
 test("public form focuses the first error and never stores a disabled draft", async ({ page, browser }) => {

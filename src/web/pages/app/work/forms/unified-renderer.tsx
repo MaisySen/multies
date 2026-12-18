@@ -1046,19 +1046,24 @@ function FormSession({
   );
 
   const revealQuestion = useCallback((fields: Record<string, string>) => {
-    const page = pages.findIndex((blocks) => blocks.some((b) => fields[b.id]));
-    if (page >= 0 && page !== clampedStep) {
-      setNavDir(page < clampedStep ? "backward" : "forward");
-      setStepIdx(page);
-    }
-    window.requestAnimationFrame(() => {
+    const focusQuestion = () => {
       const groups = rootRef.current?.querySelectorAll<HTMLElement>("[data-question-id]");
       const group = groups && Array.from(groups).find(el => Object.hasOwn(fields, el.dataset.questionId ?? ""));
       if (!group) return;
       const control = group.querySelector<HTMLElement>('input:not([type="hidden"],[disabled]),textarea:not([disabled]),select:not([disabled]),button:not([disabled])');
       (control ?? group).focus({ preventScroll: true });
       group.scrollIntoView({ block: "center" });
-    });
+    };
+    const page = pages.findIndex((blocks) => blocks.some((b) => fields[b.id]));
+    if (page >= 0 && page !== clampedStep) {
+      setNavDir(page < clampedStep ? "backward" : "forward");
+      setStepIdx(page);
+      window.requestAnimationFrame(focusQuestion);
+    } else {
+      // The field is already mounted. Do not let a deferred focus steal the
+      // next correction on this page.
+      focusQuestion();
+    }
   }, [clampedStep, pages]);
 
   const cancelAdvance = useCallback(() => {
