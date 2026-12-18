@@ -406,7 +406,7 @@ function RequestDetail({ id }: { id: string }) {
           <div className="mb-3 flex flex-wrap gap-2" data-testid="sign-v2-badges">
             {r.v2 && <Badge tone="neutral">Signers checked by email code</Badge>}
             {r.sealed && <Badge tone="ok">Sealed with workspace key {r.sealKeyId}</Badge>}
-            {r.sealed && <a className="text-[12px] text-brand underline-offset-2 hover:underline" href="/sign/verify" target="_blank" rel="noopener">Check a copy</a>}
+            {r.sealed && <a className="text-[12px] text-fg underline underline-offset-2" href="/sign/verify" target="_blank" rel="noopener">Check a copy</a>}
           </div>
         )}
         <p className="mb-3 text-[12px] text-muted">Fingerprint before signing (SHA-256): <span className="break-all font-mono">{r.sourceSha256}</span>{r.finalSha256 && <><br />Signed copy (SHA-256): <span className="break-all font-mono">{r.finalSha256}</span></>}</p>

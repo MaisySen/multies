@@ -67,7 +67,7 @@ export interface KeptUsage { bytes: number; cap: number }
 
 /** A field placed on a page: PDF points from the top left of the page. */
 export type SignFieldKind = "signature" | "initials" | "date" | "text" | "checkbox";
-/** R107 adds text and checkbox; label names a text or checkbox field for the signer (up to 40 characters). */
+/** The label names a text, checkbox or document-date field for the signer (up to 40 characters). A document date is not a signing timestamp. */
 export interface SignField { signer: number; kind: SignFieldKind; page: number; x: number; y: number; w: number; h: number; label?: string }
 export interface SignPage { page: number; width: number; height: number; img?: string }
 

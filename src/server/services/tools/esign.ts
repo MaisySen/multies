@@ -23,7 +23,7 @@ import { sendSystemEmail } from "../system-mail";
 import type { WorkspaceRole } from "@/shared/roles";
 import { changesOf, dropKeptFiles, keepFile, newPublicToken, readKeptFile, tokenHash, tokenShapeOk, hashMatches } from "./kept-files";
 import { engineJobOutput, engineJobState, submitEngineJob, type EngineFile } from "./engine-run";
-import { CONSENT_TEXT, deviceOf, isVerified, sealRequest, sharedFiles, type EventCtx } from "./esign-v2";
+import { CONSENT_TEXT, deviceOf, isVerified, makeRequestSeal, sharedFiles, type EventCtx } from "./esign-v2";
 import { isWorkspaceAdminRole } from "@/shared/roles";
 
 /** The engine reads signature pictures from this form field (GET /internal/v1/operations, sign extra_files). */
@@ -267,8 +267,8 @@ export function checkFields(fields: SignField[], pages: SignPage[], signerCount:
     const w = Math.min(f.w, p.width - x), h = Math.min(f.h, p.height - y);
     if (!(w >= 10 && h >= 6)) throw badRequest("A field is too small or off the page.");
     const out: SignField = { signer: f.signer, kind: f.kind, page: f.page, x: round(x), y: round(y), w: round(w), h: round(h) };
-    // R107: a text or checkbox field may carry a short label the signer sees.
-    if ((f.kind === "text" || f.kind === "checkbox") && typeof f.label === "string" && f.label.trim()) out.label = f.label.trim().slice(0, 40);
+    // A text, checkbox or date field may carry a short label the signer sees.
+    if ((f.kind === "text" || f.kind === "checkbox" || f.kind === "date") && typeof f.label === "string" && f.label.trim()) out.label = f.label.trim().slice(0, 40);
     return out;
   });
 }
@@ -433,9 +433,10 @@ export async function findSigner(deps: Deps, token: string): Promise<SignerView 
   const signers = await signersOf(deps, r.id);
   const now = deps.now().getTime();
   let state: SignerView["state"] = "open";
-  if (s.status === "signed") state = "signed";
+  if (r.expires_at <= now || r.tools_mode === "off" || r.status === "cancelled") state = "closed";
+  else if (s.status === "signed") state = "signed";
   else if (s.status === "declined") state = "declined";
-  else if (r.status !== "out" || r.expires_at <= now || r.tools_mode === "off") state = "closed";
+  else if (r.status !== "out") state = "closed";
   else if (!turnOf(r, signers, s)) state = "waiting_turn";
   return { r: liveStatus(r, now), s, signers, workspace: r.ws ?? "", sender: r.sender ?? "", state };
 }
@@ -473,7 +474,7 @@ export async function signAsSigner(deps: Deps, v: SignerView, images: string[], 
   const res = await deps.db.run(sql`update sign_signers set status = 'signed', signed_at = ${now}, signature_file_ids = ${JSON.stringify(ids)}
     where id = ${v.s.id} and status in ('sent', 'viewed') and token_hash = ${v.s.token_hash}`);
   if (!changesOf(res)) { await dropKeptFiles(deps, v.r.org_id, ids); return { ok: false, message: "This link can no longer be used to sign." }; }
-  const extra = fields.filter((f) => f.kind === "text" || f.kind === "checkbox").length;
+  const extra = fields.filter((f) => f.kind === "text" || f.kind === "checkbox" || f.kind === "date").length;
   await addEvent(deps, v.r, { signerId: v.s.id, name: v.s.name, email: v.s.email, action: "signed", ipCountry: country, ...(opts.ctx ?? {}), docSha256: v.r.source_sha256,
     detail: v.r.v2 ? `Agreed: ${CONSENT_TEXT}${extra ? ` Filled ${extra} ${extra === 1 ? "field" : "fields"}.` : ""}` : null });
   const signers = await signersOf(deps, v.r.id);
@@ -533,8 +534,8 @@ export async function startFinish(deps: Deps, r: RequestRow): Promise<void> {
       const png = ids[i] ? await readKeptFile(deps, ids[i]) : null;
       if (!png) { await failRequest(deps, r, `The signature of ${s.name} expired.`); return; }
       const f = mine[i];
-      // R107: text and checkbox fields carry no "Signed by" line (the engine adds one under any placement with a name).
-      const plain = f.kind === "text" || f.kind === "checkbox";
+      // Form fields carry no "Signed by" line (the engine adds one under any placement with a name).
+      const plain = f.kind === "text" || f.kind === "checkbox" || f.kind === "date";
       sigs.push({ page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, image: files.length - 1, kind: f.kind, name: plain ? "" : s.name, signed_at: iso(s.signed_at), date: String(iso(s.signed_at) ?? "").slice(0, 10) });
       files.push({ name: `sig-${files.length}.png`, type: "image/png", bytes: png, field: SIGN_IMAGES_FIELD });
     }
@@ -562,21 +563,20 @@ export async function advance(deps: Deps, r: RequestRow): Promise<RequestRow> {
   }
   const out = await engineJobOutput(deps, r.org_id, r.created_by, r.engine_job);
   if (!out) { await deps.db.run(sql`update sign_requests set engine_job = null where id = ${r.id}`); return (await requestRow(deps, r.id))!; }
-  const fact = typeof st.result?.sha256 === "string" && /^[a-f0-9]{64}$/.test(st.result.sha256) ? st.result.sha256 : await sha256HexBytes(out.slice().buffer as ArrayBuffer);
-  const ttl = Math.max(3600, Math.ceil((r.expires_at - deps.now().getTime()) / 1000));
-  const finalId = await keepFile(deps, r.org_id, "sign_final", out, ttl, { name: r.title });
+  // Seal the actual bytes we keep and deliver, independently of the engine's metadata.
+  const fact = await sha256HexBytes(out.slice().buffer as ArrayBuffer);
   const now = deps.now().getTime();
-  const done = await deps.db.run(sql`update sign_requests set status = 'completed', final_file_id = ${finalId}, final_sha256 = ${fact}, completed_at = ${now}, engine_job = null, engine_kind = null
-    where id = ${r.id} and status = 'finishing'`);
+  const workspaceSeal = r.kind === "request" && r.v2 ? await makeRequestSeal(deps, { ...r, final_sha256: fact, completed_at: now }) : null;
+  const ttl = Math.max(3600, Math.ceil((r.expires_at - now) / 1000));
+  const finalId = await keepFile(deps, r.org_id, "sign_final", out, ttl, { name: r.title });
+  const done = await deps.db.run(sql`update sign_requests set status = 'completed', final_file_id = ${finalId}, final_sha256 = ${fact}, completed_at = ${now}, engine_job = null, engine_kind = null,
+    seal = ${workspaceSeal?.seal ?? null}, seal_key_id = ${workspaceSeal?.keyId ?? null}
+    where id = ${r.id} and status = 'finishing' and engine_job = ${r.engine_job}`);
   if (!changesOf(done)) { await dropKeptFiles(deps, r.org_id, [finalId]); return (await requestRow(deps, r.id))!; }
-  let fresh = (await requestRow(deps, r.id))!;
+  const fresh = (await requestRow(deps, r.id))!;
   if (r.kind === "request") {
     await addEvent(deps, r, { name: "Multies", email: "", action: "completed", detail: `Finished copy SHA-256 ${fact}`, docSha256: fact });
-    // R107: v2 requests are sealed with the workspace key before the copies go out.
-    if (fresh.v2) {
-      await sealRequest(deps, fresh).catch((err) => deps.log?.warn("tools.esign_seal_failed", { error: String(err) }));
-      fresh = (await requestRow(deps, r.id))!;
-    }
+    if (workspaceSeal) await addEvent(deps, r, { name: "Multies", email: "", action: "sealed", detail: `Sealed with workspace key ${workspaceSeal.keyId}`, docSha256: fact });
     await sendFinished(deps, fresh, out).catch(async (err) => {
       deps.log?.warn("tools.esign_send_finished_failed", { error: String(err) });
       await deps.db.run(sql`update sign_requests set error = ${"The signed copy could not be emailed: " + (err instanceof Error ? err.message : "unknown error")} where id = ${r.id}`);

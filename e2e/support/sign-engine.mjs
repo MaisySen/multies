@@ -3,12 +3,13 @@
  * R107: a stand in document engine for the e-sign local e2e and screenshots only (localhost). It answers the
  * job API shape for thumbnails, to-jpeg and sign at once. The signed copy carries the job id, so each finished
  * copy has its own fingerprint, and the result names that fingerprint as the real engine does. It does NOT
- * check signatures and never runs anywhere but localhost. Usage: node e2e/support/sign-engine.mjs <port>
+ * authenticate signatures; it embeds the submitted images and writes a fixture audit page. It only runs on localhost. Usage: node e2e/support/sign-engine.mjs <port>
  */
 import http from "node:http";
 import { createHash } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { zipSync, strToU8 } from "fflate";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 
 const PORT = Number(process.argv[2] ?? 8874);
 const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
@@ -37,6 +38,23 @@ const THUMBS = Buffer.from(zipSync({ "page-001.png": P1, "page-002.png": P2, "pa
 const jobs = new Map();
 const json = (res, code, v) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(v)); };
 
+async function signFixture(req, parts, id) {
+  const form = await new Response(Buffer.concat(parts), { headers: { "content-type": req.headers["content-type"] } }).formData();
+  const pdf = await PDFDocument.load(await form.get("files").arrayBuffer());
+  for (const { page, x, y, w, h, image } of JSON.parse(form.get("signatures"))) {
+    const target = pdf.getPage(page - 1);
+    const png = await pdf.embedPng(await form.getAll("images")[image].arrayBuffer());
+    target.drawImage(png, { x, y: target.getHeight() - y - h, width: w, height: h });
+  }
+  const audit = pdf.addPage([595, 841]);
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  audit.drawText(`Synthetic signing record ${id}`, { x: 40, y: 790, font, size: 14 });
+  JSON.parse(form.get("audit") ?? "{}").events.slice(0, 20).forEach(({ at, what }, i) => {
+    audit.drawText(`${at} ${what}`, { x: 40, y: 760 - 18 * i, font, size: 10 });
+  });
+  return { out: Buffer.from(await pdf.save()), pages: pdf.getPageCount() };
+}
+
 http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   const parts = [];
@@ -48,7 +66,13 @@ http.createServer(async (req, res) => {
     let out; let result;
     if (op === "thumbnails") { out = THUMBS; result = { pages: 2 }; }
     else if (op === "to-jpeg") { out = THUMBS; result = { pages: 2 }; }
-    else { out = Buffer.from(`%PDF-1.4\n% signed copy ${id}\n1 0 obj << /Type /Page /MediaBox [0 0 595.28 841.89] >> endobj\n%%EOF\n`); result = { pages: 3, sha256: "" }; result.sha256 = createHash("sha256").update(out).digest("hex"); }
+    else if (op === "sign") {
+      try {
+        const signed = await signFixture(req, parts, id);
+        out = signed.out;
+        result = { pages: signed.pages, sha256: createHash("sha256").update(out).digest("hex") };
+      } catch (error) { return json(res, 400, { message: String(error) }); }
+    } else { return json(res, 400, { message: "Unsupported fixture operation" }); }
     jobs.set(id, { out, result, op });
     return json(res, 202, { id, status: "queued" });
   }

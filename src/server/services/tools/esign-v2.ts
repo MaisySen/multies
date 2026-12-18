@@ -101,7 +101,7 @@ export function hasActiveCode(s: SignerRow, now: number): boolean {
   return !!s.code_hash && (s.code_expires_at ?? 0) > now;
 }
 
-type Result = { ok: true; message?: string; canEnterCode?: boolean } | { ok: false; message: string; status?: number; retryAfter?: number; canEnterCode?: boolean };
+type Result = { ok: true; message?: string; canEnterCode?: boolean; verifiedAt?: number } | { ok: false; message: string; status?: number; retryAfter?: number; canEnterCode?: boolean };
 
 export async function sendCode(deps: Deps, v: SignerView, ctx: EventCtx): Promise<Result> {
   if (v.state !== "open") return { ok: false, message: "This link can no longer be used to sign.", status: 409 };
@@ -161,7 +161,7 @@ export async function checkCode(deps: Deps, v: SignerView, code: unknown, ctx: E
     where id = ${s.id} and code_hash = ${h} and token_hash = ${s.token_hash}`);
   if (!changesOf(res)) return { ok: false, message: "This code has expired or was already used. Ask for a new one.", status: 409 };
   await addEvent(deps, v.r, { signerId: s.id, name: s.name, email: s.email, action: "identity_checked", detail: `Email code to ${maskEmail(s.email)}`, ...ctx });
-  return { ok: true };
+  return { ok: true, verifiedAt: now };
 }
 
 // ---------------------------------------------------------------------------
@@ -191,18 +191,12 @@ export async function orgKeyRow(deps: Deps, orgId: string): Promise<KeyRow> {
 export const sealPayload = (r: { id: string; source_sha256: string; final_sha256: string | null; completed_at: number | null }) =>
   `multies-esign-seal-v1|${r.id}|${r.source_sha256}|${r.final_sha256 ?? ""}|${r.completed_at ? new Date(r.completed_at).toISOString() : ""}`;
 
-/** Seals a completed request once. Safe to call again. */
-export async function sealRequest(deps: Deps, r: RequestRow & { seal?: string | null }): Promise<string | null> {
-  if (r.status !== "completed" || !r.final_sha256 || r.seal) return r.seal ?? null;
+/** Prepare the seal before publishing the completed request so readers never see a v2 PDF without its seal. */
+export async function makeRequestSeal(deps: Deps, r: Pick<RequestRow, "org_id" | "id" | "source_sha256" | "final_sha256" | "completed_at">) {
   const k = await orgKeyRow(deps, r.org_id);
   const priv = await crypto.subtle.importKey("jwk", JSON.parse(await decryptSecret(deps.config.appSecret, k.private_enc)) as JsonWebKey, ALG, false, ["sign"]);
   const seal = b64u(await crypto.subtle.sign(SIG, priv, enc.encode(sealPayload(r))));
-  const res = await deps.db.run(sql`update sign_requests set seal = ${seal}, seal_key_id = ${k.key_id} where id = ${r.id} and seal is null`);
-  if (changesOf(res)) {
-    const { addEvent } = await import("./esign");
-    await addEvent(deps, r, { name: "Multies", email: "", action: "sealed", detail: `Sealed with workspace key ${k.key_id}`, docSha256: r.final_sha256 });
-  }
-  return seal;
+  return { seal, keyId: k.key_id };
 }
 
 export async function sealValid(deps: Deps, r: { org_id: string; id: string; source_sha256: string; final_sha256: string | null; completed_at: number | null; seal: string | null; seal_key_id: string | null }): Promise<boolean> {
