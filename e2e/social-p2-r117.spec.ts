@@ -79,7 +79,7 @@ for (const [label, w, h] of [["desktop", 1280, 860], ["phone", 390, 844]] as con
     await page.goto("/app/social");
     await expect(page.getByTestId("planner-v2")).toBeVisible();
     await expect(page.getByTestId("no-slots")).toBeVisible();
-    await page.getByTestId("open-slots").click();
+    await page.getByTestId("no-slots-set").click();
     await page.getByTestId("slot-add").click();
     await page.getByTestId("slot-add").click();
     await page.getByTestId("slot-line").nth(1).getByLabel("Time", { exact: true }).fill("15:00");
@@ -200,3 +200,58 @@ for (const [label, w, h] of [["desktop", 1280, 860], ["phone", 390, 844]] as con
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   });
 }
+
+test("Planner keeps its view and date, with one way to edit time slots", async ({ page, context }) => {
+  if (!process.env.E2E_BASE_URL) await context.setExtraHTTPHeaders({ "x-forwarded-for": ip() });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await demo(page);
+  await page.goto("/app/social");
+  await expect(page.getByTestId("no-slots-set")).toBeVisible();
+  await expect(page.getByTestId("open-slots")).toHaveCount(0);
+  await page.getByTestId("no-slots-set").click();
+  await expect(page.getByRole("dialog", { name: "Weekly time slots" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/slots=1/);
+
+  await page.getByTestId("view-month").click();
+  const before = await page.getByTestId("planner-range").innerText();
+  await page.getByRole("button", { name: "Next month" }).click();
+  await expect(page.getByTestId("planner-range")).not.toHaveText(before);
+  const range = await page.getByTestId("planner-range").innerText();
+  await page.getByTestId("social-switcher").getByRole("link", { name: "Posts" }).click();
+  await page.getByTestId("social-switcher").getByRole("link", { name: "Planner" }).click();
+  await expect(page.getByTestId("view-month")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("planner-range")).toHaveText(range);
+  await page.reload();
+  await expect(page.getByTestId("planner-range")).toHaveText(range);
+  await page.getByTestId("view-list").click();
+  await expect(page.getByTestId("no-slots-set")).toHaveCount(0);
+  await expect(page.getByTestId("open-slots")).toBeVisible();
+});
+
+test("Social account links review a connection before initiating the POST", async ({ page, context }) => {
+  if (!process.env.E2E_BASE_URL) await context.setExtraHTTPHeaders({ "x-forwarded-for": ip() });
+  await demo(page);
+  // A local request stub checks the explicit CTA; never contact a provider.
+  let starts = 0;
+  await page.route("**/api/apps/connect", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ app: "linkedin" });
+    starts++;
+    await route.fulfill({ status: 201, json: { redirectUrl: "/app/social/accounts?mock-signin=linkedin" } });
+  });
+  await page.goto("/app/social/accounts");
+  const link = page.getByRole("link", { name: "Connect LinkedIn" });
+  await expect(link).toHaveAttribute("href", "/app/social/accounts?connect=linkedin");
+  await link.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Connect LinkedIn" });
+  await expect(dialog).toBeVisible();
+  expect(starts).toBe(0);
+  await page.reload();
+  await expect(dialog).toBeVisible();
+  expect(starts).toBe(0);
+  await dialog.getByRole("button", { name: "Continue to sign-in" }).click();
+  await expect(page).toHaveURL(/mock-signin=linkedin/);
+  expect(starts).toBe(1);
+});

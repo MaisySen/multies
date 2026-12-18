@@ -21,15 +21,16 @@ async function seed(page: Page, origin: string) {
   const headers = { origin };
   const ids: Record<string, string> = {};
   for (const app of ["linkedin", "facebook", "instagram", "reddit"]) {
-    const r = await (await page.request.post("/api/apps/connect", { data: { app }, headers })).json() as { redirectUrl: string };
+    const started = await page.request.post("/api/apps/connect", { data: { app }, headers });
+    expect(started.ok()).toBe(true);
+    const r = await started.json() as { redirectUrl: string };
     const id = new URL(r.redirectUrl).searchParams.get("connected_account_id")!;
-    await page.request.post(`/api/apps/accounts/${id}/confirm`, { headers });
+    expect((await page.request.post(`/api/apps/accounts/${id}/confirm`, { headers })).ok()).toBe(true);
     ids[app] = id;
   }
-  await page.request.post("/api/social/posts", { headers, data: { text: "Our spring range is in store now. Come and say hello.", image: { contentType: "image/png", dataB64: PNG }, targets: [{ accountId: ids.linkedin }, { accountId: ids.facebook, target: "pg_100", targetName: "Acme Studio" }, { accountId: ids.instagram }] } });
-  await page.request.post("/api/social/posts", { headers, data: { text: "Weekend opening hours: 9 to 5 on Saturday, closed Sunday.", targets: [{ accountId: ids.reddit, target: "r/closed_group" }, { accountId: ids.linkedin }] } });
-  await page.request.post("/api/social/posts", { headers, data: { text: "Friday: the new range lands. Doors open at 9.", targets: [{ accountId: ids.linkedin }, { accountId: ids.facebook, target: "pg_100", targetName: "Acme Studio" }], runAt: new Date(Date.now() + 2 * 86_400_000).toISOString() } });
-  await page.waitForTimeout(800);
+  expect((await page.request.post("/api/social/posts", { headers, data: { text: "Our spring range is in store now. Come and say hello.", image: { contentType: "image/png", dataB64: PNG }, targets: [{ accountId: ids.linkedin }, { accountId: ids.facebook, target: "pg_100", targetName: "Acme Studio" }, { accountId: ids.instagram }] } })).ok()).toBe(true);
+  expect((await page.request.post("/api/social/posts", { headers, data: { text: "Weekend opening hours: 9 to 5 on Saturday, closed Sunday.", targets: [{ accountId: ids.reddit, target: "r/closed_group" }, { accountId: ids.linkedin }] } })).ok()).toBe(true);
+  expect((await page.request.post("/api/social/posts", { headers, data: { text: "Friday: the new range lands. Doors open at 9.", targets: [{ accountId: ids.linkedin }, { accountId: ids.facebook, target: "pg_100", targetName: "Acme Studio" }], runAt: new Date(Date.now() + 2 * 86_400_000).toISOString() } })).ok()).toBe(true);
 }
 
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
@@ -58,7 +59,9 @@ test("P1 desktop: rail, Social pages, Create and P, one Settings sidebar, redire
   await expect(page.getByTestId("planner-empty")).toBeVisible();
   await shot(page, "p1-planner-empty-1280-light");
   await page.goto("/app/social/new");
-  await expect(page.getByTestId("social-empty").getByRole("link", { name: "Connect an account" })).toBeVisible();
+  const config = await (await page.request.get("/api/config")).json();
+  await expect(page.getByTestId(config.socialP2 ? "draft-only" : "social-empty").getByRole("link", { name: "Connect an account" })).toBeVisible();
+  if (config.socialP2) await expect(page.getByTestId("social-text")).toBeVisible();
 
   await seed(page, new URL(baseURL!).origin);
 
@@ -73,7 +76,7 @@ test("P1 desktop: rail, Social pages, Create and P, one Settings sidebar, redire
   // Social: one click from anywhere; the planner shows the posts on their days.
   await rail.getByTestId("rail-social").click();
   await expect(page).toHaveURL(/\/app\/social$/);
-  await expect(page.getByTestId("planner-grid")).toBeVisible();
+  await expect(page.getByTestId("planner-grid")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("social-switcher")).toBeHidden(); // the shell sidebar switches pages at 1280
   await expect(page.getByTestId("planner-post").first()).toBeVisible();
   const side = page.getByTestId("context-sidebar");
@@ -125,7 +128,7 @@ test("P1 desktop: rail, Social pages, Create and P, one Settings sidebar, redire
   await expect(page.getByTestId("accounts-list")).toBeVisible();
   for (const app of ["linkedin", "facebook", "instagram", "reddit"]) await expect(page.getByTestId(`social-account-${app}`)).toBeVisible();
   const connectCount = (await (await page.request.get("/api/config")).json()).socialP3R132 ? 6 : 5;
-  await expect(page.getByTestId("accounts-add").getByRole("button", { name: /^Connect / })).toHaveCount(connectCount);
+  await expect(page.getByTestId("accounts-add").getByRole("link", { name: /^Connect / })).toHaveCount(connectCount);
   await expect(page.getByTestId("direct-accounts")).toBeVisible();
   await shot(page, "p1-accounts-1280-light");
   expect(await axe(page, "accounts")).toEqual([]);

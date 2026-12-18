@@ -222,5 +222,7 @@ export const enSocial = {
   "social.your_poll_question": "Your poll question",
   "social.your_text_shows_here": "Your text shows here.",
   "social.your_week_of_posts_with_free_time_slots_to_fill": "Your week of posts, with free time slots to fill.",
+  "social.review_connection": "Continue to {network} to sign in, choose an account, and review its permissions.",
+  "social.continue_to_sign_in": "Continue to sign-in",
 } as const;
 addEnglish(enSocial);

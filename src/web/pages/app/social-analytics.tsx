@@ -94,7 +94,7 @@ export function SocialAnalyticsPage() {
       {q.isPending ? (
         <div className="space-y-4" aria-busy="true"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-24 rounded-xl" />)}</div><Skeleton className="h-64 rounded-xl" /></div>
       ) : q.error && !data ? <LoadError error={q.error} retry={() => void q.refetch()} what="analytics" />
-        : !supportedRows.length ? (
+        : !data || !supportedRows.length ? (
           <Card data-testid="analytics-empty"><EmptyState icon={<IconChart />} title="No results yet"
             body={`No post results in the last ${range} days. Metrics are available for ${data?.test ? `${analyticsNetworks} and the Test network` : analyticsNetworks}.`} action={<NewPostButton />} /></Card>
         ) : (

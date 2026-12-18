@@ -15,6 +15,7 @@ import { timeAgo } from "@/web/lib/format";
 import { Badge, Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
 import { Button, ButtonLink } from "@/web/components/ui/button";
 import { ConfirmDialog } from "@/web/components/ui/confirm";
+import { Dialog } from "@/web/components/ui/dialog";
 import {
   IconBack, IconCalendarDays, IconChevronRight, IconCompose, IconFlask, IconLock, IconMegaphone, IconPlug, IconPlus, IconRefresh, IconTrash, IconWarning,
 } from "@/web/components/ui/icon";
@@ -448,6 +449,11 @@ export function SocialAccountsPage() {
   const isBad = (a: ConnectedAccountView) => { const h = health.data?.get(a.id); return a.status !== "active" || (!!h && !h.ok && h.code !== "check_failed"); };
   // R118: a broken account goes to the top, so a lost sign in is the first thing seen here.
   const p3on = useSocialP3();
+  const [params, setParams] = useSearchParams();
+  const network = params.get("connect");
+  const addable = [...NETWORKS, ...(p3on ? Object.keys(P3_NAMES) : [])];
+  const connection = network && addable.includes(network) ? { slug: network, name: NETWORK_NAMES[network] ?? P3_NAMES[network] ?? network } : null;
+  const closeConnect = () => setParams((p) => { const next = new URLSearchParams(p); next.delete("connect"); return next; }, { replace: true });
   const social = (accounts.data ?? []).filter((a) => (a.app in SOCIAL_NETWORKS || (p3on && a.app in P3_NAMES)) && a.app !== "testnet").sort((x, y) => (p2b ? Number(isBad(y)) - Number(isBad(x)) : 0));
   const broken = p2b ? social.filter((a) => isBad(a) && a.status !== "pending") : [];
   const test = useTestNetwork();
@@ -543,7 +549,7 @@ export function SocialAccountsPage() {
         <section aria-labelledby="acc-add">
           <h2 id="acc-add" className="mb-2 px-1 text-[12.5px] font-medium uppercase tracking-[0.04em] text-subtle">{tr("social.connect_a_network")}</h2>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="accounts-add">
-            {[...NETWORKS, ...(p3on ? Object.keys(P3_NAMES) : [])].map((app) => (
+            {addable.map((app) => (
               <Card key={app} className="flex items-center gap-3 p-4" data-testid={`connect-${app}`}>
                 <AppLogo slug={app} name={NETWORK_NAMES[app] ?? P3_NAMES[app] ?? app} />
                 <div className="min-w-0 flex-1">
@@ -552,9 +558,9 @@ export function SocialAccountsPage() {
                   {app === "linkedin" && <p className="mt-1 text-[12px] leading-snug text-subtle" data-testid="connect-linkedin-note">{LINKEDIN_PAGE_NOTE}</p>}
                 </div>
                 {canManage && (
-                  <Button variant="outline" size="sm" loading={connect.isPending && connect.variables === app} onClick={() => connect.mutate(app)} aria-label={`Connect ${NETWORK_NAMES[app] ?? P3_NAMES[app] ?? app}`}>
+                  <ButtonLink to={`/app/social/accounts?connect=${encodeURIComponent(app)}`} variant="outline" size="sm" aria-label={`Connect ${NETWORK_NAMES[app] ?? P3_NAMES[app] ?? app}`}>
                     <IconPlus className="h-4 w-4" aria-hidden />{tr("social.connect")}
-                  </Button>
+                  </ButtonLink>
                 )}
               </Card>
             ))}
@@ -562,6 +568,11 @@ export function SocialAccountsPage() {
           <p className="mt-3 px-1 text-[13px] text-muted">{tr("social.other_apps_mail_accounts_and_webhooks_are_in")} <Link to="/app/settings/apps" className="font-medium text-fg underline underline-offset-2 hover:text-muted">{tr("social.settings_connections")}</Link>.</p>
         </section>
       </div>
+      <Dialog open={canManage && !!connection} onClose={closeConnect}
+        title={connection ? `Connect ${connection.name}` : tr("social.connect")}
+        description={connection ? tr("social.review_connection", { network: connection.name }) : undefined}
+        footer={<><Button variant="ghost" onClick={closeConnect}>{tr("common.cancel")}</Button><Button loading={connect.isPending} onClick={() => connection && connect.mutate(connection.slug)}>{tr("social.continue_to_sign_in")}</Button></>}>
+      </Dialog>
       <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} onConfirm={() => removing && disconnect.mutate(removing)} busy={disconnect.isPending}
         title={removing ? `Disconnect ${removing.appName}${removing.name ? `, ${removing.name}` : ""}?` : tr("social.disconnect")} confirmLabel={tr("social.disconnect")}
         description={soc1 && removing?.app === "facebook" ? tr("social.scheduled_posts_to_this_account_and_its_pages_wi") : tr("social.scheduled_posts_to_this_account_will_not_go_out")} />
