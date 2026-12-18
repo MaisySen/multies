@@ -30,6 +30,7 @@ describe("demo mode", () => {
     expect(dash.body.usage).toMatchObject({ domains: 1, mailboxes: 5, aliases: 2 });
     if (dash.body.limits?.mailboxes != null) expect(dash.body.usage.mailboxes).toBeLessThanOrEqual(dash.body.limits.mailboxes);
     expect(dash.body.series).toHaveLength(14);
+    expect(dash.body.series.slice(0, -1).some((d: { inbound: number }) => d.inbound > 0)).toBe(true);
     expect(dash.body.series.reduce((n: number, d: { inbound: number }) => n + d.inbound, 0)).toBeGreaterThan(0);
     // A second visitor gets their own sandbox.
     const other = new Client(app);

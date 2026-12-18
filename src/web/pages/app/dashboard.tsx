@@ -106,7 +106,7 @@ function OverviewClassic({ embedded }: { embedded?: boolean }) {
 
 function Stat({ icon, label, value, sub, used, max, note }: { icon: React.ReactNode; label: string; value: string; sub: string; used: number; max: number; note?: React.ReactNode }) {
   return (
-    <Card className="p-4 sm:p-5">
+    <Card className="p-4 sm:p-5" role="group" aria-label={label}>
       <div className="flex items-center gap-2 text-[13px] text-muted [&_svg]:h-4 [&_svg]:w-4">{icon}{label}</div>
       <div className="mt-3 flex items-baseline gap-1.5"><span className="text-2xl font-semibold tabular-nums tracking-tight">{value}</span><span className="text-xs text-subtle">{sub}</span></div>
       <Meter value={used} max={max} className="mt-4" />
