@@ -12,7 +12,7 @@ async function setup(page: Page, visitor: number) {
   expect((await page.request.post("/api/auth/sign-up/email", {
     data: { name: "Invoice QA", email: `invoice-qa-${tag}@example.com`, password: "qa-only-testing-password" }, headers,
   })).ok()).toBeTruthy();
-  expect((await page.request.patch("/api/account/preferences", { data: { locale: "en" }, headers })).ok()).toBeTruthy();
+  expect((await page.request.patch("/api/account/preferences", { data: { locale: "en", timezone: "UTC" }, headers })).ok()).toBeTruthy();
   return headers;
 }
 
