@@ -67,8 +67,11 @@ async function upsertRollup(
   deps: Deps,
   args: { orgId: string; scope: MemoryRollupScope; userId: string; tier: MemoryRollupTier; periodKey: string; summary: string; sourceIds: string[]; now: number },
 ): Promise<void> {
-  if (!args.summary.trim()) return;
   const uid = args.scope === "workspace" ? "" : args.userId;
+  if (!args.summary.trim()) {
+    await deps.db.run(sql`delete from ai_memory_rollups where org_id = ${args.orgId} and scope = ${args.scope} and user_id = ${uid} and tier = ${args.tier} and period_key = ${args.periodKey}`);
+    return;
+  }
   const existing = await deps.db.all<{ id: string }>(
     sql`select id from ai_memory_rollups where org_id = ${args.orgId} and scope = ${args.scope} and user_id = ${uid} and tier = ${args.tier} and period_key = ${args.periodKey} limit 1`,
   );
@@ -130,10 +133,8 @@ export async function buildMemoryRollups(deps: Deps, actor: Pick<SuiteActor, "or
     ...wsChat.map((m) => ({ id: m.id, label: `#${m.channel_name}`, text: m.body })),
   ];
   const dailyBuilt = summarizeLines(dailyLines);
-  if (dailyBuilt.summary) {
-    await upsertRollup(deps, { orgId: actor.orgId, scope: "workspace", userId: "", tier: "daily", periodKey: dayKey, summary: dailyBuilt.summary, sourceIds: dailyBuilt.sourceIds, now });
-    updated++;
-  }
+  await upsertRollup(deps, { orgId: actor.orgId, scope: "workspace", userId: "", tier: "daily", periodKey: dayKey, summary: dailyBuilt.summary, sourceIds: dailyBuilt.sourceIds, now });
+  if (dailyBuilt.summary) updated++;
 
   const weeklyLines = [
     ...wsDocs.map((d) => ({ id: d.id, label: "Doc", text: d.title })),
@@ -141,16 +142,12 @@ export async function buildMemoryRollups(deps: Deps, actor: Pick<SuiteActor, "or
     ...dailyLines.slice(0, 8),
   ];
   const weeklyBuilt = summarizeLines(weeklyLines);
-  if (weeklyBuilt.summary) {
-    await upsertRollup(deps, { orgId: actor.orgId, scope: "workspace", userId: "", tier: "weekly", periodKey: weekKey, summary: weeklyBuilt.summary, sourceIds: weeklyBuilt.sourceIds, now });
-    updated++;
-  }
+  await upsertRollup(deps, { orgId: actor.orgId, scope: "workspace", userId: "", tier: "weekly", periodKey: weekKey, summary: weeklyBuilt.summary, sourceIds: weeklyBuilt.sourceIds, now });
+  if (weeklyBuilt.summary) updated++;
 
   const profileBuilt = summarizeLines(wsMemories.map((m) => ({ id: m.id, label: "Workspace rule", text: m.text })));
-  if (profileBuilt.summary) {
-    await upsertRollup(deps, { orgId: actor.orgId, scope: "workspace", userId: "", tier: "profile", periodKey: "current", summary: profileBuilt.summary, sourceIds: profileBuilt.sourceIds, now });
-    updated++;
-  }
+  await upsertRollup(deps, { orgId: actor.orgId, scope: "workspace", userId: "", tier: "profile", periodKey: "current", summary: profileBuilt.summary, sourceIds: profileBuilt.sourceIds, now });
+  if (profileBuilt.summary) updated++;
 
   // Personal tier for signed-in user: personal memories + user-authored recent tasks & private CRM notes.
   if (actor.userId) {
@@ -163,15 +160,11 @@ export async function buildMemoryRollups(deps: Deps, actor: Pick<SuiteActor, "or
       )),
     ]);
     const pProfile = summarizeLines(myMemories.map((m) => ({ id: m.id, label: "Preference", text: m.text })));
-    if (pProfile.summary) {
-      await upsertRollup(deps, { orgId: actor.orgId, scope: "personal", userId: actor.userId, tier: "profile", periodKey: "current", summary: pProfile.summary, sourceIds: pProfile.sourceIds, now });
-      updated++;
-    }
+    await upsertRollup(deps, { orgId: actor.orgId, scope: "personal", userId: actor.userId, tier: "profile", periodKey: "current", summary: pProfile.summary, sourceIds: pProfile.sourceIds, now });
+    if (pProfile.summary) updated++;
     const pWeekly = summarizeLines(myCrm.map((c) => ({ id: c.id, label: `Private ${c.kind}`, text: c.body })));
-    if (pWeekly.summary) {
-      await upsertRollup(deps, { orgId: actor.orgId, scope: "personal", userId: actor.userId, tier: "weekly", periodKey: weekKey, summary: pWeekly.summary, sourceIds: pWeekly.sourceIds, now });
-      updated++;
-    }
+    await upsertRollup(deps, { orgId: actor.orgId, scope: "personal", userId: actor.userId, tier: "weekly", periodKey: weekKey, summary: pWeekly.summary, sourceIds: pWeekly.sourceIds, now });
+    if (pWeekly.summary) updated++;
   }
 
   return { updated };
@@ -198,7 +191,22 @@ export async function listMemoryRollups(deps: Deps, actor: Pick<SuiteActor, "org
       order by case tier when 'profile' then 0 when 'weekly' then 1 else 2 end, period_key desc, updated_at desc
       limit 18`,
   ));
+  // A cached profile may contain an edited or expired note. Regenerate profile
+  // text from active rows at read time, including during concurrent refreshes.
+  const profiles = rows.some((r) => r.tier === "profile")
+    ? await deps.db.all<{ id: string; scope: string; text: string }>(sql`select id, coalesce(scope, 'workspace') as scope, text
+        from teamai_memory where org_id = ${actor.orgId} and (expires_at is null or expires_at > ${deps.now().getTime()})
+        and ((coalesce(scope, 'workspace') = 'workspace' and status = 'active')
+          or (scope = 'personal' and owner_user_id = ${uid} and ${uid} <> ''))
+        order by created_at desc limit 80`) : [];
   return rows.map((r) => {
+    if (r.tier === "profile") {
+      const live = summarizeLines(profiles.filter((p) => p.scope === r.scope)
+        .map((p) => ({ id: p.id, label: p.scope === "personal" ? "Preference" : "Workspace rule", text: p.text })));
+      r.summary = live.summary;
+      r.source_count = live.sourceIds.length;
+      r.source_ids_json = JSON.stringify(live.sourceIds);
+    }
     let sourceIds: string[];
     try { sourceIds = JSON.parse(r.source_ids_json) as string[]; } catch { sourceIds = []; }
     return {
@@ -213,7 +221,7 @@ export async function listMemoryRollups(deps: Deps, actor: Pick<SuiteActor, "org
       sourceIds,
       updatedAt: new Date(Number(r.updated_at)).toISOString(),
     };
-  });
+  }).filter((row) => !!row.summary);
 }
 
 /** Composes budgeted 3-tier memory context (profile -> weekly -> daily) plus explicit memory notes. */
@@ -228,7 +236,7 @@ export async function composeMemoryContext(
   const [rollups, manual] = await Promise.all([
     safeAll(() => deps.db.all<{ tier: string; scope: string; period_key: string; summary: string }>(
       sql`select tier, scope, period_key, summary from ai_memory_rollups
-        where org_id = ${orgId}
+        where org_id = ${orgId} and tier <> 'profile'
           and ((scope = 'workspace' and user_id = '') or (${uid} <> '' and scope = 'personal' and user_id = ${uid}))
         order by case tier when 'profile' then 0 when 'weekly' then 1 else 2 end, updated_at desc
         limit 6`,
@@ -251,11 +259,9 @@ export async function composeMemoryContext(
     out.push(clean);
     used += clean.length;
   };
+  for (const m of manual) push(m.text);
   for (const r of rollups) {
     push(`[${r.scope} ${r.tier} ${r.period_key}]\n${r.summary}`);
-  }
-  for (const m of manual) {
-    push(m.text);
   }
   return out;
 }

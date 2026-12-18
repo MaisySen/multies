@@ -4,12 +4,13 @@
  * readable chat channels, platform-mail withholding) and registers verified sources with timestamps
  * and Current vs Imported/Synced Mail provenance.
  */
-import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import {
   chatMessages, contacts, crmEntries, deals, docs, entityLinks,
   mailConnections, meetings, members, messages, projectKeyAliases, projectStatusCounts,
   projectStatuses, projects, tasks, userBlocks, users,
 } from "../../../db/schema";
+import { workspaceCalendar } from "../../ask-task-filter";
 import { containsAny, containsText } from "../../../lib/like-search";
 import { inIds } from "../../../lib/sql-chunks";
 import type { AuthContext } from "../../../context";
@@ -79,9 +80,11 @@ export const READ_TOOLS: WorkspaceTool[] = [
         due: { type: "string", enum: ["overdue", "today", "this_week"] },
         overdueOnly: { type: "boolean" },
         assignee: { type: "string", description: "Member name, email, id, or 'me'" },
+        unassigned: { type: "boolean" },
         label: { type: "string" },
         blockedOnly: { type: "boolean", description: "Only return tasks currently blocked by unfinished tasks" },
         includeTriage: { type: "boolean", description: "Include items waiting in Triage" },
+        exactTitle: { type: "string", description: "Exact task title, including capitalization" },
         searchText: { type: "string" },
         limit: { type: "integer", minimum: 1, maximum: 25 },
       },
@@ -105,25 +108,26 @@ export const READ_TOOLS: WorkspaceTool[] = [
       if (priorityStr === "high_or_urgent") conds.push(inArray(tasks.priority, ["high", "urgent"]));
       else if (["urgent", "high", "medium", "low"].includes(priorityStr)) conds.push(eq(tasks.priority, priorityStr as "urgent" | "high" | "medium" | "low"));
 
+      if (priorityStr && !["urgent", "high", "medium", "low", "high_or_urgent"].includes(priorityStr)) return { error: "Unknown priority. Choose urgent, high, medium, low, or high_or_urgent." };
       const statusStr = strArg(args, "status").toLowerCase();
       if (statusStr === "open") conds.push(ne(tasks.status, "done"));
       else if (statusStr === "todo" || statusStr === "doing" || statusStr === "done") conds.push(eq(tasks.status, statusStr));
       else if (statusStr) {
         const statuses = await db.select({ id: projectStatuses.id }).from(projectStatuses)
           .where(and(eq(projectStatuses.orgId, ctx.orgId), sql`lower(${projectStatuses.name}) = ${statusStr}`)).all();
-        if (statuses.length) conds.push(inIds(tasks.statusId, statuses.map((s) => s.id)));
+        if (!statuses.length) return { totalCount: 0, items: [], error: "No status matched. Ask for a valid task status." };
+        conds.push(inIds(tasks.statusId, statuses.map((s) => s.id)));
       }
 
       const dueStr = strArg(args, "due").toLowerCase();
       if (dueStr === "overdue" || boolArg(args, "overdueOnly", false)) {
-        conds.push(isNotNull(tasks.dueAt), lte(tasks.dueAt, now), ne(tasks.status, "done"));
-      } else if (dueStr === "today") {
-        const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-        const end = new Date(start.getTime() + 86_400_000);
-        conds.push(isNotNull(tasks.dueAt), sql`${tasks.dueAt} >= ${start.getTime()} and ${tasks.dueAt} < ${end.getTime()}`);
-      } else if (dueStr === "this_week") {
-        const end = new Date(now.getTime() + 7 * 86_400_000);
-        conds.push(isNotNull(tasks.dueAt), sql`${tasks.dueAt} >= ${now.getTime()} and ${tasks.dueAt} <= ${end.getTime()}`);
+        conds.push(isNotNull(tasks.dueAt), lt(tasks.dueAt, now), ne(tasks.status, "done"));
+      } else if (dueStr === "today" || dueStr === "this_week") {
+        const { today, tomorrow, week, nextWeek } = await workspaceCalendar(ctx.deps, ctx.orgId);
+        const [start, end] = dueStr === "today" ? [today, tomorrow] : [week, nextWeek];
+        conds.push(isNotNull(tasks.dueAt), sql`${tasks.dueAt} >= ${start} and ${tasks.dueAt} < ${end}`);
+      } else if (dueStr) {
+        return { error: "Unknown due date window. Choose overdue, today or this_week." };
       }
 
       const assigneeStr = strArg(args, "assignee");
@@ -134,8 +138,11 @@ export const READ_TOOLS: WorkspaceTool[] = [
       }
 
       const labelStr = strArg(args, "label");
+      if (boolArg(args, "unassigned")) conds.push(isNull(tasks.assigneeId));
       if (labelStr) conds.push(containsText(tasks.labels, labelStr));
 
+      const exactTitle = strArg(args, "exactTitle", 300);
+      if (exactTitle) conds.push(eq(tasks.title, exactTitle));
       const searchText = strArg(args, "searchText");
       if (searchText) conds.push(containsAny([tasks.title, tasks.notes], searchText));
 
@@ -805,7 +812,9 @@ export const READ_TOOLS: WorkspaceTool[] = [
       if (!q) return { items: [] };
       const v = { kind: "actor" as const, actor: ctx.actor };
       const extra = widenWords(q).slice(0, 2);
-      const pools = await Promise.all([
+      const pools = ctx.audienceChannelId
+        ? [await (await import("../../teamai-td8")).sharedSources(ctx.deps, ctx.actor, q, ctx.audienceChannelId)]
+        : await Promise.all([
         retrieveR98(ctx.deps, v, q, { limit: numArg(args, "limit", 12, 1, 20), forAi: true }),
         ...extra.map((w) => retrieveR98(ctx.deps, v, w, { limit: 6, forAi: true })),
       ]);

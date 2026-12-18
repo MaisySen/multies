@@ -9,7 +9,7 @@ import type { AuthContext, Deps } from "../../../context";
 import { aiActionProposals, mailboxes } from "../../../db/schema";
 import { HttpError, forbidden, notFound } from "../../../lib/errors";
 import { inIds } from "../../../lib/sql-chunks";
-import { audit } from "../../audit";
+import { auditWithId } from "../../audit";
 import { patchTicket } from "../../helpdesk";
 import { storeMessage } from "../../mail/store";
 import { assertMailboxAccess } from "../../team";
@@ -74,11 +74,19 @@ function presentProposal(row: typeof aiActionProposals.$inferSelect): PresentedP
   };
 }
 
-export async function listProposalsForMessage(deps: Deps, orgId: string, userId: string, messageId: string): Promise<PresentedProposal[]> {
+export async function listProposalsForMessages(deps: Deps, orgId: string, userId: string, ids: string[]) {
+  const grouped = new Map<string, PresentedProposal[]>();
+  if (!ids.length) return grouped;
   const rows = await deps.db.select().from(aiActionProposals)
-    .where(and(eq(aiActionProposals.orgId, orgId), eq(aiActionProposals.actorUserId, userId), eq(aiActionProposals.messageId, messageId)))
+    .where(and(eq(aiActionProposals.orgId, orgId), eq(aiActionProposals.actorUserId, userId), inIds(aiActionProposals.messageId, ids)))
     .all();
-  return rows.map(presentProposal);
+  for (const row of rows) {
+    if (!row.messageId) continue;
+    const list = grouped.get(row.messageId) ?? [];
+    list.push(presentProposal(row));
+    grouped.set(row.messageId, list);
+  }
+  return grouped;
 }
 
 export async function listProposalsForRunIds(deps: Deps, orgId: string, runIds: string[]): Promise<Map<string, PresentedProposal[]>> {
@@ -284,7 +292,7 @@ export async function decideProposal(
     }
   }
 
-  await audit(deps.db, {
+  const auditLogId = await auditWithId(deps.db, {
     orgId: actor.orgId,
     actorUserId: actor.userId,
     actorEmail: actor.email,
@@ -308,13 +316,13 @@ export async function decideProposal(
         appliedAt: new Date(nowMs).toISOString(),
         actorEmail: actor.email,
         agentIdentity: row.agentIdentity,
-        auditLogId: `audit:${row.id}`,
+        auditLogId,
       }
     : null;
 
   await deps.db.update(aiActionProposals).set({
     receipt: receiptObj ? JSON.stringify(receiptObj) : null,
-    auditLogId: receiptObj?.auditLogId ?? null,
+    auditLogId,
   }).where(eq(aiActionProposals.id, row.id));
 
   const updated = await deps.db.select().from(aiActionProposals).where(eq(aiActionProposals.id, row.id)).get();

@@ -111,6 +111,7 @@ export interface WorkspaceRoutingInfo {
 }
 
 export interface WorkspaceAskMessage {
+  mode?: "local" | "message";
   id: string;
   question: string;
   answer: string;
@@ -161,6 +162,7 @@ export interface WorkspaceThreadDetail {
 
 export interface WorkspaceAskState {
   available: boolean;
+  lookupOnly?: boolean;
   reason?: string;
   aiOff?: boolean;
   canEnable?: boolean;

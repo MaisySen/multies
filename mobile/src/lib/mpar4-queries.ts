@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "./session";
 import type {
   AskMessage,
+  AskMode,
   AskState,
   AskThreadSummary,
   BookingEventDetail,
@@ -113,17 +114,21 @@ export function useAskActions() {
   };
   return {
     ask: useMutation({
-      mutationFn: (b: { question: string; threadId?: string | null; skillId?: string | null }) =>
+      mutationFn: (b: { mode?: AskMode; question: string; threadId?: string | null; skillId?: string | null }) =>
         transport.request<{ thread: AskThreadSummary; message: AskMessage; usage?: AskState["usage"] }>("POST", "/ask", {
           question: b.question,
+          ...(b.mode ? { mode: b.mode } : {}),
           ...(b.threadId ? { threadId: b.threadId } : {}),
           ...(b.skillId ? { skillId: b.skillId } : {}),
         }),
       onSettled: refresh,
     }),
     applyProposal: useMutation({
-      mutationFn: (p: { id: string; projectId?: string }) =>
-        transport.request<{ proposal: unknown }>("POST", `/ask/proposals/${enc(p.id)}/apply`, p.projectId ? { projectId: p.projectId } : {}),
+      mutationFn: (p: { id: string; projectId?: string; confirmed?: boolean }) =>
+        transport.request<{ proposal: unknown }>("POST", `/ask/proposals/${enc(p.id)}/apply`, {
+          ...(p.projectId ? { projectId: p.projectId } : {}),
+          ...(p.confirmed === true ? { confirmed: true } : {}),
+        }),
       onSettled: refresh,
     }),
     dismissProposal: useMutation({

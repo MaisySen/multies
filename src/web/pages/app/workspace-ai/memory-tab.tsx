@@ -56,7 +56,9 @@ export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
   const minExpiryDate = localToday();
   const { confirm, prompt, dialogs } = useDialogs();
 
-  const refresh = () => qc.invalidateQueries({ queryKey: ["team-ai", "memory"] });
+  const refresh = async () => {
+    await Promise.all(["memory", "memory-rollups"].map((key) => qc.invalidateQueries({ queryKey: ["team-ai", key] })));
+  };
 
   const add = useMutation({
     mutationFn: () => {

@@ -6,6 +6,8 @@
 
 // ---------------------------------------------------------------- Ask Workspace AI
 
+export type AskMode = "workspace" | "local" | "message";
+
 export interface AskPrompt {
   id: string;
   title: string;
@@ -24,6 +26,7 @@ export interface AskSource {
 
 export interface AskCard {
   id: string;
+  label?: string;
   kind: "task_create" | "task_status" | "deal_stage" | string;
   status: "pending" | "applied" | "dismissed";
   title: string;
@@ -38,17 +41,21 @@ export interface AskProposal {
   kind: string;
   title: string;
   summary: string;
-  status: "pending" | "applied" | "dismissed" | "failed";
+  status: "pending" | "applied" | "dismissed" | "failed" | "expired";
+  impactTier?: "standard" | "high";
+  toolName?: string;
+  warning?: string | null;
   highImpact?: boolean;
-  receipt?: string | null;
+  receipt?: string | { summary: string; resultUrl?: string | null; appliedAt?: string; auditLogId?: string | null } | null;
   resultUrl?: string | null;
 }
 
 export interface AskMessage {
+  mode?: AskMode;
   id: string;
   question: string;
   answer: string;
-  status: "answered" | "partial" | "no_sources" | "restricted";
+  status: "answered" | "partial" | "no_sources" | "restricted" | "limit";
   sources: AskSource[];
   cards: AskCard[];
   proposals?: AskProposal[];
@@ -73,6 +80,7 @@ export interface AskThreadSummary {
 
 export interface AskState {
   available: boolean;
+  lookupOnly?: boolean;
   reason?: string;
   aiOff?: boolean;
   canEnable?: boolean;
@@ -84,8 +92,11 @@ export interface AskState {
   };
   usage?: {
     used: number;
-    limit: number;
-    remaining: number;
+    cap?: number;
+    left?: number;
+    reached?: boolean;
+    limit?: number;
+    remaining?: number;
   };
   prompts?: {
     builtIn: AskPrompt[];
@@ -121,6 +132,7 @@ export function proposalStatusLabel(status: AskProposal["status"] | AskCard["sta
   if (status === "applied") return "Applied";
   if (status === "dismissed") return "Dismissed";
   if (status === "failed") return "Failed";
+  if (status === "expired") return "Expired";
   return "Waiting for approval";
 }
 

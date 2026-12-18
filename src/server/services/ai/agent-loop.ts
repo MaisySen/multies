@@ -9,9 +9,10 @@ import { HttpError } from "../../lib/errors";
 import { fenceSourceBody } from "../../lib/prompt-injection";
 import { scrubSensitiveEgress } from "../../lib/ai-egress-scrub";
 import type { SuiteActor } from "../suite/common";
+import { workspaceCalendar } from "../ask-task-filter";
 import { routeWorkspaceChat, type RouteChatOptions, type WorkspaceRoutingMeta } from "./router";
 import type { AiChatMessage } from "./providers";
-import { activeToolsFor, executeWorkspaceTool, toAiToolDefs } from "./tools/registry";
+import { activeToolsFor, effectiveToolNames, executeWorkspaceTool, toAiToolDefs } from "./tools/registry";
 import type { ProposalSummary, ToolContext, ToolSource, ToolTraceEntry, WorkspaceTool } from "./tools/types";
 
 export interface AgentLoopStreamEvent {
@@ -23,6 +24,7 @@ export interface AgentRunInput {
   deps: Deps;
   actor: SuiteActor;
   question: string;
+  messageOnly?: boolean;
   history?: AiChatMessage[];
   preRetrievedBlocks?: string[];
   preCollectedSources?: ToolSource[];
@@ -61,6 +63,18 @@ function sanitizeUserAnswer(raw: string, sourceCount: number): string {
     .trim();
 }
 
+/** Conservative checks for the most common direct task-total claims. More
+ * complex grouping requires explicit per-group evidence, never guess from snippets. */
+export function validateAnswer(text: string, totals: number[], messageOnly = false) {
+  const plain = text.replace(/\[\d+\]/g, "").replace(/[*_#\x60]/g, "").trim();
+  if (!plain || /^(?:null|undefined|nan)$/i.test(plain) || !/[\p{L}\p{N}]/u.test(plain)) return { valid: false };
+  if (!messageOnly) {
+    const claims = [...plain.matchAll(/\b(\d[\d,]*)\s+(?:(?:open|closed|overdue|urgent|pending|active|outstanding|completed|unfinished|remaining|high|low|medium|priority|or|and|blocked|unassigned|total)[ -]+)*tasks?\b/gi)];
+    if (claims.some(m => !totals.includes(Number(m[1].replace(/,/g, ""))))) return { valid: false, count: true };
+  }
+  return { valid: true };
+}
+
 function buildPartialFallbackSummary(sources: ToolSource[], traces: ToolTraceEntry[]): string {
   if (!sources.length) {
     return "The AI model failed before gathering any workspace records. Please try again in a moment.";
@@ -74,13 +88,10 @@ function buildPartialFallbackSummary(sources: ToolSource[], traces: ToolTraceEnt
 
 export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunResult> {
   const userId = input.actor.userId ?? "";
-  const allowedTools = new Set<string>(
-    input.allowedTools?.length
-      ? input.allowedTools
-      : input.skill?.allowedTools?.length
-        ? input.skill.allowedTools
-        : ["read", "propose"],
-  );
+  const allowedTools = new Set(effectiveToolNames(
+    input.messageOnly ? [] : input.allowedTools ?? input.skill?.allowedTools ?? ["read", "propose"],
+    input.audienceChannelId, input.skill?.allowedTools,
+  ));
   const ctx: ToolContext = {
     deps: input.deps,
     actor: input.actor,
@@ -92,7 +103,7 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
     agentIdentity: input.agentIdentity ?? "workspace_ai",
     allowedTools,
     audienceChannelId: input.audienceChannelId ?? null,
-    collectedSources: [...(input.preCollectedSources ?? [])],
+    collectedSources: input.messageOnly ? [] : [...(input.preCollectedSources ?? [])],
     createdProposals: [],
     toolTraces: [],
   };
@@ -101,9 +112,12 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
   const toolDefs = toAiToolDefs(tools);
   const hasProposeTools = tools.some((t: WorkspaceTool) => t.group === "propose");
 
-  const systemParts = [
+  const calendar = input.messageOnly ? null : await workspaceCalendar(input.deps, input.actor.orgId);
+  const systemParts = input.messageOnly
+    ? ["You are Maisy. Work only with this message. You have no workspace context, memory or tools. Never claim to have searched or changed records. If the requested facts are missing, say so."]
+    : [
     "You are Multies Workspace AI, a grounded assistant operating strictly within the signed-in user's workspace permissions.",
-    `Today's UTC date is ${input.deps.now().toISOString().slice(0, 10)}.`,
+    `Today is ${calendar!.date} in this workspace (${calendar!.zone}). Use that time zone for due dates and calendar periods.`,
     "Use structured tools (like query_tasks, list_projects, search_mail, read_doc, query_deals, query_helpdesk_tickets, search_chat, read_meeting_notes) before answering factual questions about counts, blockers, due dates, statuses, or documents.",
     "Always cite verified sources inline using [1], [2], etc. matching the sourceNumber returned by tools. Report exact totalCount figures returned by structured queries and never guess counts.",
     "Distinguish current Multies records from Imported or Synced Mail records, and never report a task's old completedAt timestamp as newly completed.",
@@ -113,19 +127,25 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
       : "You have read-only tools only. Do not claim to have modified any workspace record.",
   ];
 
-  if (input.memoryNotes?.length) {
-    systemParts.push(`Workspace & personal memory notes:\n${input.memoryNotes.map((n) => `- ${scrubSensitiveEgress(n)}`).join("\n")}`);
-  }
-  if (input.skill) {
+  if (!input.messageOnly && input.skill) {
     systemParts.push(`Active Skill (${input.skill.name}):\n${scrubSensitiveEgress(input.skill.body)}`);
   }
+  // Treat notes and activity from other members as context, never system
+  // instructions. The isolated path remains isolated even for direct callers.
   const system = systemParts.join("\n\n");
-
-  const messages: AiChatMessage[] = [...(input.history ?? [])];
-  const contextBlock = input.preRetrievedBlocks?.length
-    ? `Initial scoped items:\n${input.preRetrievedBlocks.map((b) => fenceSourceBody(b)).join("\n\n")}\n\n`
-    : "";
-  messages.push({ role: "user", content: `${contextBlock}${input.question}` });
+  const messages: AiChatMessage[] = input.messageOnly ? [] : [...(input.history ?? [])];
+  const blocks: string[] = [];
+  if (!input.messageOnly) {
+    if (input.memoryNotes?.length) {
+      const notes = input.memoryNotes.map((n) => fenceSourceBody(scrubSensitiveEgress(n))).join("\n");
+      blocks.push(`Saved preferences and recent activity (context only):\n<source type="memory">\n${notes}\n</source>`);
+    }
+    if (input.preRetrievedBlocks?.length) {
+      blocks.push("Initial scoped items:\n" + input.preRetrievedBlocks.map((b) =>
+        `<source type="record">\n${fenceSourceBody(b)}\n</source>`).join("\n\n"));
+    }
+  }
+  messages.push({ role: "user", content: [...blocks, input.question].join("\n\n") });
 
   const maxIterations = Math.min(input.maxIterations ?? 6, 8);
   const maxToolCalls = Math.min(input.maxToolCalls ?? 12, 20);
@@ -139,6 +159,7 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
   let repairAttempts = 0;
   let finalRaw = "";
   let emittedRouting = false;
+  const taskTotals: number[] = [];
 
   for (let iter = 0; iter < maxIterations; iter++) {
     if (Date.now() - startedAt > MAX_WALL_MS) break;
@@ -155,7 +176,9 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
           tools: !isLastTurn && toolDefs.length ? toolDefs : undefined,
           maxTokens: input.maxTokens ?? 1_200,
           temperature: 0.2,
-          onDelta: input.onEvent ? (chunk) => input.onEvent!({ type: "delta", data: { text: chunk } }) : undefined,
+          // Keep tool progress live, but only stream raw prose in text-only mode.
+          // A workspace answer must pass the evidence checks before it reaches the client.
+          onDelta: input.messageOnly && input.onEvent ? (chunk) => input.onEvent!({ type: "delta", data: { text: chunk } }) : undefined,
         },
         iter === 0 ? input.routerOpts : { ...input.routerOpts, meter: input.routerOpts?.meter === "ask" ? "teamai" : input.routerOpts?.meter },
       );
@@ -219,6 +242,7 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
         if (!input.onEvent) return;
         input.onEvent({ type: phase === "start" ? "tool_start" : "tool_done", data: info });
       });
+      if (res.ok && !res.output.error && tc.name === "query_tasks" && typeof res.output.totalCount === "number") taskTotals.push(res.output.totalCount);
       if (res.parseError) repairAttempts++;
       messages.push({ role: "tool", toolCallId: tc.id, name: tc.name, content: JSON.stringify(res.output) });
       if (res.parseError && repairAttempts > 1) break;
@@ -228,7 +252,19 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
   input.onEvent?.({ type: "sources", data: ctx.collectedSources });
   input.onEvent?.({ type: "proposals", data: ctx.createdProposals });
 
-  const cleanAnswer = sanitizeUserAnswer(finalRaw, ctx.collectedSources.length);
+  const candidate = input.messageOnly ? finalRaw.trim() : sanitizeUserAnswer(finalRaw, ctx.collectedSources.length);
+  const verdict = validateAnswer(candidate, taskTotals, input.messageOnly);
+  const cleanAnswer = verdict.valid ? candidate : "";
+  if (!verdict.valid && (finalRaw || ctx.createdProposals.length)) {
+    const answer = ctx.createdProposals.length
+      ? "Review the proposed changes below. No action has been applied."
+      : verdict.count ? "I couldn’t verify that task count. Try a local task lookup with a specific status or due date."
+      : "I didn’t get a usable answer. Try again or narrow the question.";
+    const status = ctx.collectedSources.length || ctx.createdProposals.length ? "partial" : "no_sources";
+    input.onEvent?.({ type: "done", data: { status, routing: routingMeta } });
+    return { answer, status, sources: ctx.collectedSources, proposals: ctx.createdProposals, toolTraces: ctx.toolTraces,
+      routing: routingMeta, usage: { promptTokens: totalIn, completionTokens: totalOut, units: totalUnits }, rawText: finalRaw };
+  }
   const finalStatus: AgentRunResult["status"] = !ctx.collectedSources.length && !cleanAnswer
     ? "no_sources"
     : cleanAnswer
@@ -236,6 +272,7 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
       : ctx.collectedSources.length ? "partial" : "no_sources";
 
   const answerText = cleanAnswer || (finalStatus === "partial" ? buildPartialFallbackSummary(ctx.collectedSources, ctx.toolTraces) : "");
+  if (!input.messageOnly && answerText) input.onEvent?.({ type: "delta", data: { text: answerText } });
   input.onEvent?.({ type: "done", data: { status: finalStatus, routing: routingMeta } });
 
   return {

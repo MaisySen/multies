@@ -2,15 +2,29 @@
  * MPLAT-29: structured task filter detection and database retrieval for Ask AI
  * ("Which tasks are marked Urgent and who owns them?", "What is overdue?").
  */
-import { and, asc, desc, eq, gte, isNull, lt, lte, ne, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, ne, sql, type SQL } from "drizzle-orm";
+import { dayKeyInZone, dayStart, freeWindowStart } from "@/shared/teamai-td8";
 import type { Deps } from "../context";
 import { agents, projects, tasks, users } from "../db/schema";
 import { inIds } from "../lib/sql-chunks";
 import type { RetrievedR98 } from "./search-r98";
 import type { SuiteActor } from "./suite/common";
 
+/** Zone-aware, half-open calendar ranges. Re-resolve midnight after offset
+ * changes instead of assuming every local day has exactly 24 hours. */
+export async function workspaceCalendar(deps: Deps, orgId: string) {
+  const [org] = await deps.db.all<{ timezone: string | null }>(sql`select timezone from organizations where id = ${orgId} limit 1`);
+  const zone = org?.timezone || "UTC";
+  const now = deps.now().getTime();
+  const today = dayStart(now, zone);
+  const week = freeWindowStart(now, "week", zone);
+  const tomorrow = dayStart(today + 36 * 3600_000, zone);
+  const nextWeek = dayStart(week + 7.5 * 86400_000, zone);
+  return { zone, today, tomorrow, week, nextWeek, date: dayKeyInZone(now, zone) };
+}
+
 export type TaskPriority = "urgent" | "high" | "medium" | "low";
-export type TaskDueFilter = "overdue" | "today" | "this_week" | "overdue_or_week";
+export type TaskDueFilter = "overdue" | "today" | "this_week" | "next_week" | "next_7_days" | "overdue_or_week";
 export type TaskStatusFilter = "open" | "todo" | "doing" | "done";
 export type TaskAssigneeFilter = "unassigned" | "mine";
 
@@ -44,7 +58,7 @@ export function parseStructuredTaskQuery(question: string): StructuredTaskFilter
   if (hasOverdue && hasThisWeek) due = "overdue_or_week";
   else if (hasOverdue) due = "overdue";
   else if (/\bdue\s+today\b/i.test(q)) due = "today";
-  else if (hasThisWeek) due = "this_week";
+  else if (hasThisWeek) due = /next 7 days/i.test(q) ? "next_7_days" : /next week/i.test(q) ? "next_week" : "this_week";
 
   let status: TaskStatusFilter | undefined;
   if (/\b(?:in progress|doing)\b/i.test(q)) status = "doing";
@@ -62,6 +76,8 @@ export function parseStructuredTaskQuery(question: string): StructuredTaskFilter
   if (priority) tags.push(`Priority ${PRIORITY_LABEL[priority]}`);
   if (due === "overdue") tags.push("Overdue");
   else if (due === "today") tags.push("Due today");
+  else if (due === "next_week") tags.push("Due next week");
+  else if (due === "next_7_days") tags.push("Due in the next 7 days");
   else if (due === "this_week") tags.push("Due this week");
   else if (due === "overdue_or_week") tags.push("Overdue or due this week");
   if (status === "todo") tags.push("To do");
@@ -83,18 +99,17 @@ export async function retrieveStructuredTasks(deps: Deps, actor: SuiteActor, fil
   if (filter.status === "open") conds.push(ne(tasks.status, "done"));
   else if (filter.status) conds.push(eq(tasks.status, filter.status));
 
+  const calendar = await workspaceCalendar(deps, actor.orgId);
   if (filter.due === "overdue") {
     conds.push(lt(tasks.dueAt, now));
-  } else if (filter.due === "today") {
-    const start = new Date(now);
-    start.setUTCHours(0, 0, 0, 0);
-    const end = new Date(now);
-    end.setUTCHours(23, 59, 59, 999);
-    conds.push(gte(tasks.dueAt, start), lte(tasks.dueAt, end));
-  } else if (filter.due === "this_week" || filter.due === "overdue_or_week") {
-    const weekEnd = new Date(now.getTime() + 7 * 86_400_000);
-    if (filter.due === "this_week") conds.push(gte(tasks.dueAt, now));
-    conds.push(lte(tasks.dueAt, weekEnd));
+  } else if (filter.due) {
+    const { zone, today, tomorrow, week, nextWeek } = calendar;
+    const [start, end] = filter.due === "today" ? [today, tomorrow]
+      : filter.due === "next_7_days" ? [now.getTime(), now.getTime() + 7 * 86400_000]
+      : filter.due === "next_week" ? [nextWeek, dayStart(nextWeek + 7.5 * 86400_000, zone)]
+      : [week, nextWeek];
+    if (filter.due !== "overdue_or_week") conds.push(gte(tasks.dueAt, new Date(start)));
+    conds.push(lt(tasks.dueAt, new Date(end)));
   }
 
   if (filter.assignee === "unassigned") {
@@ -132,7 +147,7 @@ export async function retrieveStructuredTasks(deps: Deps, actor: SuiteActor, fil
       : "Unassigned";
     const statusLabel = STATUS_LABEL[t.status] ?? t.status;
     const priorityLabel = PRIORITY_LABEL[t.priority] ?? t.priority;
-    const dueText = t.dueAt ? new Date(t.dueAt).toISOString().slice(0, 10) : "None";
+    const dueText = t.dueAt ? dayKeyInZone(t.dueAt.getTime(), calendar.zone) : "None";
     const meta = `Priority: ${priorityLabel}. Status: ${statusLabel}. Owner: ${owner}. Due: ${dueText}.`;
     const notesText = (t.notes ?? "").replace(/\s+/g, " ").trim();
     const body = notesText ? `${meta} ${notesText}`.slice(0, 1_500) : meta;

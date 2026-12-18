@@ -70,7 +70,7 @@ export function WorkspaceAiPage() {
   if (!config.data) {
     return (
       <div className="mx-auto w-full max-w-6xl space-y-4">
-        <PageHeader title="Workspace AI" description="Grounded assistant across Tasks, Mail, Docs, Tables, Chat, Contacts, Deals, Meetings, and Helpdesk." />
+        <PageHeader title="Workspace AI" description="Ask Maisy about your work, find records and review proposed changes." />
         <Skeleton className="h-24 rounded-xl" />
       </div>
     );
@@ -99,6 +99,7 @@ export function WorkspaceAiPage() {
 
   const providerBadge = () => {
     if (aiOff) return <Badge tone="warn">AI paused</Badge>;
+    if (askState.data?.lookupOnly) return <Badge tone="neutral">Local lookup only</Badge>;
     if (routing?.source === "own_key") {
       return <Badge tone="brand">{routing.providerName || routing.provider} ({routing.model || "default"})</Badge>;
     }
@@ -115,7 +116,7 @@ export function WorkspaceAiPage() {
     <div className="mx-auto w-full max-w-6xl space-y-4" data-testid="workspace-ai-page">
       <PageHeader
         title="Workspace AI"
-        description="Grounded assistant across Tasks, Mail, Docs, Tables, Chat, Contacts, Deals, Meetings, and Helpdesk."
+        description="Ask Maisy about your work, find records and review proposed changes."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {providerBadge()}

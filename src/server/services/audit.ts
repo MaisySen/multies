@@ -26,12 +26,17 @@ export interface AuditEntry {
  * is an API key or a connected AI app, `metadata.caller` naming it (lib/request-caller.ts). Same row, no extra write.
  */
 export async function audit(db: DB, e: AuditEntry): Promise<void> {
+  await auditWithId(db, e);
+}
+
+export async function auditWithId(db: DB, e: AuditEntry): Promise<string> {
+  const id = newId("aud");
   const req = stampFor(e);
   let metadata = req?.caller && !(e.metadata && "caller" in e.metadata) ? { ...(e.metadata ?? {}), caller: req.caller } : e.metadata;
   const impersonatedBy = impersonatorOfRequest(); // OPS1 impersonation: a write made while acting as the person names the operator
   if (impersonatedBy) metadata = { ...(metadata ?? {}), impersonatedBy };
   await db.insert(auditLogs).values({
-    id: newId("aud"),
+    id,
     orgId: e.orgId,
     actorUserId: e.actorUserId ?? null,
     actorEmail: e.actorEmail ?? null,
@@ -43,6 +48,7 @@ export async function audit(db: DB, e: AuditEntry): Promise<void> {
     agentId: e.agentId ?? null,
     ...(e.at ? { createdAt: e.at } : {}),
   });
+  return id;
 }
 
 /**

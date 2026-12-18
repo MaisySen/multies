@@ -16,7 +16,7 @@ import { tr } from "@/i18n";
 import { tick } from "@/lib/haptics";
 import { openWeb } from "@/lib/web-open";
 import { colors, font, radius, space } from "@/theme";
-import { askSourceNativeRoute, cleanQuestion, proposalStatusLabel, type AskMessage } from "@/lib/mpar4";
+import { askSourceNativeRoute, cleanQuestion, proposalStatusLabel, type AskMessage, type AskMode } from "@/lib/mpar4";
 import { useAskActions, useAskState, useAskThread, useAskThreads } from "@/lib/mpar4-queries";
 
 export default function AskScreen() {
@@ -27,6 +27,8 @@ export default function AskScreen() {
   const threads = useAskThreads();
   const [threadId, setThreadId] = useState<string | null>(null);
   const [freshChat, setFreshChat] = useState(false);
+  const [selectedMode, setMode] = useState<AskMode>("workspace");
+  const mode = state.data?.lookupOnly ? "local" : selectedMode;
   const [question, setQuestion] = useState("");
   const [optimisticQuestion, setOptimisticQuestion] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -99,7 +101,11 @@ export default function AskScreen() {
     );
   }
 
+  const cap = s.usage?.cap ?? s.usage?.limit;
+  const left = s.usage?.left ?? s.usage?.remaining;
+  const blocked = mode !== "local" && s.routing?.source !== "own_key" && !!s.usage?.reached;
   const send = async (textOverride?: string) => {
+    if (actions.ask.isPending || offline || blocked) return;
     const res = cleanQuestion(textOverride ?? question);
     if (!res.ok) {
       setFormError(res.error);
@@ -110,7 +116,12 @@ export default function AskScreen() {
     setOptimisticQuestion(res.text);
     if (!textOverride) setQuestion("");
     try {
-      const reply = await actions.ask.mutateAsync({ question: res.text, threadId: activeThreadId });
+      const reply = await actions.ask.mutateAsync({ question: res.text, threadId: activeThreadId, mode });
+      if (reply.message?.status === "limit" || !reply.thread.id) {
+        setFormError(reply.message?.answer || "Daily limit reached. Try Local lookup.");
+        setQuestion(res.text);
+        return;
+      }
       setFreshChat(false);
       setThreadId(reply.thread.id);
     } catch (e) {
@@ -128,6 +139,9 @@ export default function AskScreen() {
   };
 
   const messages: AskMessage[] = activeThread.data?.messages ?? [];
+  const modeOptions = [
+    ["workspace", "Workspace"], ["local", "Local lookup"], ["message", "Text only"],
+  ] as const;
   const prompts = [...(s.prompts?.builtIn ?? []), ...(s.prompts?.mine ?? [])].slice(0, 6);
 
   return (
@@ -139,7 +153,8 @@ export default function AskScreen() {
 
         <View style={st.metaRow}>
           <Badge label={s.routing?.provider ? `${s.routing.provider}` : "Workspace AI"} tone="brand" icon="sparkle" />
-          {s.usage ? <Text style={font.tiny} testID="ask-usage">{`${s.usage.remaining} of ${s.usage.limit} left today`}</Text> : null}
+          {mode !== "local" && s.routing?.source !== "own_key" && cap != null && left != null
+            ? <Text style={font.tiny} testID="ask-usage">{`${left} of ${cap} left today`}</Text> : null}
         </View>
 
         {threads.data?.length ? (
@@ -166,7 +181,7 @@ export default function AskScreen() {
           </ScrollView>
         ) : null}
 
-        {!messages.length && !optimisticQuestion && prompts.length ? (
+        {mode === "workspace" && !messages.length && !optimisticQuestion && prompts.length ? (
           <View style={{ gap: space.sm }} testID="ask-prompts">
             <Text style={[font.tiny, { color: colors.subtle, fontWeight: "700", letterSpacing: 0.7 }]}>TRY ASKING</Text>
             {prompts.map((p, idx) => (
@@ -192,13 +207,14 @@ export default function AskScreen() {
             <View style={st.questionBubble}>
               <Text style={[font.headline, { color: colors.brandHover }]}>{m.question}</Text>
             </View>
+            {m.mode && <Text style={font.tiny}>{m.mode === "local" ? "Local lookup · No model" : "Text only"}</Text>}
             <Text style={font.body} testID={`ask-answer-${m.id}`}>
               {m.answer}
             </Text>
 
-            {m.sources.length ? (
+            {m.sources.some(s => s.cited !== false) ? (
               <View style={st.sourcesWrap}>
-                {m.sources.map((src) => (
+                {m.sources.filter(s => s.cited !== false).map((src) => (
                   <Pressable key={`${src.type}_${src.id}`} onPress={() => openSource(src.url)} style={st.sourceChip} testID={`ask-source-${src.id}`}>
                     <Text style={[font.tiny, { color: colors.brand, fontWeight: "600" }]}>{`[${src.n}] ${src.title}`}</Text>
                   </Pressable>
@@ -209,7 +225,14 @@ export default function AskScreen() {
             {(m.proposals ?? []).map((p) => {
               const applyingProposal = actions.applyProposal.isPending && actions.applyProposal.variables?.id === p.id;
               const dismissingProposal = actions.dismissProposal.isPending && actions.dismissProposal.variables === p.id;
-              const proposalBusy = applyingProposal || dismissingProposal;
+              const proposalBusy = actions.applyProposal.isPending || actions.dismissProposal.isPending;
+              const high = p.impactTier === "high" || p.highImpact === true;
+              const receipt = typeof p.receipt === "string" ? p.receipt : p.receipt?.summary;
+              const result = typeof p.receipt === "object" ? p.receipt?.resultUrl : p.resultUrl;
+              const apply = (confirmed: boolean) => actions.applyProposal.mutate(
+                { id: p.id, ...(confirmed ? { confirmed: true } : {}) },
+                { onError: (e) => Alert.alert("Couldn't apply change", e.message) },
+              );
               return (
               <View key={p.id} style={st.proposalCard} testID={`ask-proposal-${p.id}`}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
@@ -217,14 +240,20 @@ export default function AskScreen() {
                   <Badge label={proposalStatusLabel(p.status)} tone={p.status === "applied" ? "ok" : p.status === "dismissed" ? "neutral" : "warn"} />
                 </View>
                 <Text style={font.small}>{p.summary}</Text>
-                {p.receipt ? <Text style={[font.tiny, { color: colors.ok }]}>{p.receipt}</Text> : null}
+                {p.warning ? <Text style={{ color: colors.warn }}>{p.warning}</Text> : null}
+                {receipt ? <Text style={[font.tiny, { color: colors.ok }]}>{receipt}</Text> : null}
+                {result?.startsWith("/app/") ? <Button label="Open result" variant="secondary" onPress={() => openSource(result)} /> : null}
                 {p.status === "pending" ? (
                   <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.xs }}>
                     <Button
                       label={tr("m.mpar4.ask_apply")}
                       onPress={() => {
                         if (proposalBusy) return;
-                        actions.applyProposal.mutate({ id: p.id }, { onError: (e) => Alert.alert("Couldn't apply change", e.message) });
+                        if (!high) { apply(false); return; }
+                        Alert.alert("Confirm this change", [p.title, p.summary, p.warning].filter(Boolean).join("\n\n"), [
+                          { text: "Cancel", style: "cancel" },
+                          { text: "Confirm and apply", onPress: () => apply(true) },
+                        ]);
                       }}
                       loading={applyingProposal}
                       disabled={proposalBusy}
@@ -255,7 +284,7 @@ export default function AskScreen() {
               return (
               <View key={c.id} style={st.proposalCard} testID={`ask-card-${c.id}`}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm }}>
-                  <Text style={[font.headline, { flex: 1 }]}>{c.title}</Text>
+                  <Text style={[font.headline, { flex: 1 }]}>{c.label ?? c.title}</Text>
                   <Badge label={proposalStatusLabel(c.status)} tone={c.status === "applied" ? "ok" : "neutral"} />
                 </View>
                 {c.detail ? <Text style={font.small}>{c.detail}</Text> : null}
@@ -338,12 +367,26 @@ export default function AskScreen() {
       </ScrollView>
 
       <View style={[st.composer, { paddingBottom: Math.max(space.md, insets.bottom) }]}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
+          {modeOptions.filter(([id]) => !s.lookupOnly || id === "local").map(([id, label]) => (
+            <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: mode === id }}
+              testID={`ask-mode-${id}`} disabled={actions.ask.isPending}
+              style={[st.chip, { minHeight: 44, justifyContent: "center" }, mode === id && st.chipActive]}
+              onPress={() => { setMode(id); setFormError(null); }}>
+              <Text style={[st.chipText, mode === id && { color: colors.brand }]}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {blocked && <Text style={font.small}>Daily limit reached. Local lookup is still available.</Text>}
+        {mode !== "workspace" && <Text style={font.tiny}>{mode === "local"
+          ? "Search Multies without a model. Results stay in history."
+          : "Only this message goes to the model. Saved in history."}</Text>}
         {formError ? <Text style={{ color: colors.bad, fontSize: 13 }}>{formError}</Text> : null}
         <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
           <TextInput
             value={question}
             onChangeText={setQuestion}
-            placeholder={tr("m.mpar4.ask_placeholder")}
+            placeholder={mode === "local" ? "Try My overdue tasks" : mode === "message" ? "Paste text and instructions" : tr("m.mpar4.ask_placeholder")}
             placeholderTextColor={colors.subtle}
             accessibilityLabel={tr("m.mpar4.ask_placeholder")}
             style={st.input}
@@ -355,7 +398,7 @@ export default function AskScreen() {
             label={tr("m.mpar4.ask_send")}
             onPress={() => void send()}
             loading={actions.ask.isPending}
-            disabled={offline}
+            disabled={offline || blocked}
             testID="ask-send"
             style={{ minHeight: 44, paddingHorizontal: space.md }}
           />

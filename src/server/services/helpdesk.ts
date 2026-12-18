@@ -336,6 +336,14 @@ function breachHorizonMin(cfg: SlaConfig) {
   return Math.max(...all) * 0.25 * 4;
 }
 
+/** Same mailbox scope as opening a single ticket, without loading its full thread. */
+export async function openableTicketIds(deps: Deps, a: AuthContext, ids: string[]) {
+  if (!ids.length) return [];
+  const scope = await scopeCond(deps, a);
+  return deps.db.select({ id: hdTickets.id }).from(hdTickets)
+    .where(and(eq(hdTickets.orgId, a.orgId), inIds(hdTickets.id, ids), scope)).all();
+}
+
 async function openTicket(deps: Deps, a: AuthContext, id: string): Promise<TicketRow> {
   const scope = await scopeCond(deps, a);
   const t = await deps.db.select().from(hdTickets).where(and(eq(hdTickets.orgId, a.orgId), eq(hdTickets.id, id), ...(scope ? [scope] : []))).get();

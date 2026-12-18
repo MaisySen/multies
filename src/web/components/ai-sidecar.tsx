@@ -14,6 +14,7 @@ import { AI_KEY_FIX_PATH } from "@/shared/ai-connect-ai2";
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { Badge, Card, CopyButton, Skeleton } from "@/web/components/ui/misc";
 import { Button } from "@/web/components/ui/button";
+import { MaisyScope, type MaisyMode } from "./maisy-scope";
 import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Select, Textarea } from "@/web/components/ui/input";
 import {
@@ -294,6 +295,7 @@ export function AiSidecar({
   const [threadId, setThreadId] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
   const [scopeIgnored, setScopeIgnored] = useState(false);
+  const [selectedMode, setMode] = useState<MaisyMode>("workspace");
   const [customScope, setCustomScope] = useState<{ about: string; title: string } | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [streamQuestion, setStreamQuestion] = useState("");
@@ -319,6 +321,7 @@ export function AiSidecar({
     queryFn: () => api.get<WorkspaceAskState>("/ask/workspace-state"),
   });
 
+  const mode = askState.data?.lookupOnly ? "local" : selectedMode;
   const thread = useQuery({
     queryKey: ["ask-thread", threadId],
     enabled: open && !!threadId,
@@ -398,14 +401,14 @@ export function AiSidecar({
     return () => { window.removeEventListener("keydown", onKey); cancelAnimationFrame(id); };
   }, [open, onOpenChange]);
 
-  const activeScope = scopeIgnored
+  const activeScope = mode !== "workspace" || scopeIgnored
     ? null
     : customScope ?? (detected ? { about: detected.about, title: detected.title, label: detected.label } : null);
 
   const submitQuestion = async (override?: string, aboutOverride?: string) => {
     const q = (override ?? question).trim();
-    if (q.length < 2 || streaming || askState.data?.aiOff) return;
-    if (askState.data?.usage?.reached && askState.data?.routing?.source !== "own_key") return;
+    if (q.length < 3 || abortRef.current || streaming || !askState.data?.available) return;
+    if (mode !== "local" && askState.data?.usage?.reached && askState.data?.routing?.source !== "own_key") return;
 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -416,9 +419,9 @@ export function AiSidecar({
     setStreamError(null);
 
     const reqBody = {
-      question: q,
+      question: q, mode,
       threadId: threadId ?? undefined,
-      about: aboutOverride ?? activeScope?.about ?? undefined,
+      about: mode === "workspace" ? aboutOverride ?? activeScope?.about ?? undefined : undefined,
       memoryConsent: true,
     };
 
@@ -493,12 +496,19 @@ export function AiSidecar({
 
       if (ctrl.signal.aborted) return;
       if (!finalPayload && (streamBroken || !streamErrorEvent)) {
-        finalPayload = await api.post<StreamResult>("/ask", reqBody);
+        await qc.invalidateQueries({ queryKey: ["ask-threads"] });
+        if (threadId) await qc.invalidateQueries({ queryKey: ["ask-thread", threadId] });
+        throw new ApiError(503, "stream_interrupted", "Connection interrupted. Check chat history before retrying.");
       }
       if (streamErrorEvent) {
         throw new ApiError(400, streamErrorEvent.code, streamErrorEvent.message);
       }
       if (finalPayload) {
+        if (finalPayload.message.status === "limit") {
+          setStreamError(finalPayload.message.answer);
+          setQuestion(q);
+          return;
+        }
         setQuestion("");
         if (finalPayload.usage) qc.setQueryData(["ask-state"], (s: WorkspaceAskState | undefined) => (s ? { ...s, usage: finalPayload!.usage } : s));
         setThreadId(finalPayload.thread.id);
@@ -551,8 +561,9 @@ export function AiSidecar({
 
   const s = askState.data;
   const aiOff = !!s?.aiOff;
-  const blocked = !!s?.usage?.reached && s?.routing?.source !== "own_key";
-  const suggestions = quickSuggestionsFor(loc.pathname, !!activeScope);
+  const blocked = mode !== "local" && !!s?.usage?.reached && s?.routing?.source !== "own_key";
+  const suggestions = mode === "local" ? ["My overdue tasks", "Open tasks", "Tasks due this week"]
+    : mode === "message" ? [] : quickSuggestionsFor(loc.pathname, !!activeScope);
   const headerIconBtnCls =
     "grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg max-sm:h-11 max-sm:w-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
 
@@ -650,7 +661,9 @@ export function AiSidecar({
           {!(askState.isPending && !s) && !(askState.isError && !s) && !(threadId && !thread.data) && !aiOff && messages.length === 0 && !streaming && (
             <div className="space-y-3">
               <p className="text-[13px] text-muted">
-                Ask questions or propose tasks across Docs, Tasks, Mail, Chat, Meetings, and CRM without leaving this page.
+                {mode === "local" ? "Find a record by keyword or check a live task count."
+                  : mode === "message" ? "Paste text to rewrite, summarise or translate."
+                  : "Ask questions or propose tasks across Docs, Tasks, Mail, Chat, Meetings, and CRM without leaving this page."}
               </p>
               <div className="flex flex-wrap gap-1.5" data-testid="ai-sidecar-suggestions">
                 {suggestions.map((prompt) => (
@@ -690,7 +703,7 @@ export function AiSidecar({
                 ))}
                 {m.answer && (
                   <div className="flex items-center justify-between border-t border-line pt-2 text-[11px] text-subtle">
-                    <span>{m.sources.length} {m.sources.length === 1 ? "source" : "sources"}</span>
+                    <span>{m.mode === "local" ? "Local lookup · No model" : m.mode === "message" ? "Text only" : `${m.sources.filter(s => s.cited).length} cited`}</span>
                     <CopyButton value={m.answer} label="Copy" />
                   </div>
                 )}
@@ -729,6 +742,7 @@ export function AiSidecar({
         </div>
 
         <footer className="shrink-0 border-t border-line p-3">
+          <MaisyScope lookupOnly={s?.lookupOnly} mode={mode} onChange={setMode} disabled={streaming} />
           {blocked && (
             <p className="mb-2 text-[12px] text-warn">
               Daily built-in AI limit reached. <Link to={AI_KEY_FIX_PATH} onClick={() => onOpenChange(false)} className="font-semibold underline">Connect your key</Link> for unlimited use.
@@ -742,7 +756,7 @@ export function AiSidecar({
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={onInputKey}
               disabled={aiOff || blocked || streaming}
-              placeholder={activeScope ? `Ask about ${activeScope.title}...` : "Ask anything across your workspace..."}
+              placeholder={mode === "local" ? "Search Multies or try My overdue tasks" : mode === "message" ? "Paste text and instructions" : activeScope ? `Ask about ${activeScope.title}...` : "Ask anything across your workspace..."}
               aria-label="Ask Workspace AI"
               data-testid="ai-sidecar-input"
               className="min-h-[44px] flex-1 resize-none text-[13px]"
@@ -750,7 +764,7 @@ export function AiSidecar({
             <Button
               size="sm"
               onClick={() => void submitQuestion()}
-              disabled={aiOff || blocked || streaming || question.trim().length < 2}
+              disabled={aiOff || blocked || streaming || question.trim().length < 3}
               loading={streaming}
               aria-label="Send to Workspace AI"
               data-testid="ai-sidecar-send"

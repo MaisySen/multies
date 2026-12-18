@@ -471,7 +471,7 @@ export function mpar4Route(
     }
     entry.messages.push(msg);
     entry.thread.updatedAt = nowIso;
-    if (s.askState.usage) {
+    if (s.askState.usage?.remaining != null) {
       s.askState.usage.used += 1;
       s.askState.usage.remaining = Math.max(0, s.askState.usage.remaining - 1);
     }
