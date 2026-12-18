@@ -4,7 +4,7 @@ import { makeTestApp, Client } from "./helpers";
 import { driveItems } from "@/server/db/schema";
 import { purgeExpired } from "@/server/services/suite/drive-r101";
 import { DRIVE_CHUNK, cleanName, cleanTags, inlineSafe, parseRange, previewKind, uniqueName } from "@/shared/drive";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 /** R101 Files plus: the drive (spaces, folders, versions, stars, trash, shares, zip manifest) and the brand library. Made up fixtures only. */
 let ctx: Awaited<ReturnType<typeof makeTestApp>>;
@@ -89,6 +89,18 @@ describe("R101 drive", () => {
     await setup({});
     expect((await owner.get("/api/drive/list?view=team")).status).toBe(404);
     expect((await owner.get("/api/config")).body.filesPlus).toBeFalsy();
+  });
+
+  it("acknowledges a durable upload and new version if document indexing cannot queue", async () => {
+    await setup({ FILES_PLUS_R101: "on", DOC_INBOX_R102: "on" });
+    await ctx.db.run(sql.raw("create trigger qa_doc_inbox_error before insert on doc_inbox begin select raise(abort, 'QA queue down'); end"));
+    const uploaded = await upload(owner, "indexed.pdf", "original");
+    expect(uploaded.status).toBe(200);
+    const id = uploaded.body.item.id;
+    expect(text((await content(owner, id)).bytes)).toBe("original");
+    expect((await newVersion(owner, id, "updated")).status).toBe(200);
+    expect(text((await content(owner, id)).bytes)).toBe("updated");
+    expect((await list(owner, "team")).body.items).toHaveLength(1);
   });
 
   it("signals the flag in config and needs a session", async () => {

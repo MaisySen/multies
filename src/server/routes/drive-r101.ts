@@ -40,6 +40,18 @@ const SharesBody = z.object({ shares: z.array(z.object({ userId: z.string().min(
 
 const actor = (c: Context<AppEnv>) => c.var.auth;
 
+async function queueDocumentAfterSave(c: Context<AppEnv>, item: Awaited<ReturnType<typeof uploadFile>>) {
+  if (item.space === "brand") return;
+  const deps = c.var.deps;
+  try {
+    await docEnqueue(deps, actor(c), { id: item.id, name: item.name, sizeBytes: item.sizeBytes, kind: "file" });
+  } catch (error) {
+    // The file is already durable. A secondary indexing failure must not invite another upload.
+    deps.reportError?.(error, { where: "drive.doc-inbox.enqueue" });
+    deps.log.warn("Drive file saved but document indexing could not be queued", { itemId: item.id });
+  }
+}
+
 function on(c: Context<AppEnv>) {
   if (!flagOnNow(c, "filesPlus")) throw notFound("Page"); // OPS1: per workspace flag (after requireAuth)
 }
@@ -88,7 +100,7 @@ export function driveRoutes() {
       const bytes = await readBody(c);
       const item = await uploadFile(c.var.deps, actor(c), { space, parentId: c.req.query("parent") || null, unitId: c.req.query("unitId") || null, name: c.req.query("name") ?? "", contentType: fileType(c), bytes });
       // R102: a new upload joins Documents (read in the background, within the daily limit). Brand library files are not read.
-      if (space !== "brand") await docEnqueue(c.var.deps, actor(c), { id: item.id, name: item.name, sizeBytes: item.sizeBytes, kind: "file" });
+      await queueDocumentAfterSave(c, item);
       return c.json({ item });
     })
     .get("/items/:id", async (c) => c.json(await getDetail(c.var.deps, actor(c), c.req.param("id"), { trashed: c.req.query("trashed") === "1" })))
@@ -99,7 +111,7 @@ export function driveRoutes() {
       const via = c.req.query("via");
       const d = await addVersion(c.var.deps, actor(c), c.req.param("id"), { bytes, contentType: fileType(c), base: c.req.query("base") || null, note: via === "editor" ? "Saved in the editor" : null });
       // R102: a new version is read again (its fields a person corrected stay).
-      if (d.item.space !== "brand") await docEnqueue(c.var.deps, actor(c), { id: d.item.id, name: d.item.name, sizeBytes: d.item.sizeBytes, kind: "file" });
+      await queueDocumentAfterSave(c, d.item);
       return c.json(d);
     })
     .get("/items/:id/content", async (c) => {
