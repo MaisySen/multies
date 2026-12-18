@@ -47,7 +47,7 @@ export function AskRecordPicker({
   return (
     <Modal visible onRequestClose={close} animationType="slide">
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "android" ? "height" : "padding"}
         style={{
           flex: 1,
           backgroundColor: colors.bg,

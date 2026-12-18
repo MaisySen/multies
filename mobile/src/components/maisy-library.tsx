@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSession } from "@/lib/session";
@@ -8,15 +8,17 @@ import type { AskMessage } from "@/lib/mpar4";
 import { Button } from "@/components/ui";
 
 type Version = { title: string; text: string };
-type Entry = { id: string; revision: number; favorite: boolean; current: Version; versions: Version[] };
+type Entry = { id: string; threadId: string; revision: number; favorite: boolean; current: Version; versions: Version[] };
 const path = (id: string) => "/ask/library/" + encodeURIComponent(id);
 const issue = (e: unknown) => Alert.alert("Maisy", e instanceof Error ? e.message : "Try again.");
 
-export function PrivateLibrary() {
+export function PrivateLibrary({ onOpenChat }: { onOpenChat: (threadId: string) => void }) {
   const { transport } = useSession();
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState("");
   const [editor, setEditor] = useState<Entry | null>(null);
+  const [search, setSearch] = useState("");
+  const [title, setTitle] = useState("");
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const edges = useSafeAreaInsets();
@@ -24,13 +26,17 @@ export function PrivateLibrary() {
     queryKey: ["maisy-library", cursor], enabled: open, gcTime: 0, retry: false,
     queryFn: () => transport.request<{ items: Entry[]; next: string | null }>("GET", "/ask/library?cursor=" + encodeURIComponent(cursor)),
   });
-  const back = () => { setEditor(null); setDraft(""); };
-  const close = () => { back(); setOpen(false); setCursor(""); };
-  const change = async (entry: Entry, data: object) => {
+  const entries = (q.data?.items ?? [])
+    .filter(e => (e.current.title + " " + e.current.text).toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((a, b) => Number(b.favorite) - Number(a.favorite));
+  const back = () => { setEditor(null); setDraft(""); setTitle(""); };
+  const close = () => { back(); setOpen(false); setCursor(""); setSearch(""); };
+  const change = async (entry: Entry, data: object | "remove") => {
     if (busy) return;
     setBusy(true);
     try {
-      await transport.request("PATCH", path(entry.id), { revision: entry.revision, ...data });
+      if (data === "remove") await transport.request("DELETE", path(entry.id) + "?revision=" + entry.revision);
+      else await transport.request("PATCH", path(entry.id), { revision: entry.revision, ...data });
       back();
       await q.refetch();
     } catch (e) { issue(e); } finally { setBusy(false); }
@@ -38,19 +44,26 @@ export function PrivateLibrary() {
   return <>
     <Button label="Library" variant="secondary" testID="open-maisy-library" onPress={() => setOpen(true)} />
     {open && <Modal visible onRequestClose={close} animationType="slide">
-      <ScrollView keyboardShouldPersistTaps="handled" style={{ backgroundColor: colors.bg }}
+      <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === "android" ? "height" : "padding"}>
+      <ScrollView keyboardShouldPersistTaps="always" keyboardDismissMode="on-drag" style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: edges.top + space.md, paddingBottom: edges.bottom + space.xl, gap: space.md }}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
           <Text accessibilityRole="header" style={font.headline}>Private library</Text>
           <Button label="Close" variant="secondary" onPress={close} />
         </View>
         {editor ? <>
-          <Text style={font.headline}>{editor.current.title}</Text>
+          <TextInput accessibilityLabel="Saved answer title" value={title} onChangeText={setTitle} maxLength={120}
+            style={{ ...font.headline, padding: space.md, backgroundColor: colors.surface }} />
           <TextInput accessibilityLabel="Edit saved answer" multiline value={draft} onChangeText={setDraft} maxLength={16000}
             style={{ ...font.body, minHeight: 110, padding: space.md, backgroundColor: colors.surface }} />
-          <Button label="Save version" loading={busy} disabled={!draft.trim() || draft === editor.current.text}
-            onPress={() => void change(editor, { title: editor.current.title, text: draft })} />
+          <Button label="Save version" loading={busy} disabled={!draft.trim() || !title.trim() || (draft.trim() === editor.current.text && title.trim() === editor.current.title)}
+            onPress={() => void change(editor, { title, text: draft })} />
           <Button label="Back to entries" variant="secondary" onPress={back} />
+          <Button label="Original chat" variant="secondary" disabled={busy} onPress={() => { close(); onOpenChat(editor.threadId); }} />
+          <Button label="Remove saved versions" variant="secondary" disabled={busy} onPress={() => Alert.alert(
+            "Remove all saved versions?", "Your original conversation stays in chat.",
+            [{ text: "Cancel", style: "cancel" }, { text: "Remove", style: "destructive", onPress: () => void change(editor, "remove") }],
+          )} />
           {editor.versions.slice(0, -1).map((v, i) => <View key={i} style={{ gap: space.sm }}>
             <Text style={font.small}>{v.title} · Version {i + 1}</Text>
             <Text style={font.body}>{v.text}</Text>
@@ -60,15 +73,17 @@ export function PrivateLibrary() {
         </> : q.isError ? <Button label="Reload library" onPress={() => void q.refetch()} /> :
           q.isFetching ? <Text style={font.small}>Loading entries…</Text> : <>
             <Text style={font.small}>Deleting a chat removes its saved versions.</Text>
-            {!q.data?.items.length && <Text style={font.body}>No saved answers on this page.</Text>}
-            {q.data?.items.map(entry => <View key={entry.id} style={{ gap: space.sm }}>
+            <TextInput accessibilityLabel="Search this page" placeholder="Search this page" value={search} onChangeText={setSearch}
+              style={{ ...font.body, padding: space.md, backgroundColor: colors.surface }} />
+            {!entries.length && <Text style={font.body}>{search.trim() ? "No matches on this page." : "No saved answers on this page."}</Text>}
+            {entries.map(entry => <View key={entry.id} style={{ gap: space.sm }}>
               <Text style={font.headline}>{entry.current.title}</Text>
               <Text numberOfLines={4} style={font.body}>{entry.current.text}</Text>
               <Button label="Edit and versions" variant="secondary" disabled={busy} onPress={async () => {
                 setBusy(true);
                 try {
                   const item = await transport.request<Entry>("GET", path(entry.id));
-                  setDraft(item.current.text); setEditor(item);
+                  setTitle(item.current.title); setDraft(item.current.text); setEditor(item);
                 } catch (e) { issue(e); } finally { setBusy(false); }
               }} />
               <Button variant="secondary" disabled={busy} label={entry.favorite ? "Unfavorite" : "Favorite"}
@@ -78,6 +93,7 @@ export function PrivateLibrary() {
             {!!cursor && <Button label="First page" onPress={() => setCursor("")} />}
           </>}
       </ScrollView>
+      </KeyboardAvoidingView>
     </Modal>}
   </>;
 }

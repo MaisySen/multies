@@ -3,8 +3,8 @@
  * Multi-turn conversations across mail, tasks, docs, tables, chat, deals, and helpdesk,
  * with linked source citations, human-approved Action Preview Cards, and Save as Doc.
  */
-import { useState } from "react";
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { type ComponentRef, useRef, useState } from "react";
+import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Banner, Button, Card, EmptyState, Icon, Loading } from "@/components/ui";
@@ -23,6 +23,8 @@ import { useAskActions, useAskState, useAskThread, useAskThreads } from "@/lib/m
 
 export default function AskScreen() {
   const insets = useSafeAreaInsets();
+  const history = useRef<ComponentRef<typeof ScrollView>>(null);
+  const awaitingReply = useRef<Set<string> | null>(null);
   const offline = useOffline();
   const { me } = useSession();
   const state = useAskState();
@@ -119,6 +121,8 @@ export default function AskScreen() {
     }
     setFormError(null);
     setStatusNotice(null);
+    Keyboard.dismiss();
+    awaitingReply.current = new Set(messages.map(m => m.id));
     setOptimisticQuestion(res.text);
     if (!textOverride) setQuestion("");
     try {
@@ -127,6 +131,7 @@ export default function AskScreen() {
         ...(mode === "selected" ? { records: records.map(({type,id}) => ({type,id})) } : {}),
       });
       if (reply.message?.status === "limit" || !reply.thread.id) {
+        awaitingReply.current = null;
         setFormError(reply.message?.answer || "Daily limit reached. Try Local lookup.");
         setQuestion(res.text);
         return;
@@ -135,6 +140,7 @@ export default function AskScreen() {
       setRecords([]);
       setThreadId(reply.thread.id);
     } catch (e) {
+      awaitingReply.current = null;
       setFormError(e instanceof Error ? e.message : "Could not send question.");
       if (!textOverride) setQuestion(res.text);
     } finally {
@@ -156,14 +162,18 @@ export default function AskScreen() {
   const prompts = [...(s.prompts?.builtIn ?? []), ...(s.prompts?.mine ?? [])].slice(0, 6);
 
   return (
-    <KeyboardAvoidingView style={st.screen} behavior={Platform.OS === "ios" ? "padding" : undefined} testID="ask-screen">
+    <KeyboardAvoidingView style={st.screen} behavior={Platform.OS === "android" ? "height" : "padding"} testID="ask-screen">
       {header}
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xl }}>
+      <ScrollView ref={history} style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xl }}>
         {offline ? <Banner text="You are offline. Workspace AI needs a connection." /> : null}
         {statusNotice ? <Banner tone="ok" icon="check-circle" text={statusNotice} /> : null}
 
         <View style={st.metaRow}>
-          <PrivateLibrary />
+          <PrivateLibrary onOpenChat={id => {
+            setFreshChat(false);
+            setRecords([]);
+            setThreadId(id);
+          }} />
           <Badge label={s.routing?.provider ? `${s.routing.provider}` : "Workspace AI"} tone="brand" icon="sparkle" />
           {mode !== "local" && s.routing?.source !== "own_key" && cap != null && left != null
             ? <Text style={font.tiny} testID="ask-usage">{`${left} of ${cap} left today`}</Text> : null}
@@ -215,7 +225,12 @@ export default function AskScreen() {
         ) : null}
 
         {messages.map((m, idx) => (
-          <MotionEntrance key={m.id} index={idx}>
+          <View key={m.id} onLayout={event => {
+            if (!awaitingReply.current || awaitingReply.current.has(m.id) || idx !== messages.length - 1) return;
+            awaitingReply.current = null;
+            history.current?.scrollTo({ y: Math.max(0, event.nativeEvent.layout.y - space.sm), animated: false });
+          }}>
+          <MotionEntrance index={idx}>
           <Card style={{ padding: space.md, gap: space.sm }}>
             <View style={st.questionBubble}>
               <Text style={[font.headline, { color: colors.brandHover }]}>{m.question}</Text>
@@ -365,6 +380,7 @@ export default function AskScreen() {
             </View>}
           </Card>
           </MotionEntrance>
+          </View>
         ))}
 
         {optimisticQuestion ? (

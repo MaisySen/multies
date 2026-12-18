@@ -24,7 +24,7 @@ The task count excludes triage. Up to eight recent matches appear with links. Qu
 
 ## Working with answers
 
-**Private library.** Save privately keeps the answer in Library. Saving again preserves edits. Restore an earlier version as a new version. Versions share the original access checks. Editing does not verify citations. The library allows 30 versions within a 450,000-byte history. Deleting a chat also removes its entries. A shared Doc is a separate copy.
+**Private library.** Save privately keeps the answer in Library. Saving again preserves edits. Restore an earlier version as a new version. Versions share the original access checks. Editing does not verify citations. The library allows 30 versions within a 450,000-byte history. Deleting a chat also removes its entries. A shared Doc is a separate copy. Web search covers the loaded entries. On a phone, search the current page, then open **Edit and versions** to rename an answer, go to the original chat or remove its saved versions. Removing the versions keeps the original chat.
 
 **Handoffs.** After a Local lookup or Selected records answer with one to six items, choose Prepare handoff. Confirm the model request. Maisy retrieves current excerpts, asks for disagreements, next steps and a follow-up draft, checks that every record is cited, then saves the result privately. Read the sources to check that each claim is accurate. Only one handoff can start per original answer, even across two clients. A failed or interrupted run needs a fresh lookup to avoid replaying a billed request. An incomplete draft may still appear in chat.
 
@@ -52,7 +52,8 @@ Use a disposable local database and a normal member account with demo mode disab
 | --- | --- |
 | `tests/maisy-workspace.test.ts` | Calendar boundaries, routing, prompt isolation, selected record validation and revocation, unsupported claims, memory, restricted history, concurrent review and audit receipts |
 | `tests/teamai-td8.test.ts` and `tests/workspace-ai-m12.test.ts` | Shared answers, permission boundaries, explicit review and provider behavior |
-| `mobile/__tests__/maisy-workspace.test.tsx` | Native Ask screen, usage, confirmation, receipts, local requests and selected record payloads |
+| `tests/ask-r110.test.ts` and `tests/maisy-voice.test.ts` | Library isolation, version conflicts, handoff claims and citations, voice input, provider rejection and connected sources |
+| `mobile/__tests__/maisy-workspace.test.tsx` | Native Ask screen, usage, confirmation, receipts, selected record payloads, personal notes, library filtering, renaming and removal |
 | `e2e/maisy-workspace.spec.ts` | Sign-up, live task creation in a disposable workspace, local lookup, links, saved history, multi-search selection, personal-only download and layout at 390 and 1280 CSS pixels |
 
 For comparative testing, use the same seeded records, permission changes and task prompts across products. Record answer correctness, unsupported claims, ability to open the cited source, time to usable answer, duplicate actions and approval failures. Repeat with a real model on each device. An HTTP test adapter and an emulated viewport cannot establish a competitive ranking.

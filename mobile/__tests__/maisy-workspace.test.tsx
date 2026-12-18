@@ -20,7 +20,10 @@ jest.mock("@/lib/session", () => ({
 async function setup(withLookup = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const thread = { id: "thread", title: "Workshop" };
+  const saved = { id: "msg", threadId: thread.id, revision: 7, favorite: false, current: { title: "Review", text: "Project outline" } };
   const rows: Record<string, unknown> = {
+    "/ask/library?cursor=": { items: [saved], next: null },
+    "/ask/library/msg": { ...saved, versions: [saved.current] },
     "/ask/state": {
       available: true,
       selectionMax: 6,
@@ -119,6 +122,27 @@ test("saves privately, learns only an explicit correction, and checks before sha
   dialog.mockImplementation((_title, _message, buttons) => buttons?.find(b => b.text === "Save shared doc")?.onPress?.());
   await fireEvent.press(screen.getByTestId("ask-save-doc-msg"));
   expect(mockTransport.request.mock.calls.filter(c => c[1].endsWith("/doc"))).toHaveLength(1);
+});
+
+test("filters, renames and removes saved versions only after confirmation", async () => {
+  await setup();
+  const dialog = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  await fireEvent.press(screen.getByTestId("open-maisy-library"));
+  const search = await screen.findByLabelText("Search this page");
+  await fireEvent.changeText(search, "missing");
+  expect(screen.queryByText("Project outline")).toBeNull();
+  await fireEvent.changeText(search, "OUTLINE");
+  await fireEvent.press(screen.getByText("Edit and versions"));
+  await fireEvent.changeText(await screen.findByLabelText("Saved answer title"), "New title");
+  await fireEvent.press(screen.getByText("Save version"));
+  await waitFor(() => expect(mockTransport.request).toHaveBeenCalledWith("PATCH", "/ask/library/msg", {
+    revision: 7, title: "New title", text: "Project outline",
+  }));
+  await fireEvent.press(await screen.findByText("Edit and versions"));
+  await fireEvent.press(await screen.findByText("Remove saved versions"));
+  expect(mockTransport.request.mock.calls.some(c => c[0] === "DELETE")).toBe(false);
+  await act(async () => { dialog.mock.calls[0][2]?.find(b => b.style === "destructive")?.onPress?.(); });
+  await waitFor(() => expect(mockTransport.request).toHaveBeenCalledWith("DELETE", "/ask/library/msg?revision=7"));
 });
 
 test("sends only selected record references and clears them after one turn", async () => {
