@@ -41,7 +41,7 @@ test("edits cells in place and changes three tasks at once from the bulk bar", a
   for (const h of ["Key", "Title", "Status", "Assignee", "Priority", "Due", "Tags", "Start"]) await expect(table.getByRole("columnheader", { name: h })).toBeVisible();
 
   // Title, in place: click, type, Enter.
-  await row(refs[0]).locator('td[data-col="title"]').click();
+  await row(refs[0]).getByRole("button", { name: /^Rename / }).click();
   const title = row(refs[0]).getByRole("textbox", { name: "Title" });
   await title.fill("Write the homepage copy");
   await title.press("Enter");
@@ -52,8 +52,16 @@ test("edits cells in place and changes three tasks at once from the bulk bar", a
   await page.getByRole("listbox", { name: "Status" }).getByRole("option", { name: "In progress" }).click();
   await expect(row(refs[1]).locator('td[data-col="status"]')).toContainText("In progress");
 
+  await page.getByRole("combobox", { name: "Status filter" }).selectOption({ label: "In progress" });
+  await expect(row(refs[1])).toBeVisible();
+  await expect(row(refs[0])).toHaveCount(0);
+  await row(refs[1]).locator('td[data-col="title"]').getByText("Pick hero photos").click();
+  await expect(page.getByLabel("Close task")).toBeVisible();
+  await page.getByLabel("Close task").click();
+  await page.getByRole("combobox", { name: "Status filter" }).selectOption("");
+
   // Escape cancels an edit.
-  await row(refs[4]).locator('td[data-col="title"]').click();
+  await row(refs[4]).getByRole("button", { name: /^Rename / }).click();
   await row(refs[4]).getByRole("textbox", { name: "Title" }).fill("Nope");
   await row(refs[4]).getByRole("textbox", { name: "Title" }).press("Escape");
   await expect(row(refs[4])).toContainText("Check the pricing page on phones");

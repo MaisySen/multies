@@ -108,6 +108,21 @@ export function TasksPage() {
   const project = list.find((p) => p.id === projectId);
   const openId = params.get("task");
   const filters = Object.fromEntries(FILTER_KEYS.map((k) => [k, params.get(k) ?? undefined])) as Record<(typeof FILTER_KEYS)[number], string | undefined>;
+  const statusFilterOptions = [
+    { value: "", label: tr("tasks.any") },
+    ...(project ? project.statuses.map((status) => ({ value: `id:${status.id}`, label: status.name })) : [
+      { value: "todo", label: tr("tasks.to_do") },
+      { value: "doing", label: "In progress" },
+      { value: "done", label: tr("common.done") },
+    ]),
+  ];
+  // Keep older saved views with category filters usable.
+  if (filters.status && !statusFilterOptions.some((option) => option.value === filters.status)) {
+    const category = filters.status;
+    if (category === "todo" || category === "doing" || category === "done") {
+      statusFilterOptions.push({ value: category, label: category === "doing" ? "In progress" : category === "done" ? tr("common.done") : tr("tasks.to_do") });
+    }
+  }
   const fieldDefs = useFields(projectId || undefined);
   const allFields = fieldDefs.data ?? [];
   const fields = taskFields(allFields); // R24.1: project rollups show in the header, not as columns
@@ -139,7 +154,8 @@ export function TasksPage() {
   const [fieldsOpen, setFieldsOpen] = useState(false);
   const [guestsOpen, setGuestsOpen] = useState(false);
   const [epicsOpen, setEpicsOpen] = useState(false);
-  const tasks = useTasks({ projectId: projectId || undefined, ...filters, ...Object.fromEntries(fieldFilters) }, { enabled: !projects.isPending });
+  const statusId = filters.status?.startsWith("id:") ? filters.status.slice(3) : undefined;
+  const tasks = useTasks({ projectId: projectId || undefined, ...filters, ...(statusId ? { status: undefined, statusId } : {}), ...Object.fromEntries(fieldFilters) }, { enabled: !projects.isPending });
   // R26 (MB-86): values the query box suggests: statuses, labels, people, projects and sprints.
   const sprintList = useQuery({ queryKey: ["sprints-for-query", projectId], enabled: !!projectId, queryFn: async () => (await api.get<{ sprints: { name: string }[] }>(`/sprints?projectId=${projectId}`)).sprints });
   const queryValues = useMemo(() => {
@@ -379,7 +395,7 @@ export function TasksPage() {
         <PhoneFilters groups={[
           { key: "assignee", label: tr("common.assignee"), ariaLabel: tr("tasks.assignee_filter"), value: filters.assignee ?? "", onChange: (v) => set({ assignee: v || null }), options: [{ value: "", label: tr("tasks.anyone") }, { value: "me", label: tr("tasks.me") }, { value: "none", label: tr("tasks.nobody") }, ...(people.data ?? []).map((p) => ({ value: p.id, label: p.name }))] },
           { key: "priority", label: tr("common.priority"), value: filters.priority ?? "", onChange: (v) => set({ priority: v || null }), options: [{ value: "", label: tr("tasks.any") }, ...(["urgent", "high", "medium", "low"] as Priority[]).map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))] },
-          { key: "status", label: tr("common.status"), ariaLabel: tr("tasks.status_filter"), value: filters.status ?? "", onChange: (v) => set({ status: v || null }), options: [{ value: "", label: tr("tasks.any") }, { value: "todo", label: tr("tasks.to_do") }, { value: "doing", label: tr("tasks.doing") }, { value: "done", label: tr("common.done") }] },
+          { key: "status", label: tr("common.status"), ariaLabel: tr("tasks.status_filter"), value: filters.status ?? "", onChange: (v) => set({ status: v || null }), options: statusFilterOptions },
           { key: "type", label: tr("tasks.type"), value: filters.type ?? "", onChange: (v) => set({ type: v || null }), options: [{ value: "", label: tr("tasks.any") }, ...TASK_TYPES.map((k) => ({ value: k, label: TYPE_META[k].label }))] },
           { key: "label", label: tr("tasks.tag"), value: filters.label ?? "", onChange: (v) => set({ label: v || null }), options: [{ value: "", label: tr("tasks.any") }, ...(tagList.data ?? []).map((t) => ({ value: t.name, label: t.name }))] },
           ...(view === "list" ? [{ key: "group", label: tr("tasks.group"), ariaLabel: tr("tasks.group_list_by"), value: listGroup ?? "", onChange: (v: string) => set({ group: v || null }), options: groupOptions }] : []),
@@ -393,7 +409,7 @@ export function TasksPage() {
         </ChipSelect>
         {view !== "board" && (
           <ChipSelect label={tr("common.status")} aria-label={tr("tasks.status_filter")} active={!!filters.status} value={filters.status ?? ""} onChange={(e) => set({ status: e.target.value || null })} className="max-sm:hidden">
-            <option value="">{tr("tasks.any")}</option><option value="todo">{tr("tasks.to_do")}</option><option value="doing">{tr("tasks.doing")}</option><option value="done">{tr("common.done")}</option>
+            {statusFilterOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </ChipSelect>
         )}
         {(tagList.data?.length ?? 0) > 0 && (
@@ -418,10 +434,7 @@ export function TasksPage() {
               {view === "board" && (
                 <Field label={tr("common.status")}>{(p) => (
                   <Select {...p} aria-label={tr("tasks.status_filter")} value={filters.status ?? ""} onChange={(e) => set({ status: e.target.value || null })} className="h-9 text-[13px]">
-                    <option value="">{tr("tasks.any")}</option>
-                    <option value="todo">{tr("tasks.to_do")}</option>
-                    <option value="doing">{tr("tasks.doing")}</option>
-                    <option value="done">{tr("common.done")}</option>
+                    {statusFilterOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </Select>
                 )}</Field>
               )}

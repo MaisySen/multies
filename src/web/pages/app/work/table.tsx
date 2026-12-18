@@ -381,8 +381,11 @@ export function TaskTable({ tasks, projects, onOpen, fields = [], people = [], p
     else if (e.key === "Enter") {
       e.preventDefault();
       const col = columns[f.c];
-      if (col.editor) setEditing(f); else onOpen(rows[f.r].id);
+      if (col.editor && col.id !== "title") setEditing(f); else onOpen(rows[f.r].id);
       setFocus(f);
+    } else if (e.key === "F2" && columns[f.c].id === "title") {
+      e.preventDefault();
+      setEditing(f);
     }
   };
 
@@ -479,14 +482,18 @@ export function TaskTable({ tasks, projects, onOpen, fields = [], people = [], p
                         onClick={(e) => {
                           if (e.shiftKey) { toggleRow(r, true); return; }
                           setFocus({ r, c });
-                          if (col.id === "key") onOpen(t.id);
+                          if ((col.id === "key" || col.id === "title") && !isEdit) onOpen(t.id);
                           else if (col.editor && !isEdit) setEditing({ r, c });
                         }}
                         className={cn("relative border-b border-line px-3 py-1.5", col.width, col.hideOnPhone && "hidden md:table-cell", col.id === "title" && "max-w-[420px] md:sticky md:left-9 md:z-10 md:min-w-[240px] md:bg-surface md:group-hover:bg-hover" /* R84F: sticky title beside clash badge */,
-                          col.id === "key" && "cursor-pointer hover:text-brand", col.editor && "cursor-text",
+                          (col.id === "key" || col.id === "title") && "cursor-pointer hover:text-brand", col.editor && col.id !== "title" && "cursor-text",
                           isFocus && !isEdit && "shadow-[inset_0_0_0_2px_#0071E3] rounded-[4px]")}>
                         {isEdit && inlineEditor ? editor(t, col) : (
-                          <div className="flex min-h-7 items-center">{col.render(t, ctx)}</div>
+                          <div className="flex min-h-7 items-center">
+                            {col.render(t, ctx)}
+                            {col.id === "title" && <button type="button" className="ml-2 shrink-0 rounded px-1.5 py-0.5 text-xs text-subtle hover:bg-fill hover:text-fg" aria-label={`Rename ${t.title}`}
+                              onKeyDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setFocus({ r, c }); setEditing({ r, c }); }}>Rename</button>}
+                          </div>
                         )}
                         {isEdit && !inlineEditor && editor(t, col)}
                       </td>
