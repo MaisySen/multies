@@ -20,5 +20,5 @@ export function MailBodyLazy(p: ComponentProps<typeof MailBody>) {
   return failed ? plain : <Suspense fallback={plain}><MailBody {...p} /></Suspense>;
 }
 export const ChatLangLazy = (p: ComponentProps<typeof ChatLang>) => <Suspense fallback={null}><ChatLang {...p} /></Suspense>;
-export const DocLangLazy = (p: ComponentProps<typeof DocLang>) => <Suspense fallback={null}><DocLang {...p} /></Suspense>;
+export const DocLangLazy = (p: ComponentProps<typeof DocLang>) => <Suspense fallback={<span aria-hidden className="inline-block h-6 w-7 shrink-0 max-sm:h-11 max-sm:w-11" />}><DocLang {...p} /></Suspense>;
 export const TranslateSettingsLazy = () => <Suspense fallback={null}><Settings /></Suspense>;

@@ -78,11 +78,11 @@ export async function snapshotBeforeEdit(deps: Deps, actor: SuiteActor, d: DocRo
     const prev = await lastEditor(deps, d);
     const sameEditor = prev.type === me.type && (prev.id ?? null) === (me.id ?? null);
     const fresh = deps.now().getTime() - d.updatedAt.getTime() < SESSION_MS;
-    if (sameEditor && fresh) return null;
     if (d.version <= 1 && !d.plainText.trim() && d.title === "Untitled") return null; // a brand new empty page has nothing to keep
     const newest = await deps.db.select({ docVersion: docVersions.docVersion }).from(docVersions)
       .where(eq(docVersions.docId, d.id)).orderBy(desc(docVersions.createdAt)).limit(1).get();
-    if (newest?.docVersion === d.version) return null; // this exact state is already kept
+    if (newest?.docVersion === d.version || (newest && sameEditor && fresh)) return null;
+    // Keep a baseline of the first meaningful state even within a new page's first editing session.
     return await insertVersion(deps, d, prev, "edit", null);
   } catch (err) {
     deps.reportError?.(err, { where: "snapshotBeforeEdit", doc: d.id });

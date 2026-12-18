@@ -402,7 +402,7 @@ async function writeVersion(deps: Deps, a: Actor, itemId: string, number: number
   return vid;
 }
 
-export async function uploadFile(deps: Deps, a: Actor, body: { space: DriveSpace; parentId?: string | null; unitId?: string | null; name: string; contentType?: string | null; bytes: Uint8Array }) {
+export async function uploadFile(deps: Deps, a: Actor, body: { space: DriveSpace; parentId?: string | null; unitId?: string | null; name: string; contentType?: string | null; bytes: Uint8Array; uploadId?: string }) {
   const db = deps.db;
   const name = cleanName(body.name);
   if (!name) throw new HttpError(422, "validation_failed", "The file needs a name.");
@@ -410,7 +410,7 @@ export async function uploadFile(deps: Deps, a: Actor, body: { space: DriveSpace
   const t = await target(db, a, body.space, body.parentId, body.unitId);
   await checkQuota(deps, a.orgId, body.bytes.length);
   const now = deps.now().getTime();
-  const id = newId("drv");
+  const id = body.uploadId ?? newId("drv");
   const final = uniqueName(name, await siblingNames(db, a.orgId, t));
   const contentType = typeOf(body.contentType);
   const vid = await writeVersion(deps, a, id, 1, final, contentType, body.bytes, null);

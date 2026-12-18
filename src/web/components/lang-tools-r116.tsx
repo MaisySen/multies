@@ -6,7 +6,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import DOMPurify from "dompurify";
-import type { Editor } from "@tiptap/react";
+import { useEditorState, type Editor } from "@tiptap/react";
 import { toast } from "sonner";
 import { Button } from "@/web/components/ui/button";
 import { Select } from "@/web/components/ui/input";
@@ -225,6 +225,11 @@ export function DocLangR116({ editor, title }: { editor: Editor | null; title: s
   const [saving, setSaving] = useState(false);
   const docText = () => editor?.getText({ blockSeparator: "\n\n" }).trim() ?? "";
   const selText = () => { if (!editor) return ""; const { from, to } = editor.state.selection; return from === to ? "" : editor.state.doc.textBetween(from, to, "\n\n").trim(); };
+  const hasSelection = useEditorState({ editor, selector: ({ editor: current }) => {
+    if (!current) return false;
+    const { from, to, empty } = current.state.selection;
+    return !empty && !!current.state.doc.textBetween(from, to, "\n\n").trim();
+  } });
   const openTranslate = (scope: "doc" | "selection") => {
     const text = scope === "doc" ? docText() : selText();
     if (!text) { toast.message(scope === "doc" ? tr("docs.this_doc_has_no_text_to_translate_yet") : tr("docs.select_some_text_in_the_doc_first")); return; }
@@ -261,9 +266,9 @@ export function DocLangR116({ editor, title }: { editor: Editor | null; title: s
         </button>
       }>
         <MenuItem onSelect={() => openTranslate("doc")} icon={<IconGlobe className="h-4 w-4" />}>{tr("docs.translate_doc")}</MenuItem>
-        <MenuItem onSelect={() => openTranslate("selection")} icon={<IconGlobe className="h-4 w-4" />}>{tr("docs.translate_selection")}</MenuItem>
+        {hasSelection && <MenuItem onSelect={() => openTranslate("selection")} icon={<IconGlobe className="h-4 w-4" />}>{tr("docs.translate_selection")}</MenuItem>}
         {speechSupported() && <MenuItem onSelect={() => read("doc")} icon={<IconVolume className="h-4 w-4" />}>{tr("docs.read_doc_aloud")}</MenuItem>}
-        {speechSupported() && <MenuItem onSelect={() => read("selection")} icon={<IconVolume className="h-4 w-4" />}>{tr("docs.read_selection_aloud")}</MenuItem>}
+        {hasSelection && speechSupported() && <MenuItem onSelect={() => read("selection")} icon={<IconVolume className="h-4 w-4" />}>{tr("docs.read_selection_aloud")}</MenuItem>}
       </Menu>
       <div className="fixed inset-x-2 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 mx-auto max-w-xl empty:hidden sm:bottom-4"><ReadAloudBar owner={owner} className="bg-elevated shadow-pop" /></div>
       <Dialog open={!!open} onClose={() => { setOpen(null); stopReading("doc-translation"); }} title={open?.scope === "selection" ? tr("docs.translate_selection") : tr("docs.translate_doc")}

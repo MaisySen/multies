@@ -5,7 +5,7 @@ import { AuthLayout } from "./layouts/auth";
 import { NotFound } from "./pages/not-found";
 import { movedPath } from "@/shared/moved-path"; // R121
 import { useConfig } from "./lib/queries"; // R121
-import { SettingsEmbed } from "./components/ui/entry-primitives"; // R121
+import { Skeleton, SettingsEmbed } from "./components/ui/entry-primitives"; // R121
 
 /** R82F (MB-279): an old address that moved; the query and hash ride along (a mailbox sign in comes back with ?connected=). */
 function Moved({ to }: { to: string }) {
@@ -536,7 +536,7 @@ export const router = createBrowserRouter([
       { path: "tools/pdf-codes", element: page(<ToolFeatureGate features={["tools_c"]}><PdfCodesPage /></ToolFeatureGate>) }, // R100
       { path: "tools/pdf-comments", element: page(<ToolFeatureGate features={["tools_c"]}><PdfCommentsPage /></ToolFeatureGate>) }, // R100
       { path: "tools/:editor", element: page(<ToolsEditorRoute />) }, // Tools P2: editors (pages, forms, compare)
-      { path: "files", element: page(<ToolFeatureGate features={["folders", "index"]} orFilesPlus><FilesPage /></ToolFeatureGate>) }, // Tools P2 (16): smart folders
+      { path: "files", element: <Suspense fallback={<div role="status" aria-label="Loading files" data-testid="files-loading" className="space-y-4"><Skeleton className="h-10 w-48" /><Skeleton className="h-40 w-full" /></div>}><ToolFeatureGate features={["folders", "index"]} orFilesPlus><FilesPage /></ToolFeatureGate></Suspense> }, // Tools P2 (16): smart folders
       { path: "files/edit/:id", element: page(<ToolFeatureGate features={["folders", "index"]} orFilesPlus><OfficeEditorPage /></ToolFeatureGate>) }, // R113: office files in the browser
       { path: "tools/share", element: page(<ToolFeatureGate features={["share"]}><ShareLinksPage /></ToolFeatureGate>) }, // Tools P2: share links
       { path: "tools/sign", element: page(<ToolFeatureGate features={["esign"]}><SignPage /></ToolFeatureGate>) }, // Tools P2: e-sign
