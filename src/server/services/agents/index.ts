@@ -479,6 +479,14 @@ export async function scopeFor(deps: Deps, actor: Actor): Promise<string[] | nul
   return mailboxScope(deps.db, actor);
 }
 
+/** Workspace Shared mail shows team inboxes the person can already open, excluding private/delegated copies. */
+export async function sharedInboxScope(deps: Deps, actor: Actor) {
+  const allowed = await scopeFor(deps, actor);
+  const boxes = await deps.db.select({ id: mailboxes.id }).from(mailboxes)
+    .where(and(eq(mailboxes.orgId, actor.orgId), eq(mailboxes.personal, false), allowed ? inIds(mailboxes.id, allowed) : undefined));
+  return boxes.map((box) => box.id);
+}
+
 async function agentNames(deps: Deps, orgId: string) {
   const rows = await deps.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.orgId, orgId));
   return { agents: new Map(rows.map((r) => [r.id, r.name])) };
@@ -487,7 +495,7 @@ async function agentNames(deps: Deps, orgId: string) {
 const scopeCond = (scope: string[] | null) => (scope ? inIds(messages.mailboxId, scope) : undefined);
 
 /** Threads, newest first: one row per thread with its latest message. */
-export async function listThreads(deps: Deps, orgId: string, scope: string[] | null, q: { mailboxId?: string; folder?: string; unread?: boolean; before?: string; limit?: number; view?: ThreadView; assignee?: string; viewerUserId?: string | null; extra?: SQL }) {
+export async function listThreads(deps: Deps, orgId: string, scope: string[] | null, q: { mailboxId?: string; folder?: string; unread?: boolean; before?: string; limit?: number; view?: ThreadView; assignee?: string; viewerUserId?: string | null; extra?: SQL; sharedOnly?: boolean }) {
   const limit = Math.min(Math.max(q.limit ?? 25, 1), 100);
   if (q.mailboxId && scope && !scope.includes(q.mailboxId)) throw notFound("Mailbox");
   const conds = [eq(messages.orgId, orgId), scopeCond(scope), q.mailboxId ? eq(messages.mailboxId, q.mailboxId) : undefined, sql`${messages.folder} not in ('trash', 'drafts')`];
@@ -505,7 +513,7 @@ export async function listThreads(deps: Deps, orgId: string, scope: string[] | n
   const rows = page.slice(0, limit);
   const latest = rows.length
     // D1: at most 100 variables a statement; thread ids and the mailbox scope each bind one variable (inIds), R27.
-    ? (await deps.db.select().from(messages).where(and(eq(messages.orgId, orgId), inIds(messages.threadId, rows.map((r) => r.threadId)), scopeCond(scope))))
+    ? (await deps.db.select().from(messages).where(and(eq(messages.orgId, orgId), inIds(messages.threadId, rows.map((r) => r.threadId)), ...(q.sharedOnly ? conds : [scopeCond(scope)]))))
         .flat().sort((a, b) => Number(b.date) - Number(a.date))
     : [];
   const pending = rows.length
@@ -539,8 +547,8 @@ export async function listThreads(deps: Deps, orgId: string, scope: string[] | n
 }
 
 /** One thread as structured JSON: every message with its new text, codes, links and attachments. */
-export async function readThread(deps: Deps, actor: Actor, threadId: string, origin: string, headers?: Headers) {
-  const scope = await scopeFor(deps, actor);
+export async function readThread(deps: Deps, actor: Actor, threadId: string, origin: string, headers?: Headers, sharedOnly = false) {
+  const scope = sharedOnly ? await sharedInboxScope(deps, actor) : await scopeFor(deps, actor);
   const rows = await deps.db.select().from(messages)
     .where(and(eq(messages.orgId, actor.orgId), eq(messages.threadId, threadId), scopeCond(scope), sql`${messages.folder} <> 'drafts'`)).orderBy(asc(messages.date));
   if (!rows.length) throw notFound("Thread");

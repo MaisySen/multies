@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import type { AppEnv } from "../context";
 import { parseBody, parseQuery, requireAuth } from "../middleware";
 import { saveDraftSchema, sendMessageSchema, updateMessageSchema } from "@/shared/schemas";
@@ -140,14 +140,15 @@ export function mailRoutes() {
         limit: q.limit,
         scope: listScope,
         // Round 20: a snoozed thread stays out of Inbox until its time. R85: a label narrows any folder.
-        extra: and(snoozeExtra, splitExtra, q.label ? labelCond(c.var.auth.orgId, q.label) : undefined),
+        extra: and(snoozeExtra, splitExtra, q.label ? labelCond(c.var.auth.orgId, q.label) : undefined,
+          q.label && !q.folder && !q.remote ? sql`${messages.folder} <> 'trash'` : undefined),
       });
       // PRIV1a: a delegate opening someone's personal mailbox lands in its "Who opened" log (the first page only).
       // PRIV1b (P17): only a mailbox the person could open; any other id showed nothing and accuses them of nothing.
       if (q.mailboxId && !q.cursor && (!listScope || listScope.includes(q.mailboxId))) await logMailboxOpen(c.var.deps, c.var.auth, q.mailboxId, "opened_mailbox", null, c.req.raw.headers);
       // R85: labels on the page's threads (one read).
       if (result.messages.length) {
-        const labels = await labelsFor(c.var.deps, c.var.auth.orgId, result.messages.map((m) => m.threadId), listScope);
+        const labels = await labelsFor(c.var.deps, c.var.auth.orgId, result.messages.map((m) => m.threadId), q.mailboxId ? [q.mailboxId] : listScope);
         if (labels.size) result.messages = result.messages.map((m) => ({ ...m, labels: labels.get(m.threadId) ?? [] }));
       }
       // R31: Sent shows read status when the sender has it on ("Opened 2x, last 3:14 PM").

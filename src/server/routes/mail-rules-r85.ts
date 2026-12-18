@@ -11,6 +11,8 @@ import { mailboxScope } from "../services/team";
 import { addLabel, createRule, deleteRule, getRule, listLabels, listRules, listRuns, removeLabel, runOnRecent, testRule, updateRule } from "../services/mail/rules-r85";
 import { LABEL_MAX, MailRuleInput, MailRulePatch, MailRuleTest } from "@/shared/mail-rules-r85";
 
+const LabelList = z.object({ mailboxId: z.string().min(1).max(64).optional() });
+
 const LabelBody = z.object({ threadId: z.string().min(1).max(128), label: z.string().trim().min(1).max(LABEL_MAX) });
 
 export function mailRuleRoutes() {
@@ -29,7 +31,12 @@ export function mailRuleRoutes() {
 export function mailLabelRoutes() {
   return new Hono<AppEnv>()
     .use("*", requireAuth)
-    .get("/", async (c) => c.json({ labels: await listLabels(c.var.deps, c.var.auth.orgId, await mailboxScope(c.var.deps.db, c.var.auth)) }))
+    .get("/", async (c) => {
+      const { mailboxId } = parseQuery(c, LabelList);
+      const allowed = await mailboxScope(c.var.deps.db, c.var.auth);
+      const scope = mailboxId ? (!allowed || allowed.includes(mailboxId) ? [mailboxId] : []) : allowed;
+      return c.json({ labels: await listLabels(c.var.deps, c.var.auth.orgId, scope) });
+    })
     .post("/", async (c) => {
       const b = await parseBody(c, LabelBody);
       return c.json(await addLabel(c.var.deps, c.var.auth, await mailboxScope(c.var.deps.db, c.var.auth, "reply"), b.threadId, b.label)); // PRIV1a: a read only share can't label

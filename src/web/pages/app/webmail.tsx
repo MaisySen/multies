@@ -24,6 +24,7 @@ import { PHONE_PICK, Select } from "@/web/components/ui/input";
 import { Button, ButtonLink } from "@/web/components/ui/button";
 import { formatBytes, fullDate, initials, mailDate } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
+import { MailScopeNav } from "./mail/mail-scope-nav";
 import { HtmlBody, TextBody } from "./mail/html-body";
 import { Compose, type ComposeDraft } from "./mail/compose";
 import { ThreadPresenceLine } from "./inbox-presence";
@@ -124,7 +125,7 @@ export function WebmailPage() {
 
   const splitTabs = useMemo(() => splits.data?.tabs ?? [], [splits.data]);
   const teach = useTeachTab();
-  const labels = useLabels();
+  const labels = useLabels(mailboxId);
   const navigate = useNavigate();
   const list = useInfiniteQuery({
     queryKey: ["mail", "list", mailboxId, folder, q, split, label],
@@ -134,7 +135,7 @@ export function WebmailPage() {
     networkMode: "offlineFirst",
     queryFn: ({ pageParam }) => {
       const read = () => api.get<{ messages: MessageListItem[]; nextCursor: string | null; asOf?: string }>(
-        `/mail/messages?${new URLSearchParams({ mailboxId, ...(q ? { q } : folder.startsWith("f:") ? { remote: folder } : { folder }), ...(split ? { split } : {}), ...(label ? { label } : {}), ...(pageParam ? { cursor: pageParam } : {}) })}`,
+        `/mail/messages?${new URLSearchParams({ mailboxId, ...(q ? { q } : label ? {} : folder.startsWith("f:") ? { remote: folder } : { folder }), ...(split ? { split } : {}), ...(label ? { label } : {}), ...(pageParam ? { cursor: pageParam } : {}) })}`,
       );
       return !pageParam && !q && !label ? withOfflineCopy(`mail:${mailboxId}:${folder}:${split}`, read)() : read();
     },
@@ -153,8 +154,8 @@ export function WebmailPage() {
     setParams((p) => { const n = new URLSearchParams(p); if (n.get("mailbox") === goneBox) n.delete("mailbox"); n.delete("m"); return n; }, { replace: true });
   }, [goneBox, qc, setParams]);
   // Round 20: snoozed threads and reminders that came back sit on top of Inbox, marked, until opened.
-  const returned = useScheduleList("returned", mailboxId, folder === "inbox" && !q);
-  const returnedItems = useMemo(() => (folder === "inbox" && !q ? returned.data ?? [] : []), [returned.data, folder, q]);
+  const returned = useScheduleList("returned", mailboxId, folder === "inbox" && !q && !label);
+  const returnedItems = useMemo(() => (folder === "inbox" && !q && !label ? returned.data ?? [] : []), [returned.data, folder, q, label]);
   const items = useMemo(() => {
     const all = list.data?.pages.flatMap((p) => p.messages) ?? [];
     const lifted = new Set(returnedItems.map((r) => r.threadId));
@@ -169,7 +170,7 @@ export function WebmailPage() {
     onMutate: async ({ ids, action }) => {
       await qc.cancelQueries({ queryKey: listKey });
       const before = qc.getQueryData<MailListData>(listKey);
-      qc.setQueryData<MailListData>(listKey, (d) => applyMailAction(d, ids, action as MailAction, folder, !!q));
+      qc.setQueryData<MailListData>(listKey, (d) => applyMailAction(d, ids, action as MailAction, folder, !!(q || label)));
       return { before };
     },
     onSuccess: (_r, v) => {
@@ -200,7 +201,7 @@ export function WebmailPage() {
   const mailListRef = useRef<HTMLUListElement>(null);
   const mailWin = useWindowedList({ count: items.length, estimate: 86, listRef: mailListRef });
   const rowKey = rowIds.join(",");
-  useEffect(() => { setSel(emptySelection()); setSnoozeOpen(false); }, [mailboxId, folder, q, split]);
+  useEffect(() => { setSel(emptySelection()); setSnoozeOpen(false); }, [mailboxId, folder, q, split, label]);
   useEffect(() => { setSel((s) => prune(s, rowKey ? rowKey.split(",") : [])); }, [rowKey]);
   useEffect(() => { setSelectionCount(sel.ids.length); }, [sel.ids.length]);
   useEffect(() => () => setSelectionCount(0), []);
@@ -210,9 +211,10 @@ export function WebmailPage() {
   // R33: "select all" past what is loaded: every conversation in this folder or search, minus the unticked ones,
   // runs as ONE server job. null when off; the array is the ids unticked after choosing it.
   const [everything, setEverything] = useState<string[] | null>(null);
-  useEffect(() => { setEverything(null); }, [mailboxId, folder, q, split]);
+  useEffect(() => { setEverything(null); }, [mailboxId, folder, q, split, label]);
   useEffect(() => { if (!sel.ids.length) setEverything(null); }, [sel.ids.length]);
   const jobScope = (): JobBody["scope"] | null => {
+    if (label) return null; // the server-wide job has no label filter
     if (q) return { mailboxId, q };
     if (folder.startsWith("f:")) return { mailboxId, remote: folder };
     if (["inbox", "archive", "spam", "trash", "starred"].includes(folder)) return { mailboxId, folder, ...(split ? { split } : {}) };
@@ -480,9 +482,10 @@ export function WebmailPage() {
   }
   if (!mailboxes.length && !early) {
     return (
-      <div className="grid h-full grid-cols-1 place-items-center p-4 sm:p-6">
+      <div className="flex h-full w-full flex-col gap-4 p-4 sm:p-6">
+        <MailScopeNav current="personal" className="self-start" />
         {/* R74 (MB-212): no domain needed for a first email: the free address is offered right here when it is on. */}
-        <NoMailboxes />
+        <div className="grid flex-1 place-items-center"><NoMailboxes /></div>
       </div>
     );
   }
@@ -491,6 +494,7 @@ export function WebmailPage() {
   // R79: the list and the reader, placed by the person's reading pane choice below.
   const listSection = (
       <section data-mail-pane={paned ? mailPane : undefined} className={cn("flex min-w-0 flex-col", paned ? "h-full" : mailPane === "off" && wideMail ? (selected ? "hidden" : "flex flex-1") : cn("border-r border-line md:w-[340px] lg:w-[380px] xl:w-[420px]", selected ? "hidden md:flex" : "flex flex-1 md:flex-none"))} aria-label={tr("mail.messages")}>
+        <MailScopeNav current="personal" className="mx-3 mt-3 md:hidden" />
         <div className="flex items-center gap-2 border-b border-line p-3">
           <Select aria-label={tr("mail.folder")} value={q ? "search" : label ? `label:${label}` : folder} onChange={(e) => {
             const v = e.target.value;
@@ -523,13 +527,13 @@ export function WebmailPage() {
           {label ? <span className="inline-flex min-w-0 items-center gap-1.5" data-testid="label-view"><IconTag className="h-3.5 w-3.5 shrink-0" aria-hidden /><span className="truncate">{label}</span>
             <button type="button" onClick={() => setParam({ label: null, m: null })} className="grid h-6 w-6 place-items-center rounded hover:bg-hover hover:text-fg max-sm:h-9 max-sm:w-9" aria-label={tr("mail.clear_label")}><IconClose className="h-3 w-3" /></button></span>
           : <span>{q ? `Results for “${q}”` : FOLDER_UI.find((f) => f.id === folder)?.label ?? SCHEDULE_VIEWS.find((f) => f.id === folder)?.label ?? folder.slice(2)}</span>}
-          {canChange && folder === "trash" && !q && items.length > 0 && <button className="text-muted hover:text-bad" onClick={() => setConfirmEmptyTrash(true)}>{tr("mail.empty_trash")}</button>}
-          {canChange && archiveOlderOffered({ folder, q, loaded: items.length, inboxTotal: mb.folders.inbox?.total ?? 0 }) && <button type="button" data-testid="archive-older" onClick={() => setOlderOpen(true)} aria-haspopup="dialog"
+          {canChange && folder === "trash" && !q && !label && items.length > 0 && <button className="text-muted hover:text-bad" onClick={() => setConfirmEmptyTrash(true)}>{tr("mail.empty_trash")}</button>}
+          {canChange && !label && archiveOlderOffered({ folder, q, loaded: items.length, inboxTotal: mb.folders.inbox?.total ?? 0 }) && <button type="button" data-testid="archive-older" onClick={() => setOlderOpen(true)} aria-haspopup="dialog"
             className="-my-1.5 -mr-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 font-medium text-muted transition-colors duration-150 hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:min-h-11">
             <IconArchive className="h-3.5 w-3.5" />{tr("mail.archive_older")}</button>}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto" data-mail-list>
-          {hasSel && canChange && !(isScheduleView(folder) && !q) && <BulkBar count={everything ? rowIds.length - everything.length : sel.ids.length} total={items.length} folder={q ? "" : folder} connectionId={mb.connectionId}
+          {hasSel && canChange && !(isScheduleView(folder) && !q) && <BulkBar count={everything ? rowIds.length - everything.length : sel.ids.length} total={items.length} folder={q || label ? "" : folder} connectionId={mb.connectionId}
             snoozeOpen={snoozeOpen} setSnoozeOpen={setSnoozeOpen} onAct={(c, label) => runBulk(c, label)} onSelectAll={() => setSel(selectAll(rowIds))} onClear={() => setSel(emptySelection())}
             more={list.hasNextPage && jobScope() ? everythingWords(everything, folderTotal(), q ? "" : FOLDER_UI.find((f) => f.id === folder)?.label ?? "", () => { setSel(selectAll(rowIds)); setEverything([]); }) : undefined} />}
           {isScheduleView(folder) && !q ? <ScheduleListView view={folder} mailboxId={mailboxId} onOpen={open} onEdit={(it) => void editScheduled(it)} /> : <>
@@ -545,7 +549,7 @@ export function WebmailPage() {
             ) : (
               <ul ref={mailListRef}>
                 {mailWin.padTop > 0 && <li aria-hidden="true" style={{ height: mailWin.padTop }} />}
-                {items.slice(mailWin.start, mailWin.end).map((m, i) => <ListRow key={m.id} row={mailWin.start + i} total={items.length} m={m} active={m.id === selected} folder={folder}
+                {items.slice(mailWin.start, mailWin.end).map((m, i) => <ListRow key={m.id} row={mailWin.start + i} total={items.length} m={m} active={m.id === selected} folder={q || label ? m.folder : folder} showFolder={!!(q || label)}
                   checked={everything ? !everything.includes(m.id) : sel.ids.includes(m.id)} selecting={hasSel} onCheck={(shift) => toggleRow(m.id, shift)}
                   onOpen={() => (m.folder === "drafts" ? openDraft(m.id) : open(m.id))}
                   onStar={canChange ? () => act.mutate({ ids: [m.id], action: m.isStarred ? "unstar" : "star" }) : undefined}
@@ -580,10 +584,7 @@ export function WebmailPage() {
       <h1 className="sr-only">{tr("common.mail")}</h1>
       <aside aria-label={tr("mail.mailboxes_and_folders")} className="hidden w-56 shrink-0 flex-col border-r border-line bg-surface/50 md:flex xl:w-60">
         <div className="p-3">
-          <div role="tablist" aria-label="Mail view" className="mb-2.5 grid grid-cols-2 rounded-lg bg-fill p-0.5" data-testid="webmail-scope-tabs">
-            <span role="tab" aria-selected className="inline-flex items-center justify-center rounded-md bg-surface py-1 text-center text-[12px] font-medium text-fg shadow-card max-sm:min-h-11">Personal</span>
-            <Link to="/app/inbox" role="tab" aria-selected={false} className="inline-flex items-center justify-center rounded-md py-1 text-center text-[12px] font-medium text-muted hover:text-fg max-sm:min-h-11">Shared</Link>
-          </div>
+          <MailScopeNav current="personal" className="mb-2.5" />
           <Button className="w-full" onClick={() => startCompose()}><IconCompose className="h-4 w-4" />{tr("mail.compose")}</Button>
           <button onClick={() => setInvoiceOpen(true)} className="mt-2 w-full rounded-lg px-2 py-1.5 text-left text-[13px] text-muted hover:bg-hover hover:text-fg">{tr("mail.chase_an_unpaid_invoice")}</button>
         </div>
@@ -682,8 +683,9 @@ export function WebmailPage() {
 /** DES1: a stable hue per sender for the initials circle. */
 function avatarHue(key: string) { let h = 0; for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 360; return h; }
 
-function ListRow({ m, row, total, active, folder, onOpen, onStar, checked, selecting, onCheck, onSwipe, draggable }: { m: MessageListItem & { labels?: string[] }; row?: number; total?: number; active: boolean; folder: View; onOpen: () => void; onStar?: () => void; checked: boolean; selecting: boolean; onCheck: (shift: boolean) => void; onSwipe?: (action: "archive" | "snooze") => void; draggable?: boolean }) {
-  const who = folder === "sent" || folder === "drafts" ? `To: ${m.to.map((t) => t.name || t.address).join(", ") || "(no recipients)"}` : m.from.name || m.from.address;
+function ListRow({ m, row, total, active, folder, showFolder, onOpen, onStar, checked, selecting, onCheck, onSwipe, draggable }: { m: MessageListItem & { labels?: string[] }; row?: number; total?: number; active: boolean; folder: View; showFolder: boolean; onOpen: () => void; onStar?: () => void; checked: boolean; selecting: boolean; onCheck: (shift: boolean) => void; onSwipe?: (action: "archive" | "snooze") => void; draggable?: boolean }) {
+  const folderLabel = showFolder ? FOLDER_UI.find((f) => f.id === m.folder)?.label : undefined;
+  const who = m.folder === "sent" || m.folder === "drafts" ? `To: ${m.to.map((t) => t.name || t.address).join(", ") || "(no recipients)"}` : m.from.name || m.from.address;
   return (
     <li className={cn("group relative border-b border-line transition-colors duration-150 ease-out", checked ? "bg-brand-soft/80" : active ? "bg-brand-soft/60" : "hover:bg-hover")} data-selected={checked || undefined} data-testid="mail-row" data-win-row={row} aria-setsize={total} aria-posinset={row === undefined ? undefined : row + 1}>
       <SwipeRow disabled={!onSwipe || selecting} testId="mail-swipe"
@@ -702,6 +704,7 @@ function ListRow({ m, row, total, active, folder, onOpen, onStar, checked, selec
         <div className={cn("mt-0.5 flex items-center gap-1.5 truncate text-[13px]", m.isRead ? "text-muted" : "text-fg/90")}>
           {m.sentByAgentId && <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-brand/40 px-1 text-[11px] text-brand-hover"><IconAgent className="h-3 w-3" aria-hidden />{tr("mail.agent")}</span>}
           {m.hasAttachments && <IconAttachment className="h-3 w-3 shrink-0 text-subtle" />}<span className="truncate">{m.subject || "(no subject)"}</span>
+          {folderLabel && <span data-testid="mail-result-folder" className="shrink-0 rounded bg-fill px-1.5 text-[11px] leading-5 text-muted">{folderLabel}</span>}
           <LabelChips labels={m.labels?.slice(0, 2)} className="shrink-0 flex-nowrap" />
         </div>
         <div className="mt-0.5 truncate text-[12.5px] text-subtle">{m.snippet || "\u00a0"}</div>
@@ -816,7 +819,7 @@ function Reader({ id, mailboxes, onBack, onMove, onMoveTo, onCompose, onStar }: 
             <MakeTask messageId={last.id} threadId={last.threadId} shortcut />
             {m.folder !== "drafts" && <span className="inline-flex items-center gap-1" data-testid="reader-labels">
               <LabelChips labels={data.labels} onRemove={change ? (l) => labelEdit.remove.mutate({ threadId: m.threadId, label: l }) : undefined} />
-              {change && <LabelMenu threadId={m.threadId} labels={data.labels ?? []} />}
+              {change && <LabelMenu mailboxId={m.mailboxId} threadId={m.threadId} labels={data.labels ?? []} />}
             </span>}
           </div>
           {m.folder !== "drafts" && <ThreadPresenceLine threadId={m.threadId} mailboxId={m.mailboxId} />}
