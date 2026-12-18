@@ -5,7 +5,7 @@
  */
 import { and, asc, desc, eq, isNotNull, isNull, not, or, sql } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { aliases, appSettings, changes, companies, contacts, crmEntries, deals, domains, mailboxes, members, messages, tasks } from "../../db/schema";
+import { aliases, appSettings, attachments, changes, companies, contacts, crmEntries, deals, domains, mailboxes, members, messages, tasks } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import { actorOf, assertWritable, createdBy, iso, scopeOf, parseDate, recordWrite, sortableId, timeline, type SuiteActor } from "./common";
 import { addressNeedle, containsLower, inChunks, inIds } from "../../lib/sql-chunks";
@@ -13,7 +13,7 @@ import { containsAny } from "../../lib/like-search";
 import { canonicalContactSql, leadMembershipSql } from "../crm/lead-membership";
 import { parseAddressList } from "../mail/address-list"; // Wave 3 (M4)
 import { cleanSnippet } from "../mail/mime";
-import { withheldRow, withoutSecrets } from "../agents/platform-mail"; // Round 2 (PR 23)
+import { withheldRow, withheldSql, withoutSecrets } from "../agents/platform-mail"; // Round 2 (PR 23)
 
 const FREE_MAIL = new Set([
   "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "hotmail.com.au", "live.com", "live.com.au", "msn.com", "yahoo.com", "yahoo.com.au", "ymail.com",
@@ -331,6 +331,28 @@ export async function contactDetail(deps: Deps, actor: SuiteActor, idOrEmail: st
     ...contactDeals.map((d) => ({ kind: "deal" as const, at: d.updatedAt.toISOString(), deal: presentDeal(d) })),
   ].sort((x, y) => (x.at < y.at ? 1 : -1));
   return { contact: { ...presentContact(c, company ?? null), isLead: qualification?.isLead ?? false }, threads, tasks: all, deals: contactDeals.map(presentDeal), timeline: items, activity: history };
+}
+
+/** The most recent attachments on mail to/from this contact, inside the caller’s existing mailbox scope. */
+export async function contactFiles(deps: Deps, actor: SuiteActor, id: string) {
+  const contact = await contactRow(deps, actor.orgId, id);
+  if (!contact.email) return [];
+  const scope = await scopeOf(deps, actor);
+  if (scope?.length === 0) return [];
+  const mail = contact.email.toLowerCase();
+  const needle = addressNeedle(mail);
+  const files = await deps.db.select({
+    id: attachments.id, filename: attachments.filename, sizeBytes: attachments.sizeBytes,
+    date: messages.date, messageId: messages.id,
+    available: sql<boolean>`(${attachments.contentB64} is not null or ${attachments.storageKey} is not null)`.mapWith(Boolean),
+  }).from(attachments).innerJoin(messages, eq(messages.id, attachments.messageId)).where(and(
+    eq(messages.orgId, actor.orgId),
+    sql`${messages.folder} not in ('drafts','trash')`,
+    or(eq(sql`lower(${messages.fromAddress})`, mail), containsLower(messages.to, needle), containsLower(messages.cc, needle)),
+    scope ? inIds(messages.mailboxId, scope) : undefined,
+    not(withheldSql(deps.config.systemFrom.address)),
+  )).orderBy(desc(messages.date), desc(attachments.id)).limit(25);
+  return files.map((f) => ({ ...f, date: f.date.toISOString() }));
 }
 
 /** Qualify this record in place without triggering intake, dedupe, assignment or outreach. */

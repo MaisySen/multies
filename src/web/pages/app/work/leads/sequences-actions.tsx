@@ -275,16 +275,6 @@ function defaultDraftSteps(): DraftStep[] {
         "Hi @clientName, thanks for reaching out. When is a good time for a quick chat?",
       assetId: "",
     },
-    {
-      localId: "st-2",
-      kind: "email",
-      delayValue: "1",
-      delayUnit: "days",
-      title: "Follow-up email",
-      subject: "Quick follow-up for @clientName",
-      templateBody: "Hi @clientName, checking in to see if you had any questions.",
-      assetId: "",
-    },
   ];
 }
 
@@ -2017,7 +2007,7 @@ export function SequencesActionsPage() {
                     </Button>
                     {draftSteps.length > 1 && (
                       <Button
-                        size="icon"
+                        size="sm"
                         variant="ghost"
                         aria-label={`Remove step ${idx + 1}`}
                         onClick={() =>
@@ -2026,7 +2016,8 @@ export function SequencesActionsPage() {
                           )
                         }
                       >
-                        <IconTrash className="h-3.5 w-3.5" />
+                        <IconTrash className="h-3.5 w-3.5" aria-hidden />
+                        Remove
                       </Button>
                     )}
                   </div>

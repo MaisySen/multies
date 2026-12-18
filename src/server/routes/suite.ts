@@ -18,7 +18,7 @@ import {
 } from "../services/suite/tasks";
 import { createDoc, deleteDoc, getDoc, listDocs, updateDoc } from "../services/suite/docs";
 import {
-  cleanupAutomatedContacts, contactDetail, createContact, createDeal, deleteContact, deleteDeal, getCompany, listCompanies, listContacts, listDeals, mergeCompanies, mergeContacts, previewAutomatedContacts, restoreRemovedCrmRecord, updateCompany, updateContact, updateDeal,
+  cleanupAutomatedContacts, contactDetail, contactFiles, createContact, createDeal, deleteContact, deleteDeal, getCompany, listCompanies, listContacts, listDeals, mergeCompanies, mergeContacts, previewAutomatedContacts, restoreRemovedCrmRecord, updateCompany, updateContact, updateDeal,
 } from "../services/suite/contacts";
 import { automationUsage, createAutomation, deleteAutomation, listAutomations, RECIPES, updateAutomation } from "../services/suite/automations";
 import { getDelivery, getPrefs, listNotifications, markNotificationsRead, markNotificationUnread, setDelivery, setPrefs, type Prefs } from "../services/suite/notify";
@@ -177,6 +177,10 @@ export function contactRoutes() {
     .get("/cleanup", async (c) => c.json(await previewAutomatedContacts(c.var.deps, c.var.auth)))
     .post("/cleanup", async (c) => c.json(await cleanupAutomatedContacts(c.var.deps, c.var.auth)))
     .post("/merge", async (c) => c.json(await mergeContacts(c.var.deps, c.var.auth, await parseBody(c, z.object({ primaryId: z.string().min(1).max(64), duplicateId: z.string().min(1).max(64) })))))
+    .get("/:id/files", async (c) => {
+      c.header("cache-control", "private, no-store");
+      return c.json({ files: await contactFiles(c.var.deps, c.var.auth, c.req.param("id")) });
+    })
     .get("/:id", async (c) => c.json(await contactDetail(c.var.deps, c.var.auth, c.req.param("id"))))
     .patch("/:id", async (c) => c.json({ contact: await updateContact(c.var.deps, c.var.auth, c.req.param("id"), await parseBody(c, ContactPatch)) }))
     .post("/:id/restore", async (c) => c.json(await restoreRemovedCrmRecord(c.var.deps, c.var.auth, "contact", c.req.param("id"), (await parseBody(c, z.object({ version: z.number().int().positive() }))).version)))

@@ -197,3 +197,20 @@ test("shots and axe: team pages and the client's space at 1280 and 390, light, d
   }
   await client.context().close();
 });
+
+test("an archived portal shows closed sign-in and removes the public-link actions", async ({ page }) => {
+  test.skip(!!process.env.E2E_BASE_URL, "Local test data only");
+  await demo(page);
+  const contactRes = await page.request.post("/api/contacts", { data: { name: "Portal Archive QA", email: "qa-portal@example.test" } });
+  expect(contactRes.ok(), await contactRes.text()).toBe(true);
+  const { contact } = await contactRes.json();
+  const portalRes = await page.request.post("/api/portals", { data: { contactId: contact.id } });
+  expect(portalRes.ok(), await portalRes.text()).toBe(true);
+  const { portal } = await portalRes.json();
+  await page.goto(`/app/contacts/portals/${portal.id}?tab=settings`);
+  await expect(page.getByText("1 person can sign in")).toBeVisible();
+  await page.getByTestId("portal-archive").click();
+  await page.getByRole("dialog", { name: "Archive this portal?" }).getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(page.getByText("Archived · Sign-in closed")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open portal" })).toHaveCount(0);
+});

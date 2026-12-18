@@ -191,13 +191,13 @@ export function PortalPage() {
           <h1 className="large-title break-words" data-testid="portal-name">{p.name}</h1>
           <p className="text-[13.5px] text-muted">
             {p.company ? <>For <Link className="hover:underline" to={`/app/contacts?tab=companies`}>{p.company.name}</Link></> : p.contact ? <>For <Link className="hover:underline" to={`/app/contacts/${p.contact.id}`}>{p.contact.name}</Link></> : null}
-            {" · "}{d.people.length} {d.people.length === 1 ? "person can sign in" : "people can sign in"}{p.archived && " · Archived"}
+            {" · "}{p.archived ? "Archived · Sign-in closed" : `${d.people.length} ${d.people.length === 1 ? "person can sign in" : "people can sign in"}`}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        {!p.archived && <div className="flex flex-wrap gap-2">
           <CopyButton value={p.url} label="Copy portal link" toastText="Portal link copied" />
           <a href={p.url} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3.5 text-sm hover:bg-elevated"><IconExternalLink className="h-4 w-4" />Open portal</a>
-        </div>
+        </div>}
       </div>
       {p.archived && <Card className="mb-4 p-3 text-[13px] text-muted">This portal is archived. Clients can't open it. Restore it in Settings.</Card>}
       <div role="tablist" aria-label="Portal" onKeyDown={onTabKey} className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
