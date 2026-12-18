@@ -76,6 +76,7 @@ interface Form {
     coverImageUrl?: string | null;
   };
   v2Layout?: "page" | "one_at_a_time" | "chat";
+  hasStudioDefinition?: boolean;
 }
 
 const BASE_TYPES = { text: "Short text", email: "Email", textarea: "Long text", phone: "Phone", select: "Choice", multiselect: "Several choices", number: "Number", date: "Date", rating: "Rating" } as const;
@@ -372,12 +373,12 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
       )}
       {td7 && !calls && isAdmin && (
         <MenuItem icon={<IconSettings />} onSelect={() => setProFor(f)} data-testid="td7-more">
-          {v2On ? tr("forms.access_and_tracking") : tr("forms.settings")}
+          {v2On && f.hasStudioDefinition ? tr("forms.access_and_tracking") : tr("forms.settings")}
         </MenuItem>
       )}
       {isAdmin && (
         <MenuItem icon={<IconEdit />} onSelect={() => setEditing(f)}>
-          {v2On && !calls ? tr("forms.response_delivery") : tr("forms.edit_form")}
+          {v2On && !calls && f.hasStudioDefinition ? tr("forms.response_delivery") : tr("forms.edit_form")}
         </MenuItem>
       )}
       {v2On && !calls && canManagePlus(f) && (
@@ -760,9 +761,9 @@ function FormsList({ plus = false, kind = "forms" }: { plus?: boolean; kind?: "f
         }}
       />
       {plusFor && <FormPlusDialog form={plusFor} onClose={() => setPlusFor(null)} />}
-      {proFor && <Td7FormDialog form={proFor} onClose={() => setProFor(null)} />}
+      {proFor && <Td7FormDialog form={proFor} studio={v2On && !!proFor.hasStudioDefinition} onClose={() => setProFor(null)} />}
       {entriesFor && <CallDialog form={entriesFor} onClose={() => setEntriesFor(null)} />}
-      {editing && <FormEditor plus={plus} destinationOnly={v2On && !calls && !!editing.id} initial={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
+      {editing && <FormEditor plus={plus} destinationOnly={v2On && !calls && !!editing.hasStudioDefinition} initial={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
       {viewing && <FormResults id={viewing} name={q.data?.forms.find((x) => x.id === viewing)?.name ?? "form"} onClose={() => setViewing(null)} />}
     </>
   );
@@ -1080,8 +1081,9 @@ function ClassicPublicForm({ form: f }: { form?: PublicFormRow }) {
                 if (x.type === "multiselect") {
                   const picked = Array.isArray(value) ? value : [];
                   return (
-                    <fieldset key={x.id} className={animate} aria-invalid={errors[x.id] ? true : undefined} aria-describedby={errors[x.id] ? `${x.id}-err` : undefined}>
+                    <fieldset key={x.id} className={animate} aria-invalid={errors[x.id] ? true : undefined} aria-describedby={[`${x.id}-pick-several`, errors[x.id] && `${x.id}-err`].filter(Boolean).join(" ")}>
                       <legend className="mb-1.5 text-[13px] font-medium">{label}</legend>
+                      <p id={`${x.id}-pick-several`} className="mb-1.5 text-[13px] text-muted">Select all that apply.</p>
                       <div className="space-y-1.5">
                         {x.options?.map((o, oi) => (
                           <label key={o} className="flex items-center gap-2 text-[14px]">

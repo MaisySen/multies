@@ -302,8 +302,9 @@ export function PublicFormTd2({ slug, form, oneAtATime: forceOne, embed }: { slu
     if (x.type === "multiselect") {
       const picked = Array.isArray(value) ? value : [];
       return (
-        <fieldset key={x.id} className={animate} disabled={disabled} aria-invalid={err ? true : undefined} aria-describedby={errId}>
+        <fieldset key={x.id} className={animate} disabled={disabled} aria-invalid={err ? true : undefined} aria-describedby={[`${x.id}-pick-several`, errId].filter(Boolean).join(" ")}>
           <legend id={`${x.id}-label`} className="mb-1.5 text-[13px] font-medium">{label}</legend>
+          <p id={`${x.id}-pick-several`} className="mb-1.5 text-[13px] text-muted">Select all that apply.</p>
           <div className="space-y-1.5">
             {x.options?.map((o, oi) => (
               <label key={o} className="flex min-h-11 items-center gap-2 text-[14px] sm:min-h-0">

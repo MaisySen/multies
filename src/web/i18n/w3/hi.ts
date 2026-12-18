@@ -699,4 +699,7 @@ export const hi: Bundle = {
   "priv1a.leave": "छोड़ें",
   "priv1a.private": "निजी",
   "priv1a.marks_read": "जिसके साथ आपने शेयर किया है वह कोई संदेश खोले, तो वह आपके लिए भी पढ़ा हुआ दिखता है।",
+  "forms.response_delivery": "जवाब कहाँ जाएँ",
+  "forms.response_delivery_hint": "चुनें कि जवाब आने पर क्या बने। अतिरिक्त कार्रवाइयों के लिए स्टूडियो में कनेक्ट खोलें।",
+  "forms.access_and_tracking": "ट्रैकिंग और सहेजे गए हिस्से",
 };

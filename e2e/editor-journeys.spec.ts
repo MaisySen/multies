@@ -242,6 +242,7 @@ for (const layout of ["page", "one_at_a_time", "chat"]) {
     await page.getByLabel("Condition value").selectOption("starter");
     await page.getByLabel("Action type").selectOption("hide_submit");
     await page.getByLabel(/Explain how to continue/).fill(message);
+    await page.getByRole("button", { name: "Save rule", exact: true }).click();
     await page.getByLabel("Simulate Choose a plan").selectOption("starter");
     await expect(page.getByTestId("simulate-submit")).toContainText(message);
     await page.getByLabel("Simulate Choose a plan").selectOption("growth");
@@ -270,9 +271,11 @@ for (const layout of ["page", "one_at_a_time", "chat"]) {
       await expect(guest.getByRole("radio", { name: /Starter/ })).toBeFocused();
       await shot(guest, "blocked-" + layout);
       expect(sent).toHaveLength(0);
+      const submitted = guest.waitForResponse((res) => new URL(res.url()).pathname === "/api/public/forms/" + slug && res.request().method() === "POST");
       await guest.getByRole("radio", { name: /Growth/ }).click();
       await expect(notice).toHaveCount(0);
       if (layout === "page") await guest.getByTestId("v2-submit-btn").click();
+      expect((await submitted).ok()).toBe(true);
       await expect(guest.getByTestId("v2-form-completed")).toBeVisible();
       expect(sent).toEqual([{ q_name: "Casey", q_plan: "growth" }]);
       const saved = await (await page.request.get("/api/forms/" + id + "/responses")).json();

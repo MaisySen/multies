@@ -81,7 +81,7 @@ export const enWork = {
   "forms.each_answer_makes": "Response destination",
   "forms.response_delivery": "Response delivery",
   "forms.response_delivery_hint": "Choose what this form creates when someone responds. Set up any extra actions in Studio under Connect.",
-  "forms.access_and_tracking": "Access, reminders and tracking",
+  "forms.access_and_tracking": "Tracking and saved parts",
   "forms.target_task": "A task",
   "forms.target_contact": "A contact",
   "forms.in_project": "In project",

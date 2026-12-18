@@ -699,4 +699,7 @@ export const ne: Bundle = {
   "priv1a.leave": "छोड्नुहोस्",
   "priv1a.private": "निजी",
   "priv1a.marks_read": "तपाईंले सेयर गरेको व्यक्तिले सन्देश खोल्दा त्यो तपाईंका लागि पनि पढिएको देखिन्छ।",
+  "forms.response_delivery": "जवाफ कहाँ पठाउने",
+  "forms.response_delivery_hint": "जवाफ आएपछि के बनाउने छान्नुहोस्। थप काम मिलाउन स्टुडियोको कनेक्ट खण्ड खोल्नुहोस्।",
+  "forms.access_and_tracking": "ट्र्याकिङ र सेभ गरिएका भाग",
 };

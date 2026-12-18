@@ -50,6 +50,8 @@ import {
   IconUndo,
 } from "@/web/components/ui/icon";
 
+const recordedMetadata = (value?: string | null) => value && value.toLowerCase() !== "unknown" ? value : "Not recorded";
+
 type ResultsSubTab = "responses" | "analytics" | "insights" | "partials" | "trash";
 type ResponseFilter = "all" | "human" | "favorited";
 type DimensionKey = "source" | "browser" | "os" | "country" | "device" | "language";
@@ -1110,19 +1112,19 @@ export function FormResultsV2Panel({
               <div>
                 <div className="text-subtle">Device</div>
                 <div className="mt-0.5 font-medium capitalize text-fg">
-                  {selectedRow.analyticsMeta?.device || "Unknown"}
+                  {recordedMetadata(selectedRow.analyticsMeta?.device)}
                 </div>
               </div>
               <div>
                 <div className="text-subtle">Country</div>
                 <div className="mt-0.5 font-medium text-fg">
-                  {selectedRow.analyticsMeta?.country || "Unknown"}
+                  {recordedMetadata(selectedRow.analyticsMeta?.country)}
                 </div>
               </div>
               <div>
                 <div className="text-subtle">Browser / OS</div>
                 <div className="mt-0.5 font-medium text-fg">
-                  {selectedRow.analyticsMeta?.browser || "Unknown"} / {selectedRow.analyticsMeta?.os || "Unknown"}
+                  {recordedMetadata(selectedRow.analyticsMeta?.browser)} / {recordedMetadata(selectedRow.analyticsMeta?.os)}
                 </div>
               </div>
               <div>
