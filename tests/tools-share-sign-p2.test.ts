@@ -339,7 +339,7 @@ describe("Tools P2 e-sign", () => {
     expect((await signPost(t, bob[0].path, { ft: page.ft, action: "sign", images: [pngUrl(), pngUrl()] })).body).toMatchObject({ ok: true, finished: false });
     // Single use: the same link cannot sign again.
     expect((await signPost(t, bob[0].path, { ft: page.ft, action: "sign", images: [pngUrl(), pngUrl()] })).status).toBe(409);
-    expect((await openPage(t, bob[0].path)).html).toContain("When everyone has signed, the signed copy is emailed to you.");
+    expect((await openPage(t, bob[0].path)).html).toContain("When everyone has signed, the signed PDF will be emailed to you.");
 
     // Now Cara's turn: her link arrives.
     const cara = await links(t, "cara@example.com");
@@ -367,7 +367,7 @@ describe("Tools P2 e-sign", () => {
 
     // The request page moves it on: completed, with the record, and the finished copy in the thread to everyone.
     const done = await t.c.get(`/api/tools/esign/${id}`);
-    expect(done.body).toMatchObject({ status: "completed", finalSha256: "ab".repeat(32), downloadUrl: `/api/tools/esign/${id}/download` });
+    expect(done.body).toMatchObject({ status: "completed", finalSha256: createHash("sha256").update(SIGNED).digest("hex"), downloadUrl: `/api/tools/esign/${id}/download` });
     const rowsAfter = await t.db.all<{ at: number; name: string; email: string; action: string; ip_country: string | null }>(sql`select at, name, email, action, ip_country from sign_events where request_id = ${id} order by seq`);
     expect(done.body.events.map((e: { name: string; email: string; action: string; at: string; ipCountry: string | null }) => [e.name, e.email, e.action, e.at, e.ipCountry])).toEqual(rowsAfter.map((r) => [r.name, r.email, r.action, new Date(r.at).toISOString(), r.ip_country]));
     expect(rowsAfter.at(-1)!.action).toBe("completed");
