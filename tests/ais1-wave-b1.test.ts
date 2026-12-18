@@ -363,6 +363,14 @@ describe("MPLAT-56: untrusted form-triggered routine and flow chat posts", () =>
     await onFormResponse(ctx.deps, orgId, frmId, "sub_ext1");
     await runTeamAiPass(ctx.deps);
 
+    // Raw form triggers require review before posting to chat, and still keep untrusted safeguards once approved.
+    expect(await ctx.db.select().from(chatMessages).where(eq(chatMessages.channelId, ch.id))).toHaveLength(0);
+    const runsRes = await owner.get("/api/team-ai/runs");
+    const formRun = runsRes.body.runs.find((r: { label: string }) => r.label === "Form to chat");
+    expect(formRun?.reviewStatus).toBe("pending_review");
+    const approveRes = await owner.post(`/api/team-ai/runs/${formRun.id}/review`, { decision: "approve", channelId: ch.id });
+    expect(approveRes.status).toBe(200);
+
     // 2. Form-submitted Flow posting to chat with raw user input tokens.
     const flowRes = await owner.post("/api/flows", {
       name: "Form flow",

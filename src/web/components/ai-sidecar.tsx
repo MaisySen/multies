@@ -708,12 +708,23 @@ export function AiSidecar({
                     }}
                   />
                 ))}
-                {m.answer && (
-                  <div className="flex items-center justify-between border-t border-line pt-2 text-[11px] text-subtle">
-                    <span>{m.mode === "local" ? "Local lookup · No model" : m.mode === "selected" ? `Selected records · ${m.sources.filter(s => s.cited).length} of ${m.sources.length} cited` : m.mode === "message" ? "Text only" : `${m.sources.filter(s => s.cited).length} cited`}</span>
-                    <CopyButton value={m.answer} label="Copy" />
-                  </div>
-                )}
+                {m.answer && (() => {
+                  const cited = m.sources.filter((s) => s.cited).length;
+                  return (
+                    <div className="flex items-center justify-between border-t border-line pt-2 text-[11px] text-subtle">
+                      <span>
+                        {m.mode === "local"
+                          ? "Local lookup · No model"
+                          : m.mode === "selected"
+                            ? `Selected records · ${cited} of ${m.sources.length} cited`
+                            : m.mode === "message"
+                              ? "Text only"
+                              : `${cited} cited ${cited === 1 ? "source" : "sources"}`}
+                      </span>
+                      <CopyButton value={m.answer} label="Copy" />
+                    </div>
+                  );
+                })()}
               </Card>
             </div>
           ))}

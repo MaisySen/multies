@@ -692,7 +692,11 @@ async function decideRun(deps: Deps, a: A, r: RunRow, approve: boolean, channelI
   if (channelId && messageId) {
     try {
       const { postMessage } = await import("./suite/chat");
-      await postMessage(deps, a, channelId, { body: r.result!.slice(0, CAP.draftChars) }, { id: messageId });
+      const isExternalForm = r.event_key.startsWith("form_response:");
+      const body = isExternalForm && !r.result!.startsWith("[External form submission]")
+        ? `[External form submission]\n${r.result!}`.slice(0, CAP.draftChars)
+        : r.result!.slice(0, CAP.draftChars);
+      await postMessage(deps, a, channelId, { body, untrusted: isExternalForm }, { id: messageId });
     } catch (error) {
       const [sent] = await deps.db.all(sql`select id from chat_messages where org_id = ${a.orgId} and id = ${messageId}`);
       if (!sent) {
