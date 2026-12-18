@@ -40,7 +40,8 @@ for (const [label, w, h] of [["desktop", 1280, 860], ["phone", 390, 844]] as con
     await connect(page, "linkedin", "linkedin");
     await expect(page.getByText("LinkedIn connected")).toBeVisible();
     // The second door: Connect right on Social, Accounts.
-    await page.getByTestId("connect-facebook").getByRole("button", { name: "Connect Facebook Pages" }).click();
+    await page.getByTestId("connect-facebook").getByRole("link", { name: "Connect Facebook Pages" }).click();
+    await page.getByRole("dialog", { name: "Connect Facebook Pages" }).getByRole("button", { name: "Continue to sign-in" }).click();
     await expect(page).toHaveURL(/\/app\/social\/accounts(\?|$)/);
     await expect(page.getByTestId("social-account-facebook").first()).toBeVisible();
 
