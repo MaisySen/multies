@@ -13,6 +13,7 @@ import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
 import { requireText, useDialogs } from "@/web/components/ui/confirm";
+import { formatLeadPhone } from "./leads/lead-format";
 import { useRemoveCrmRecord } from "./crm-remove";
 import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { Dialog } from "@/web/components/ui/dialog";
@@ -42,7 +43,7 @@ interface Company { id: string; name: string; domain: string | null; contactCoun
 interface ThreadRow { threadId: string; subject: string; lastAt: string; firstAt: string; count: number; lastDirection: "inbound" | "outbound"; snippet: string; messageId: string }
 interface Deal { id: string; title: string; stage: string; value: number; contactId: string | null; companyId: string | null; expectedClose: string | null }
 type TimelineItem = { kind: "thread"; at: string; thread: ThreadRow } | { kind: "task"; at: string; task: Task } | { kind: "deal"; at: string; deal: Deal };
-type DirectoryContact = Contact & { isLead?: boolean };
+type DirectoryContact = Contact & { isLead?: boolean; phoneE164?: string | null };
 interface ContactDetail { contact: DirectoryContact; threads: ThreadRow[]; tasks: Task[]; deals: Deal[]; timeline: TimelineItem[] }
 
 
@@ -70,7 +71,8 @@ export function ContactsPage() {
   // R94: segments, filters, import and companies by hand (CRM_TIMELINE).
   const crm = useCrmTimelineOn();
   const [segment, setSegment] = useState<Segment | null>(null);
-  const [filters, setFilters] = useState<SegFilters>({});
+  const [directoryFilters, setFilters] = useState<SegFilters>({ membership: "contact" });
+  const filters = crmLeadsOn ? directoryFilters : { ...directoryFilters, membership: undefined };
   const [importing, setImporting] = useState(false);
   const [newCompany, setNewCompany] = useState(false);
   const [confirmCleanup, setConfirmCleanup] = useState(false);
@@ -83,6 +85,7 @@ export function ContactsPage() {
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams(filtered && !segment ? filtersQuery(filters, q) : "");
       if (filtered && segment) params.set("segment", segment.id);
+      if (!segment && filters.membership) params.set("membership", filters.membership);
       if (q) params.set("q", q);
       if (pageParam) params.set("offset", String(pageParam));
       return api.get<{ contacts: DirectoryContact[]; total: number }>(`${filtered ? "/crm" : ""}/contacts${params.size ? "?" + params : ""}`);
@@ -95,7 +98,7 @@ export function ContactsPage() {
       total: pages[0].total,
       contacts: Array.from(new Map(pages.flatMap(p => p.contacts.map(c => [c.id, c] as const))).values()),
     }),
-    enabled: tab === "people" && !contactParam,
+    enabled: !!cfg && tab === "people" && !contactParam,
   });
   const cleanup = useQuery({
     queryKey: ["contacts", "cleanup"],
@@ -163,7 +166,7 @@ export function ContactsPage() {
                 <Avatar label={initials(contactName(c).replace(/^\+/, ""))} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2"><span className="truncate text-[14px] font-medium">{contactName(c)}</span>{crmLeadsOn && c.isLead === true && <Badge>Lead</Badge>}</div>
-                  <div className="truncate text-[12.5px] text-muted">{c.name || c.displayName ? c.email || c.phone : c.email && c.phone}{c.company && <> · {c.company.name}</>}</div>
+                  <div className="truncate text-[12.5px] text-muted">{c.name || c.displayName ? c.email || formatLeadPhone(c.phoneE164 || c.phone) : c.email && formatLeadPhone(c.phoneE164 || c.phone)}{c.company && <> · {c.company.name}</>}</div>
                 </div>
                 <div className="hidden text-right text-[12px] text-subtle sm:block">
                   <div>{c.messageCount} {c.messageCount === 1 ? "email" : "emails"}</div>
@@ -240,8 +243,8 @@ export function ContactsPage() {
   );
 }
 
-function contactName(c: Contact) {
-  return c.displayName?.trim() || c.name?.trim() || c.email || c.phone || "Unnamed contact";
+function contactName(c: DirectoryContact) {
+  return c.displayName?.trim() || c.name?.trim() || c.email || formatLeadPhone(c.phoneE164 || c.phone) || "Unnamed contact";
 }
 
 function AddContact({ onClose }: { onClose: () => void }) {
