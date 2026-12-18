@@ -28,7 +28,7 @@ import "@/web/i18n/w2/en-contacts"; // R104B
 
 /* Segments */
 
-export interface SegFilters { source?: string; noCompany?: boolean; hasOpenDeal?: boolean; lastWithinDays?: number; lastOlderThanDays?: number }
+export interface SegFilters { membership?: "lead" | "contact"; source?: string; noCompany?: boolean; hasOpenDeal?: boolean; lastWithinDays?: number; lastOlderThanDays?: number }
 export interface Segment { id: string; name: string; filters: SegFilters; shared: boolean; canEdit: boolean }
 export const hasFilters = (f: SegFilters) => Object.values(f).some((v) => v !== undefined && v !== false && v !== "");
 export function filtersQuery(f: SegFilters, q: string) {
@@ -57,6 +57,25 @@ export function SegmentBar({ segment, setSegment, filters, setFilters }: { segme
       <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1">
         <button type="button" aria-pressed={!segment && !hasFilters(filters)} onClick={() => { setSegment(null); setFilters({}); }}
           className={cn("h-8 shrink-0 rounded-full border px-3 text-[12.5px] max-sm:h-11 max-sm:px-3.5 transition-colors duration-150", !segment && !hasFilters(filters) ? "border-brand/40 bg-brand/10 font-medium" : "border-line text-muted hover:bg-hover hover:text-fg")}>{tr("contacts.everyone")}</button>
+        <Select aria-label="Contact source" data-testid="contact-source-filter" value={active.source ?? ""} onChange={(e) => {
+          setFilters({ ...active, source: e.target.value || undefined });
+          if (segment) setSegment(null);
+        }} className="h-8 w-auto shrink-0 text-[13px] max-sm:h-11">
+          <option value="">All sources</option>
+          <option value="mail">{tr("contacts.from_email")}</option>
+          <option value="manual">{tr("contacts.by_hand")}</option>
+          <option value="import">{tr("contacts.from_a_file")}</option>
+          <option value="agent">Added by an agent</option>
+        </Select>
+        <Select aria-label="Lead membership" value={active.membership ?? ""} onChange={(e) => {
+          const value = e.target.value;
+          setFilters({ ...active, membership: value === "lead" || value === "contact" ? value : undefined });
+          if (segment) setSegment(null);
+        }} className="h-8 w-auto shrink-0 text-[13px] max-sm:h-11">
+          <option value="">All contacts</option>
+          <option value="lead">Leads only</option>
+          <option value="contact">Contacts only</option>
+        </Select>
         {segs.data?.map((s) => (
           <button key={s.id} type="button" aria-pressed={segment?.id === s.id} onClick={() => { setSegment(s); setFilters({}); setShowFilters(false); }}
             className={cn("h-8 shrink-0 rounded-full border px-3 text-[12.5px] max-sm:h-11 max-sm:px-3.5 transition-colors duration-150", segment?.id === s.id ? "border-brand/40 bg-brand/10 font-medium" : "border-line text-muted hover:bg-hover hover:text-fg")}>
@@ -74,11 +93,6 @@ export function SegmentBar({ segment, setSegment, filters, setFilters }: { segme
           <label className="grid gap-1 text-[12px] text-subtle">{tr("contacts.last_email")}
             <Select value={lastId(active)} onChange={(e) => { const l = LAST.find((x) => x.id === e.target.value)!; setFilters({ ...filters, lastWithinDays: l.f.lastWithinDays, lastOlderThanDays: l.f.lastOlderThanDays }); }} className="h-9 w-auto text-[13px]">
               {LAST.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
-            </Select>
-          </label>
-          <label className="grid gap-1 text-[12px] text-subtle">{tr("contacts.added")}
-            <Select value={filters.source ?? ""} onChange={(e) => setFilters({ ...filters, source: e.target.value || undefined })} className="h-9 w-auto text-[13px]">
-              <option value="">{tr("contacts.any_way")}</option><option value="mail">{tr("contacts.from_email")}</option><option value="manual">{tr("contacts.by_hand")}</option><option value="import">{tr("contacts.from_a_file")}</option>
             </Select>
           </label>
           <label className="flex min-h-11 items-center gap-2 text-[13px]"><input type="checkbox" className="h-4 w-4" checked={!!filters.noCompany} onChange={(e) => setFilters({ ...filters, noCompany: e.target.checked || undefined })} />{tr("contacts.no_company")}</label>

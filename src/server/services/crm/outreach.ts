@@ -192,7 +192,7 @@ export async function sendOmnichannelOutreach(
     return {
       duplicate: true,
       outboundId: existing.id,
-      status: existing.status,
+      status: existing.handoffUrl && existing.status === "sent" ? "handoff" : existing.status,
       deliveryMode: existing.handoffUrl ? "handoff" : "api",
       renderedBody: existing.renderedBody,
       handoffUrl: existing.handoffUrl ?? null,
@@ -270,7 +270,7 @@ export async function sendOmnichannelOutreach(
   const outboundId = newId("out");
   const now = deps.now();
 
-  let status: "sent" | "handoff" | "queued" | "failed" = "sent";
+  let status: "sent" | "handoff" | "queued" | "failed" = "failed";
   let deliveryMode: OutreachDeliveryMode = "handoff";
   let recipient = "";
   let handoffUrl: string | null = null;
@@ -346,7 +346,7 @@ export async function sendOmnichannelOutreach(
         // Honest fallback when no WhatsApp Business API channel is connected:
         // never fabricate a fake API message ID; prepare a real wa.me handoff link instead.
         deliveryMode = "handoff";
-        status = "sent";
+        status = "handoff";
         providerRef = null;
         handoffUrl = `https://wa.me/${digits}?text=${encodeURIComponent(renderedBody)}`;
         whatsappHandoffFallback = true;
@@ -424,7 +424,8 @@ export async function sendOmnichannelOutreach(
     createdAt: now,
   });
 
-  if (status !== "failed") {
+  // Starting a handoff or queueing email is not evidence of a first response.
+  if (status === "sent" && deliveryMode === "api") {
     const contactUpdates: Partial<typeof contacts.$inferInsert> = {
       lastContactAt: now,
       updatedAt: now,
@@ -450,7 +451,11 @@ export async function sendOmnichannelOutreach(
       ? `Outreach failed via ${input.channel}`
       : whatsappHandoffFallback
         ? "WhatsApp link prepared"
-        : `Outreach via ${input.channel}`;
+        : status === "handoff"
+          ? `Handoff prepared via ${input.channel}`
+          : status === "queued"
+            ? `Outreach queued via ${input.channel}`
+            : `Outreach sent via ${input.channel}`;
   const timelineSummary =
     status === "failed"
       ? (errorMessage ?? "Message delivery failed.").slice(0, 240)
@@ -463,7 +468,7 @@ export async function sendOmnichannelOutreach(
   await appendContactTimelineEvent(deps, {
     orgId: input.orgId,
     contactId: contact.id,
-    kind: status === "failed" ? "outreach.failed" : "outreach.sent",
+    kind: `outreach.${status}`,
     title: timelineTitle,
     summary: timelineSummary,
     metadata: {

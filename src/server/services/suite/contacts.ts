@@ -3,13 +3,14 @@
  * Every correspondent outside the workspace becomes a contact the first time mail
  * goes either way; work domains become companies. Free mail domains never do.
  */
-import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, not, or, sql } from "drizzle-orm";
 import type { Deps } from "../../context";
 import { aliases, appSettings, companies, contacts, crmEntries, deals, domains, mailboxes, members, messages, tasks } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import { assertWritable, createdBy, iso, scopeOf, parseDate, recordWrite, sortableId, timeline, type SuiteActor } from "./common";
 import { addressNeedle, containsLower, inChunks, inIds } from "../../lib/sql-chunks";
 import { containsAny } from "../../lib/like-search";
+import { canonicalContactSql, leadMembershipSql } from "../crm/lead-membership";
 import { parseAddressList } from "../mail/address-list"; // Wave 3 (M4)
 import { cleanSnippet } from "../mail/mime";
 import { withheldRow, withoutSecrets } from "../agents/platform-mail"; // Round 2 (PR 23)
@@ -235,7 +236,7 @@ async function companyMap(deps: Deps, ids: (string | null)[]) {
 }
 
 /** R94: extra filters for saved segments. Every one is optional, so older callers read exactly as before. */
-export interface ContactSegmentFilters { source?: "mail" | "manual" | "import" | "agent"; noCompany?: boolean; lastWithinDays?: number; lastOlderThanDays?: number; hasOpenDeal?: boolean }
+export interface ContactSegmentFilters { membership?: "lead" | "contact"; source?: "mail" | "manual" | "import" | "agent"; noCompany?: boolean; lastWithinDays?: number; lastOlderThanDays?: number; hasOpenDeal?: boolean }
 export async function listContacts(deps: Deps, orgId: string, q: { q?: string; companyId?: string; limit?: number; offset?: number } & ContactSegmentFilters = {}) {
   await backfillContacts(deps, orgId);
   const conds = [
@@ -246,6 +247,10 @@ export async function listContacts(deps: Deps, orgId: string, q: { q?: string; c
   ];
   if (q.companyId) conds.push(eq(contacts.companyId, q.companyId));
   if (q.source) conds.push(eq(contacts.source, q.source));
+  if (q.membership) {
+    const isLead = leadMembershipSql(orgId);
+    conds.push(q.membership === "lead" ? isLead : not(isLead));
+  }
   if (q.noCompany) conds.push(isNull(contacts.companyId));
   const day = 86_400_000;
   if (q.lastWithinDays) conds.push(sql`${contacts.lastContactAt} >= ${deps.now().getTime() - q.lastWithinDays * day}`);
@@ -256,11 +261,11 @@ export async function listContacts(deps: Deps, orgId: string, q: { q?: string; c
   const offset = Math.max(0, q.offset !== undefined && Number.isFinite(q.offset) ? Math.trunc(q.offset) : 0);
   // One round trip for the page with its companies, and the count beside it.
   const [rows, total] = await Promise.all([
-    deps.db.select({ c: contacts, co: companies }).from(contacts).leftJoin(companies, eq(companies.id, contacts.companyId)).where(and(...conds))
+    deps.db.select({ c: contacts, co: companies, isLead: leadMembershipSql(orgId).mapWith(Boolean) }).from(contacts).leftJoin(companies, eq(companies.id, contacts.companyId)).where(and(...conds))
       .orderBy(sql`${contacts.lastContactAt} desc nulls last`, asc(contacts.email)).limit(limit).offset(offset),
     deps.db.select({ n: sql<number>`count(*)` }).from(contacts).where(and(...conds)).get(),
   ]);
-  return { contacts: rows.map((r) => presentContact(r.c, r.co)), total: Number(total?.n ?? rows.length) };
+  return { contacts: rows.map((r) => ({ ...presentContact(r.c, r.co), isLead: r.isLead })), total: Number(total?.n ?? rows.length) };
 }
 
 export async function contactsByIds(deps: Deps, orgId: string, ids: string[]) {
@@ -306,12 +311,14 @@ export async function contactDetail(deps: Deps, actor: SuiteActor, idOrEmail: st
   const c = await contactRow(deps, actor.orgId, idOrEmail);
   const scope = await scopeOf(deps, actor);
   const { linked, listTasks } = await import("./tasks");
-  const [company, threads, linkedTaskIds, contactDeals, history] = await Promise.all([
+  const [company, threads, linkedTaskIds, contactDeals, history, qualification] = await Promise.all([
     c.companyId ? deps.db.select().from(companies).where(eq(companies.id, c.companyId)).get() : Promise.resolve(undefined),
     c.email ? threadsWith(deps, actor.orgId, c.email, scope) : Promise.resolve([]),
     linked(deps, actor.orgId, "contact", c.id, "task"),
     deps.db.select().from(deals).where(and(eq(deals.orgId, actor.orgId), eq(deals.contactId, c.id), isNull(deals.deletedAt))),
     timeline(deps, actor.orgId, "contact", c.id, 50),
+    deps.db.select({ isLead: leadMembershipSql(actor.orgId).mapWith(Boolean) }).from(contacts)
+      .where(and(eq(contacts.orgId, actor.orgId), eq(contacts.id, c.id))).get(),
   ]);
   const threadIds = threads.map((t) => t.threadId);
   const fromThreads = threadIds.length ? await deps.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.orgId, actor.orgId), inIds(tasks.threadId, threadIds.slice(0, 200)), isNull(tasks.deletedAt))) : [];
@@ -323,7 +330,30 @@ export async function contactDetail(deps: Deps, actor: SuiteActor, idOrEmail: st
     ...all.map((t) => ({ kind: "task" as const, at: t.createdAt, task: t })),
     ...contactDeals.map((d) => ({ kind: "deal" as const, at: d.updatedAt.toISOString(), deal: presentDeal(d) })),
   ].sort((x, y) => (x.at < y.at ? 1 : -1));
-  return { contact: presentContact(c, company ?? null), threads, tasks: all, deals: contactDeals.map(presentDeal), timeline: items, activity: history };
+  return { contact: { ...presentContact(c, company ?? null), isLead: qualification?.isLead ?? false }, threads, tasks: all, deals: contactDeals.map(presentDeal), timeline: items, activity: history };
+}
+
+/** Qualify this record in place without triggering intake, dedupe, assignment or outreach. */
+export async function promoteContactToLead(deps: Deps, actor: SuiteActor, id: string) {
+  assertWritable(actor);
+  if (actor.role === "guest") throw new HttpError(403, "forbidden", "Guests cannot qualify contacts.");
+  const liveContact = and(eq(contacts.orgId, actor.orgId), eq(contacts.id, id), isNull(contacts.deletedAt), canonicalContactSql());
+  const changed = await deps.db.update(contacts).set({
+    leadSource: "manual",
+    version: sql`${contacts.version} + 1`,
+    updatedAt: deps.now(),
+  }).where(and(liveContact, not(leadMembershipSql(actor.orgId))))
+    .returning({ id: contacts.id, version: contacts.version });
+  if (changed.length) {
+    await recordWrite(deps, actor, {
+      entityType: "contact", entityId: id, op: "update", version: changed[0].version,
+      verb: "qualified_as_lead", data: { isLead: true },
+    });
+  } else {
+    const existing = await deps.db.select({ id: contacts.id }).from(contacts).where(liveContact).get();
+    if (!existing) throw notFound("Contact");
+  }
+  return { contactId: id, isLead: true as const };
 }
 
 async function assertOrgMember(deps: Deps, orgId: string, userId: string) {
@@ -413,6 +443,11 @@ export async function mergeContacts(deps: Deps, actor: SuiteActor, input: { prim
   }
   const primary = await contactRow(deps, actor.orgId, input.primaryId);
   const duplicate = await contactRow(deps, actor.orgId, input.duplicateId);
+  // Ordinary directory merging does not move lead activity or assignment history.
+  const qualified = await deps.db.select({ id: contacts.id }).from(contacts).where(and(
+    eq(contacts.orgId, actor.orgId), eq(contacts.id, duplicate.id), leadMembershipSql(actor.orgId),
+  )).get();
+  if (qualified) throw new HttpError(409, "lead_merge_required", "Use lead dedupe to merge a lead and keep its history.");
   const now = deps.now();
 
   const mergedNotes = [primary.notes.trim(), duplicate.notes.trim()].filter(Boolean).join("\n\n");
@@ -577,7 +612,7 @@ async function findAutomatedMailContacts(deps: Deps, orgId: string) {
     deps.db
       .select({ id: contacts.id, name: contacts.name, email: contacts.email, notes: contacts.notes })
       .from(contacts)
-      .where(and(eq(contacts.orgId, orgId), eq(contacts.source, "mail"), isNull(contacts.deletedAt))),
+      .where(and(eq(contacts.orgId, orgId), eq(contacts.source, "mail"), isNull(contacts.deletedAt), not(leadMembershipSql(orgId)))),
     deps.db
       .select({ contactId: deals.contactId })
       .from(deals)
@@ -602,7 +637,7 @@ export async function cleanupAutomatedContacts(deps: Deps, actor: SuiteActor) {
   const now = deps.now();
   const ids = hits.map((r) => r.id);
   await inChunks(ids, (chunk) =>
-    deps.db.update(contacts).set({ deletedAt: now, updatedAt: now }).where(and(eq(contacts.orgId, actor.orgId), inIds(contacts.id, chunk))),
+    deps.db.update(contacts).set({ deletedAt: now, updatedAt: now }).where(and(eq(contacts.orgId, actor.orgId), inIds(contacts.id, chunk), not(leadMembershipSql(actor.orgId)))),
   );
   await recordWrite(deps, actor, {
     entityType: "contact",
