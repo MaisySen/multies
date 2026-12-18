@@ -5,6 +5,7 @@
 import { addEnglish } from "../index";
 
 export const enFiles = {
+  "files.sharing_permission_missing": "Only the owner can share this item.",
   "files.1_upload_a_bill_receipt_or_tax_paper_or_add_one": "1. Upload a bill, receipt or tax paper, or add one from your mail.",
   "files.2_we_read_the_text_and_find_the_dates_amounts_an": "2. We read the text and find the dates, amounts and GST.",
   "files.3_rules_tag_and_file_them_for_you_you_check_and": "3. Rules tag and file them for you. You check and fix anything off.",
@@ -252,6 +253,19 @@ export const enFiles = {
   "files.uploading_name": "Uploading {name}",
   "files.uploading_pct": "Uploading {pct}%",
   "files.uploads_done": "Uploads done",
+  "files.uploads_need_attention": "Uploads need attention",
+  "files.upload_unconfirmed": "Unconfirmed",
+  "files.upload_still_unconfirmed": "Multies couldn’t confirm this upload. Check its status before uploading the file again.",
+  "files.check_upload_status": "Check status",
+  "files.dismiss_upload": "Dismiss",
+  "files.dismiss_upload_for_name": "Dismiss upload for {name}",
+  "files.open_team_settings": "Open Team settings",
+  "files.copy_team_link": "Copy workspace link",
+  "files.team_link_copied": "Link copied. Existing file permissions still apply.",
+  "files.move_named_item": "Move {name}",
+  "files.choose_move_destination": "Choose where to move the selected items.",
+  "files.move_destination": "Destination",
+  "files.you_can_restore_it_from_trash_for_30_days": "You can restore it from Trash for 30 days.",
   "files.use_an_amount_like_120_50": "Use an amount like 120.50.",
   "files.use_this_asset": "Use this asset",
   "files.used": "used",

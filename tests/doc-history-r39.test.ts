@@ -66,16 +66,18 @@ describe("page history (API)", () => {
     await edit(doc.id, "Ship Tuesday");
     tick(60_000);
     await edit(doc.id, "Ship Wednesday");
-    expect((await c.get(`/api/docs/${doc.id}/versions`)).body.versions).toEqual([]); // same person, same session
+    expect((await c.get(`/api/docs/${doc.id}/versions`)).body.versions).toHaveLength(1); // baseline only in the same session
     tick(SESSION_MS);
     await edit(doc.id, "Ship Thursday"); // a new session saves the page as it stood
     const list = (await c.get(`/api/docs/${doc.id}/versions`)).body;
-    expect(list.versions).toHaveLength(1);
+    expect(list.versions).toHaveLength(2);
     expect(list.versions[0]).toMatchObject({ reason: "edit", name: null, words: 2, title: "Launch plan" });
     expect(list.versions[0].author.type).toBe("member");
     expect(list.doc).toMatchObject({ id: doc.id, words: 2 });
     const one = (await c.get(`/api/docs/${doc.id}/versions/${list.versions[0].id}?diff=1`)).body;
     expect(one.version.text).toBe("Ship Wednesday");
+    const baseline = (await c.get(`/api/docs/${doc.id}/versions/${list.versions[1].id}`)).body;
+    expect(baseline.version.text).toBe("Ship Monday");
     expect(one.sinceThen).toEqual({ added: 1, removed: 1, titleChanged: false });
     expect(one.diff).toEqual([{ type: "del", text: "Ship Wednesday" }, { type: "add", text: "Ship Thursday" }]);
   });

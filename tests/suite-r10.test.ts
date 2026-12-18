@@ -254,6 +254,29 @@ describe("repeating tasks", () => {
   });
 });
 
+describe("doc template editor snapshot", () => {
+  beforeEach(setup);
+
+  it("copies the current draft without changing the source and still checks the source workspace", async () => {
+    const source = (await c.post("/api/docs", { title: "Original", text: "Stored body" })).body.doc;
+    const docSnapshot = { title: "Current title", content: { type: "doc", content: [
+      { type: "paragraph", content: [{ type: "text", text: "Fresh draft", marks: [{ type: "bold" }] }] },
+    ] } };
+    const save = await c.post("/api/templates", { kind: "doc", fromDocId: source.id, docSnapshot });
+    expect(save.status).toBe(201);
+    expect(save.body.template.name).toBe("Current title");
+    const used = await c.post(`/api/templates/${save.body.template.id}/use`, {});
+    expect(used.status).toBe(201);
+    const copy = (await c.get(`/api/docs/${used.body.doc.id}`)).body.doc;
+    expect(copy.text).toBe("Fresh draft");
+    expect(copy.content.content[0].content[0].marks).toEqual([{ type: "bold" }]);
+    expect((await c.get(`/api/docs/${source.id}`)).body.doc).toMatchObject({ title: "Original", text: "Stored body" });
+    const other = new Client(ctx.app);
+    await other.signup("other@example.com", "Other Owner", "Other workspace");
+    expect((await other.post("/api/templates", { kind: "doc", fromDocId: source.id, docSnapshot })).status).toBe(404);
+  });
+});
+
 describe("templates", () => {
   beforeEach(setup);
 

@@ -13,9 +13,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { api } from "@/web/lib/api";
+import { ApiError, api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { useDebounced } from "@/web/lib/search";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { useConfig, useMe, useTeam } from "@/web/lib/queries";
 import { officeActionLabel, officeEditPath, officeKindOf } from "@/shared/office-r113/kind"; // R113
 import { cn } from "@/web/lib/cn";
@@ -83,18 +84,31 @@ export function sendFile(url: string, file: Blob, onPct: (n: number) => void): P
     xhr.setRequestHeader("x-multies-upload", "1");
     xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onPct(Math.round((e.loaded / e.total) * 100)); };
-    xhr.onerror = () => reject(new Error("Couldn't reach Multies. Check your connection and try again."));
+    xhr.onerror = () => reject(new UploadError("Couldn't reach Multies. Check your connection and try again.", true));
     xhr.onload = () => {
       let body: { error?: { message?: string } } | null = null;
       try { body = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
       if (xhr.status >= 200 && xhr.status < 300) resolve(body);
-      else reject(new Error(body?.error?.message ?? "That upload didn't work. Try again."));
+      else reject(new UploadError(body?.error?.message ?? "That upload didn't work. Try again.", xhr.status >= 500));
     };
     xhr.send(file);
   });
 }
 
-interface Upload { id: number; name: string; pct: number; error?: string; done?: boolean }
+class UploadError extends Error {
+  constructor(message: string, readonly uncertain: boolean) { super(message); }
+}
+
+interface Upload { id: string; name: string; pct: number; error?: string; done?: boolean; itemId?: string; unconfirmed?: boolean; checking?: boolean }
+
+async function findUploadReceipt(id: string, wait = false) {
+  for (let attempt = 0; attempt < (wait ? 3 : 1); attempt++) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, attempt * 600));
+    try { return (await api.get<{ item: DriveItem }>(`/drive/uploads/${id}`)).item; }
+    catch (e) { if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 404) break; }
+  }
+  return null;
+}
 
 export function DrivePage({ attachments, mailOn, docsOn = false }: { attachments: ReactNode; mailOn: boolean; docsOn?: boolean }) {
   const [params, setParams] = useSearchParams();
@@ -115,7 +129,7 @@ export function DrivePage({ attachments, mailOn, docsOn = false }: { attachments
   const [dragging, setDragging] = useState(false);
   const [newFolder, setNewFolder] = useState(false);
   const [renaming, setRenaming] = useState<DriveItem | null>(null);
-  const [moving, setMoving] = useState<string[] | null>(null);
+  const [moving, setMoving] = useState<DriveItem[] | null>(null);
   const [trashing, setTrashing] = useState<DriveItem[] | null>(null);
   const [deleting, setDeleting] = useState<DriveItem[] | null>(null);
   const [sharing, setSharing] = useState<string | null>(null);
@@ -160,19 +174,24 @@ export function DrivePage({ attachments, mailOn, docsOn = false }: { attachments
   const upload = useCallback(async (files: File[], into?: string | null) => {
     if (!canAdd && !into) { toast.error(view === "brand" ? tr("files.only_admins_can_add_to_the_brand_library") : tr("files.you_can_t_add_files_here")); return; }
     for (const file of files) {
-      const id = Date.now() + Math.random(); // nosemgrep: ajinabraham.njsscan.crypto.crypto_node.node_insecure_random_generator (a key for an upload row on screen)
+      const id = crypto.randomUUID();
       if (file.size > DRIVE_LIMITS.fileBytes) { setUploads((u) => [...u, { id, name: file.name, pct: 0, error: `Bigger than ${Math.round(DRIVE_LIMITS.fileBytes / (1024 * 1024))} MB` }]); continue; }
       setUploads((u) => [...u, { id, name: file.name, pct: 0 }]);
-      const qs = new URLSearchParams({ space: SPACE_FOR[view as DriveView] ?? "team", name: file.name });
+      const qs = new URLSearchParams({ space: SPACE_FOR[view as DriveView] ?? "team", name: file.name, receipt: id });
       const parent = into ?? folderId;
       if (parent) qs.set("parent", parent);
       try {
         const r = await sendFile(`/api/drive/upload?${qs}`, file, (pct) => setUploads((u) => u.map((x) => (x.id === id ? { ...x, pct } : x))));
-        const name = (r as { item?: DriveItem })?.item?.name;
-        setUploads((u) => u.map((x) => (x.id === id ? { ...x, pct: 100, done: true, name: name ?? x.name } : x)));
-        if (name && name !== file.name) toast(tr("files.saved_as_name_a_file_with_that_name_is_already_h", { name }));
+        const item = (r as { item?: DriveItem })?.item;
+        if (!item) throw new UploadError("Multies did not return an upload receipt.", true);
+        setUploads((u) => u.map((x) => (x.id === id ? { ...x, pct: 100, done: true, name: item.name, itemId: item.id } : x)));
+        if (item.name !== file.name) toast(tr("files.saved_as_name_a_file_with_that_name_is_already_h", { name: item.name }));
       } catch (e) {
-        setUploads((u) => u.map((x) => (x.id === id ? { ...x, error: (e as Error).message } : x)));
+        const unconfirmed = e instanceof UploadError && e.uncertain;
+        const item = unconfirmed ? await findUploadReceipt(id, true) : null;
+        setUploads((u) => u.map((x) => x.id !== id ? x : item
+          ? { ...x, pct: 100, done: true, name: item.name, itemId: item.id }
+          : { ...x, unconfirmed, error: (e as Error).message }));
       }
     }
     refresh();
@@ -180,9 +199,26 @@ export function DrivePage({ attachments, mailOn, docsOn = false }: { attachments
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canAdd, view, folderId]);
 
+  const checkUpload = async (id: string) => {
+    setUploads((u) => u.map((x) => x.id === id ? { ...x, checking: true } : x));
+    const item = await findUploadReceipt(id);
+    setUploads((u) => u.map((x) => x.id !== id ? x : item
+      ? { id, name: item.name, itemId: item.id, done: true, pct: 100 }
+      : { ...x, checking: false }));
+    if (item) refresh();
+    else toast.info(tr("files.upload_still_unconfirmed"));
+  };
+
   const act = useMutation({
     mutationFn: async ({ path, body }: { path: string; body: unknown; ok?: string }) => api.post(path, body),
-    onSuccess: (_r, v) => { if (v.ok) toast.success(v.ok); setSelected(new Set()); refresh(); },
+    onSuccess: (_r, v) => {
+      if (v.path === "/drive/trash" || v.path === "/drive/delete") {
+        const removed = new Set((v.body as { ids: string[] }).ids);
+        setUploads((u) => u.filter((x) => !x.itemId || !removed.has(x.itemId)));
+      }
+      if (v.ok) toast.success(v.ok);
+      setSelected(new Set()); refresh();
+    },
     onError: (e) => showError(e),
   });
   const star = (ids: string[], on: boolean) => act.mutate({ path: "/drive/star", body: { ids, on }, ok: on ? "Starred" : "Removed from starred" });
@@ -314,9 +350,9 @@ export function DrivePage({ attachments, mailOn, docsOn = false }: { attachments
             ) : (
               <ul ref={listRef} className={cn(layout === "grid" ? "grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 lg:grid-cols-4" : "divide-y divide-line")} data-testid="drive-list" aria-label={title}>
                 {items.map((it) => (
-                  <DriveRow key={it.id} it={it} layout={layout} view={view} selected={selected.has(it.id)} anySelected={selected.size > 0}
+                  <DriveRow key={it.id} it={it} layout={layout} view={view} selected={selected.has(it.id)}
                     onToggle={() => toggle(it.id)} onOpen={() => openItem(it)} onStar={() => star([it.id], !it.starred)}
-                    onRename={() => setRenaming(it)} onMove={() => setMoving([it.id])} onShare={() => setSharing(it.id)} onTrash={() => setTrashing([it])}
+                    onRename={() => setRenaming(it)} onMove={() => setMoving([it])} onShare={() => setSharing(it.id)} onTrash={() => setTrashing([it])}
                     onRestore={() => restore([it.id])} onDelete={() => setDeleting([it])} onZip={() => void zip([it.id], it.name)}
                     onDropInto={it.kind === "folder" && it.canEdit && view !== "trash" ? moveDrop(it.id) : undefined}
                     dragIds={() => (selected.has(it.id) ? [...selected] : [it.id])} listRef={listRef} />
@@ -340,7 +376,7 @@ export function DrivePage({ attachments, mailOn, docsOn = false }: { attachments
                   <Button size="sm" variant="secondary" onClick={() => restore([...selected])}><IconUndo className="h-4 w-4" />{tr("files.restore")}</Button>
                   <Button size="sm" variant="danger" onClick={() => setDeleting(selItems)}><IconTrash className="h-4 w-4" />{tr("mail.delete_forever")}</Button>
                 </>) : (<>
-                  {selItems.every((i) => i.canEdit) && <Button size="sm" variant="secondary" onClick={() => setMoving([...selected])}><IconMove className="h-4 w-4" />{tr("files.move")}</Button>}
+                  {selItems.every((i) => i.canEdit) && <Button size="sm" variant="secondary" onClick={() => setMoving(selItems)}><IconMove className="h-4 w-4" />{tr("files.move")}</Button>}
                   <Button size="sm" variant="secondary" onClick={() => void zip([...selected], first?.folder?.name ?? "Files")} data-testid="drive-bulk-zip"><IconDownload className="h-4 w-4" />{tr("files.download_zip")}</Button>
                   <Button size="sm" variant="secondary" onClick={() => star([...selected], !selItems.every((i) => i.starred))}><IconStar className="h-4 w-4" />{selItems.every((i) => i.starred) ? tr("files.unstar") : tr("files.star")}</Button>
                   {selItems.every((i) => i.canEdit) && <Button size="sm" variant="danger" onClick={() => setTrashing(selItems)}><IconTrash className="h-4 w-4" />{tr("files.move_to_trash")}</Button>}
@@ -353,7 +389,7 @@ export function DrivePage({ attachments, mailOn, docsOn = false }: { attachments
         </div>
       </div>
 
-      {uploads.length > 0 && <UploadTray uploads={uploads} onClose={() => setUploads([])} />}
+      {uploads.length > 0 && <UploadTray uploads={uploads} onClose={() => setUploads([])} onCheck={(id) => void checkUpload(id)} onDismiss={(id) => setUploads((u) => u.filter((x) => x.id !== id))} />}
       {previewOpen && <PreviewPanel id={openId} trashed={view === "trash"} onClose={() => go({ open: null })} onShare={() => setSharing(openId)} isAdmin={isAdmin} onChanged={refresh} />}
       <PromptDialog open={newFolder} onClose={() => setNewFolder(false)} title={tr("files.new_folder")} label={tr("files.folder_name")} confirmLabel={tr("common.create")} placeholder={tr("files.untitled_folder")}
         validate={(v) => (v.trim() ? null : "Give the folder a name.")}
@@ -362,12 +398,12 @@ export function DrivePage({ attachments, mailOn, docsOn = false }: { attachments
         validate={(v) => (v.trim() ? null : "Give it a name.")}
         onSubmit={(name) => { const it = renaming; setRenaming(null); if (it) void api.patch(`/drive/items/${it.id}`, { name }).then(() => { toast.success("Renamed"); refresh(); }, showError); }} />
       <ConfirmDialog open={!!trashing} onClose={() => setTrashing(null)} title={trashing?.length === 1 ? tr("files.move_name_to_the_trash", { name: trashing[0].name }) : `Move ${trashing?.length ?? 0} items to the trash?`}
-        description={tr("files.you_can_restore_them_from_trash_for_30_days")} confirmLabel={tr("files.move_to_trash")}
+        description={tr(trashing?.length === 1 ? "files.you_can_restore_it_from_trash_for_30_days" : "files.you_can_restore_them_from_trash_for_30_days")} confirmLabel={tr("files.move_to_trash")}
         onConfirm={() => { const t = trashing ?? []; setTrashing(null); act.mutate({ path: "/drive/trash", body: { ids: t.map((x) => x.id) }, ok: t.length === 1 ? "Moved to trash" : `${formatCount(t.length)} items moved to trash` }); }} />
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} title={deleting?.length === 1 ? tr("files.delete_name_forever", { name: deleting[0].name }) : `Delete ${deleting?.length ?? 0} items forever?`}
         description={tr("files.this_can_t_be_undone_every_version_goes_too")} confirmLabel={tr("mail.delete_forever")}
         onConfirm={() => { const t = deleting ?? []; setDeleting(null); act.mutate({ path: "/drive/delete", body: { ids: t.map((x) => x.id) }, ok: "Deleted forever" }); }} />
-      {moving && <MoveDialog ids={moving} startSpace={space} isAdmin={isAdmin} onClose={() => setMoving(null)} onMove={(parentId, sp) => { const ids = moving; setMoving(null); act.mutate({ path: "/drive/move", body: { ids, parentId, space: sp }, ok: ids.length === 1 ? "Moved" : `${formatCount(ids.length)} items moved` }); }} />}
+      {moving && <MoveDialog items={moving} startSpace={moving[0]?.space ?? space} isAdmin={isAdmin} onClose={() => setMoving(null)} onMove={(parentId, sp) => { const ids = moving.map((item) => item.id); setMoving(null); act.mutate({ path: "/drive/move", body: { ids, parentId, space: sp }, ok: ids.length === 1 ? "Moved" : `${formatCount(ids.length)} items moved` }); }} />}
       {sharing && <ShareDialog id={sharing} onClose={() => setSharing(null)} onSaved={refresh} />}
     </div>
   );
@@ -422,7 +458,7 @@ function DriveEmpty({ view, q, tag, inFolder, canAdd, isAdmin, onUpload, onFolde
     starred: [<IconStar key="i" />, "No starred files", "Star the files you open often to find them here."],
     recent: [<IconClock key="i" />, "Nothing recent", "Files you and your team change show up here."],
     trash: [<IconTrash key="i" />, "Trash is empty", "Things you move to the trash wait here for 30 days."],
-    brand: [<IconPalette key="i" />, inFolder ? "This folder is empty" : "Your brand library", isAdmin ? "Add logos, colours and templates so everyone uses the right ones. Tag them to make them easy to find." : "An admin can add logos, colours and templates here for everyone."],
+    brand: [<IconPalette key="i" />, inFolder ? "This folder is empty" : "Your brand library", isAdmin ? "Add logos, colours and templates so everyone uses the right ones. After uploading, open a file and use Details to add tags." : "An admin can add logos, colours and templates here for everyone."],
   };
   const [icon, title, body] = map[view] ?? map.team!;
   return <EmptyState icon={icon} title={title} body={body} action={actions} />;
@@ -435,8 +471,8 @@ function Thumb({ it, big }: { it: DriveItem; big?: boolean }) {
   return <span className={cn("grid shrink-0 place-items-center rounded-lg bg-fill text-muted", big ? "aspect-[4/3] w-full" : "h-8 w-8")}>{iconFor(it, big ? "h-7 w-7" : "h-4 w-4")}</span>;
 }
 
-function DriveRow({ it, layout, view, selected, anySelected, onToggle, onOpen, onStar, onRename, onMove, onShare, onTrash, onRestore, onDelete, onZip, onDropInto, dragIds, listRef }: {
-  it: DriveItem; layout: "list" | "grid"; view: View; selected: boolean; anySelected: boolean; onToggle: () => void; onOpen: () => void; onStar: () => void; onRename: () => void; onMove: () => void;
+function DriveRow({ it, layout, view, selected, onToggle, onOpen, onStar, onRename, onMove, onShare, onTrash, onRestore, onDelete, onZip, onDropInto, dragIds, listRef }: {
+  it: DriveItem; layout: "list" | "grid"; view: View; selected: boolean; onToggle: () => void; onOpen: () => void; onStar: () => void; onRename: () => void; onMove: () => void;
   onShare: () => void; onTrash: () => void; onRestore: () => void; onDelete: () => void; onZip: () => void; onDropInto?: (e: DragEvent) => void; dragIds: () => string[]; listRef: React.RefObject<HTMLUListElement | null>;
 }) {
   const [over, setOver] = useState(false);
@@ -469,12 +505,13 @@ function DriveRow({ it, layout, view, selected, anySelected, onToggle, onOpen, o
         {it.canEdit && <MenuItem icon={<IconPencilLine className="h-4 w-4" />} onSelect={onRename} hint="F2">{tr("files.rename")}</MenuItem>}
         {it.canEdit && <MenuItem icon={<IconMove className="h-4 w-4" />} onSelect={onMove}>{tr("mail.move_to")}</MenuItem>}
         {it.space === "private" && it.canDelete && <MenuItem icon={<IconShare className="h-4 w-4" />} onSelect={onShare}>{tr("tasks.share")}</MenuItem>}
+        {it.space === "team" && <MenuItem icon={<IconShare className="h-4 w-4" />} onSelect={() => { void copyTeamFileLink(it); }}>{tr("files.copy_team_link")}</MenuItem>}
         {it.canEdit && <MenuItem danger icon={<IconTrash className="h-4 w-4" />} onSelect={onTrash} hint={tr("files.del")}>{tr("files.move_to_trash")}</MenuItem>}
       </>)}
     </Menu>
   );
   const check = (
-    <label className={cn("grid shrink-0 cursor-pointer place-items-center max-sm:h-11 max-sm:w-8", !selected && !anySelected && "md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100")}>
+    <label className="grid shrink-0 cursor-pointer place-items-center max-sm:h-11 max-sm:w-8">
       <input type="checkbox" checked={selected} onChange={onToggle} aria-label={tr("files.select_name", { name: it.name })} className="h-4 w-4 accent-[var(--color-brand,currentColor)]" />
     </label>
   );
@@ -489,7 +526,7 @@ function DriveRow({ it, layout, view, selected, anySelected, onToggle, onOpen, o
   } : {};
   const starBtn = !trash && (
     <button type="button" onClick={onStar} aria-label={it.starred ? tr("files.remove_star_from_name", { name: it.name }) : tr("files.star_name", { name: it.name })} aria-pressed={it.starred}
-      className={cn("grid h-8 w-8 place-items-center rounded-lg hover:bg-hover max-sm:h-11 max-sm:w-11", it.starred ? "text-warn" : "text-subtle md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100")}>
+      className={cn("grid h-8 w-8 place-items-center rounded-lg hover:bg-hover max-sm:h-11 max-sm:w-11", it.starred ? "text-warn" : "text-subtle")}>
       <IconStar className="h-4 w-4" filled={it.starred} />
     </button>
   );
@@ -504,6 +541,7 @@ function DriveRow({ it, layout, view, selected, anySelected, onToggle, onOpen, o
             <button type="button" onClick={onOpen} className="line-clamp-2 block w-full break-words text-left text-[13px] font-medium text-fg hover:underline" title={it.name}>{it.name}</button>
             <p className="truncate text-xs text-subtle">{it.tags.length ? it.tags.join(", ") : meta}</p>
           </div>
+          {starBtn}
           {menu}
         </div>
       </li>
@@ -528,12 +566,19 @@ function DriveRow({ it, layout, view, selected, anySelected, onToggle, onOpen, o
   );
 }
 
-function UploadTray({ uploads, onClose }: { uploads: Upload[]; onClose: () => void }) {
+async function copyTeamFileLink(it: DriveItem) {
+  const url = new URL("/app/files", window.location.origin);
+  url.searchParams.set("view", "team");
+  url.searchParams.set(it.kind === "folder" ? "in" : "open", it.id);
+  try { await navigator.clipboard.writeText(url.href); toast.success(tr("files.team_link_copied")); } catch { toast.error(tr("files.couldn_t_copy_the_link")); }
+}
+
+function UploadTray({ uploads, onClose, onCheck, onDismiss }: { uploads: Upload[]; onClose: () => void; onCheck: (id: string) => void; onDismiss: (id: string) => void }) {
   const left = uploads.filter((u) => !u.done && !u.error).length;
   return (
     <div className="fixed bottom-4 right-4 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-surface shadow-lg max-md:bottom-20" role="status" aria-live="polite" data-testid="drive-uploads">
       <div className="flex items-center justify-between border-b border-line px-3 py-2">
-        <span className="text-[13px] font-medium">{left ? `Uploading ${left} ${left === 1 ? "file" : "files"}` : tr("files.uploads_done")}</span>
+        <span className="text-[13px] font-medium">{left ? `Uploading ${left} ${left === 1 ? "file" : "files"}` : uploads.some((u) => u.error) ? tr("files.uploads_need_attention") : tr("files.uploads_done")}</span>
         <button type="button" onClick={onClose} aria-label={tr("files.close_uploads")} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-hover max-sm:h-11 max-sm:w-11"><IconClose className="h-4 w-4" /></button>
       </div>
       <ul className="max-h-60 overflow-y-auto">
@@ -541,9 +586,15 @@ function UploadTray({ uploads, onClose }: { uploads: Upload[]; onClose: () => vo
           <li key={u.id} className="px-3 py-2">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="truncate">{u.name}</span>
-              <span className={cn("shrink-0", u.error ? "text-bad" : "text-subtle")}>{u.error ? tr("files.failed") : u.done ? <IconCheck className="h-3.5 w-3.5 text-good" /> : `${u.pct}%`}</span>
+              <span className={cn("shrink-0", u.unconfirmed ? "text-warn" : u.error ? "text-bad" : "text-subtle")}>{u.unconfirmed ? tr("files.upload_unconfirmed") : u.error ? tr("files.failed") : u.done ? <IconCheck aria-label={tr("common.saved")} className="h-3.5 w-3.5 text-good" /> : `${u.pct}%`}</span>
             </div>
-            {u.error ? <p className="mt-0.5 text-xs text-bad">{u.error}</p> : !u.done && <div className="mt-1 h-1 overflow-hidden rounded-full bg-fill"><div className="h-full bg-brand transition-[width] duration-150" style={{ width: `${u.pct}%` }} /></div>}
+            {u.error ? <>
+              <p className={cn("mt-0.5 text-xs", u.unconfirmed ? "text-muted" : "text-bad")}>{u.unconfirmed ? tr("files.upload_still_unconfirmed") : u.error}</p>
+              <div className="mt-1 flex justify-end gap-2">
+                {u.unconfirmed && <Button size="sm" variant="ghost" disabled={u.checking} onClick={() => onCheck(u.id)}>{tr("files.check_upload_status")}</Button>}
+                <Button size="sm" variant="ghost" onClick={() => onDismiss(u.id)} aria-label={tr("files.dismiss_upload_for_name", { name: u.name })}>{tr("files.dismiss_upload")}</Button>
+              </div>
+            </> : !u.done && <div className="mt-1 h-1 overflow-hidden rounded-full bg-fill"><div className="h-full bg-brand transition-[width] duration-150" style={{ width: `${u.pct}%` }} /></div>}
           </li>
         ))}
       </ul>
@@ -625,6 +676,7 @@ function PreviewPanel({ id, trashed, onClose, onShare, isAdmin, onChanged }: { i
           {it && <span className="text-muted">{iconFor(it)}</span>}
           <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold" title={it?.name}>{it?.name ?? tr("files.loading")}</h2>
           {it && it.kind === "file" && <a href={contentUrl(it.id)} aria-label={tr("files.download_name", { name: it.name })} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-muted hover:bg-hover hover:text-fg max-sm:min-h-11" data-testid="drive-download"><IconDownload className="h-4 w-4" /><span className="max-sm:hidden">{tr("files.download")}</span></a>}
+          {it?.space === "team" && !trashed && <Button size="sm" variant="ghost" onClick={() => { void copyTeamFileLink(it); }} aria-label={tr("files.copy_team_link")}><IconShare className="h-4 w-4" /></Button>}
           {detail.data?.canShare && !trashed && <Button size="sm" variant="ghost" onClick={onShare} aria-label={tr("tasks.share")}><IconShare className="h-4 w-4" /><span className="max-sm:hidden">{tr("tasks.share")}</span></Button>}
           <button type="button" onClick={onClose} aria-label={tr("files.close_preview")} className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-hover max-sm:h-11 max-sm:w-11"><IconClose className="h-4 w-4" /></button>
         </div>
@@ -821,28 +873,28 @@ function Details({ d, onSaved }: { d: DriveDetail; onSaved: () => void }) {
   );
 }
 
-function MoveDialog({ ids, startSpace, isAdmin, onClose, onMove }: { ids: string[]; startSpace: DriveSpace; isAdmin: boolean; onClose: () => void; onMove: (parentId: string | null, space: DriveSpace) => void }) {
+function MoveDialog({ items, startSpace, isAdmin, onClose, onMove }: { items: DriveItem[]; startSpace: DriveSpace; isAdmin: boolean; onClose: () => void; onMove: (parentId: string | null, space: DriveSpace) => void }) {
   const [space, setSpace] = useState<DriveSpace>(startSpace);
   const [at, setAt] = useState<string | null>(null);
   const view: DriveView = space === "team" ? "team" : space === "private" ? "mine" : "brand";
   const q = useQuery({ queryKey: ["drive", "move", view, at ?? ""], queryFn: () => api.get<DriveList>(`/drive/list?view=${view}${at ? `&folder=${encodeURIComponent(at)}` : ""}`) });
-  const folders = (q.data?.items ?? []).filter((i) => i.kind === "folder" && !ids.includes(i.id));
+  const folders = (q.data?.items ?? []).filter((i) => i.kind === "folder" && !items.some(({ id }) => id === i.id));
   const canHere = !!q.data?.canAdd || (!!q.data?.folder?.canEdit);
   const spaces: DriveSpace[] = isAdmin ? ["team", "private", "brand"] : ["team", "private"];
   return (
-    <Dialog open onClose={onClose} title={ids.length === 1 ? tr("mail.move_to") : tr("files.move_length_items_to", { length: formatCount(ids.length) })}
+    <Dialog open onClose={onClose} title={items.length === 1 ? tr("files.move_named_item", { name: items[0].name }) : tr("files.move_length_items_to", { length: formatCount(items.length) })} description={tr("files.choose_move_destination")}
       footer={<><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => onMove(at, space)} disabled={!canHere} data-testid="drive-move-here">{tr("files.move_here")}</Button></>}>
       <div className="mb-3 flex gap-1.5">
         {spaces.map((s) => <TagChip key={s} active={space === s} onClick={() => { setSpace(s); setAt(null); }}>{s === "team" ? tr("files.team_files") : s === "private" ? tr("files.my_files") : tr("files.brand_library")}</TagChip>)}
       </div>
-      <div className="mb-2 flex flex-wrap items-center gap-1 text-[13px]">
+      <nav aria-label={tr("files.move_destination")} className="mb-2 flex flex-wrap items-center gap-1 text-[13px]">
         {(q.data?.path ?? []).map((c, i, arr) => (
           <span key={c.id ?? "root"} className="flex items-center gap-1">
             {i > 0 && <IconChevronRight className="h-3 w-3 text-subtle" />}
             {i === arr.length - 1 ? <span className="font-medium">{c.name}</span> : <button type="button" className="text-muted hover:text-fg hover:underline max-sm:min-h-11" onClick={() => setAt(c.id)}>{c.name}</button>}
           </span>
         ))}
-      </div>
+      </nav>
       <ul className="max-h-72 divide-y divide-line overflow-y-auto rounded-xl border border-line" data-testid="drive-move-folders">
         {q.isPending ? <li className="p-3"><Skeleton className="h-6 w-full" /></li> : folders.length === 0 ? <li className="px-3 py-6 text-center text-[13px] text-subtle">{tr("files.no_folders_here")}</li> : folders.map((f) => (
           <li key={f.id}><button type="button" onClick={() => setAt(f.id)} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-[13px] hover:bg-hover max-sm:min-h-11"><IconFolder className="h-4 w-4 text-subtle" /><span className="truncate">{f.name}</span><IconChevronRight className="ml-auto h-3.5 w-3.5 text-subtle" /></button></li>
@@ -859,6 +911,9 @@ function ShareDialog({ id, onClose, onSaved }: { id: string; onClose: () => void
   const d = useQuery({ queryKey: ["drive", "item", id], queryFn: () => api.get<DriveDetail>(`/drive/items/${encodeURIComponent(id)}`) });
   const [roles, setRoles] = useState<Record<string, DriveRole | "">>({});
   useEffect(() => { if (d.data) setRoles(Object.fromEntries(d.data.shares.map((s) => [s.userId, s.role]))); }, [d.data]);
+  const pending = team.isPending || d.isPending || me.isPending;
+  const failed = team.isError || d.isError || me.isError;
+  const canShare = !!d.data?.canShare;
   const people = (team.data?.members ?? []).filter((m) => m.kind === "human" && m.userId !== me.data?.user.id);
   const save = useMutation({
     mutationFn: () => api.put(`/drive/items/${encodeURIComponent(id)}/shares`, { shares: Object.entries(roles).filter(([, r]) => r).map(([userId, role]) => ({ userId, role })) }),
@@ -867,8 +922,13 @@ function ShareDialog({ id, onClose, onSaved }: { id: string; onClose: () => void
   });
   return (
     <Dialog open onClose={onClose} title={d.data ? tr("files.share_name", { name: d.data.item.name }) : tr("tasks.share")} description={tr("files.teammates_you_add_see_it_under_shared_with_me_a")}
-      footer={<><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => save.mutate()} disabled={save.isPending || !d.data} data-testid="drive-share-save">{tr("common.save")}</Button></>}>
-      {team.isPending || d.isPending ? <Skeleton className="h-24 w-full" /> : people.length === 0 ? <p className="text-[13px] text-muted">{tr("files.invite_teammates_first_then_share_with_them_here")}</p> : (
+      footer={<><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button onClick={() => save.mutate()} disabled={save.isPending || pending || failed || !canShare || !people.length} data-testid="drive-share-save">{tr("common.save")}</Button></>}>
+      {failed ? <LoadFailure error={d.error ?? team.error ?? me.error} onRetry={() => Promise.all([
+        team.isError && team.refetch(), d.isError && d.refetch(), me.isError && me.refetch(),
+      ])} /> : pending ? <Skeleton className="h-24 w-full" /> : !canShare ? <p role="alert" className="text-[13px] text-muted">{tr("files.sharing_permission_missing")}</p> : people.length === 0 ? <div className="space-y-2 text-[13px] text-muted">
+        <p>{tr("files.invite_teammates_first_then_share_with_them_here")}</p>
+        {(me.data?.organization?.role === "admin" || me.data?.organization?.role === "owner") && <Link to="/app/settings/team" onClick={onClose} className="inline-flex min-h-10 items-center text-brand-hover underline">{tr("files.open_team_settings")}</Link>}
+      </div> : (
         <ul className="max-h-80 divide-y divide-line overflow-y-auto rounded-xl border border-line" data-testid="drive-share-list">
           {people.map((p) => (
             <li key={p.userId} className="flex items-center gap-3 px-3 py-2">

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api } from "@/web/lib/api";
+import { api, ApiError } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
@@ -21,7 +21,7 @@ import { LoadError } from "@/web/components/load-error-t1g";
 import { tr } from "@/web/i18n"; // R104B
 import "@/web/i18n/w2/en-docs"; // R104B
 
-interface SavedLink { id: string; url: string; title: string; description: string; site: string; tags: string[]; note: string; docId: string | null; createdAt: string; canRemove: boolean }
+interface SavedLink { id: string; url: string; title: string; description: string; site: string; tags: string[]; note: string; docId: string | null; docUnavailable?: boolean; createdAt: string; canRemove: boolean }
 interface DocSummary { id: string; title: string }
 
 const KEY = ["docs-links-r103"];
@@ -48,23 +48,28 @@ function SaveDialog({ mode, open, onClose, initialUrl }: { mode: "page" | "link"
   const [note, setNote] = useState("");
   const [parentId, setParentId] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; canSaveLink: boolean } | null>(null);
   const docs = useQuery({ queryKey: ["docs", ""], queryFn: async () => (await api.get<{ docs: DocSummary[] }>("/docs")).docs, enabled: open && mode === "page" });
   useEffect(() => { if (open) { setUrl(initialUrl ?? ""); setTags(""); setNote(""); setParentId(""); setError(null); } }, [open, initialUrl]);
-  const submit = async () => {
+  const submit = async (saveMode = mode) => {
     setBusy(true); setError(null);
     try {
-      if (mode === "page") {
+      if (saveMode === "page") {
         const r = await api.post<{ doc: { id: string; title: string } }>("/docs-plus/clip", { url, tags: normalizeTags(tags), parentId: parentId || null });
+        void qc.invalidateQueries({ queryKey: ["docs"] });
+        void qc.invalidateQueries({ queryKey: ["doc-tree"] });
         toast.success(tr("docs.saved_title_as_a_doc", { title: r.doc.title }), { action: { label: tr("tours.open"), onClick: () => navigate(`/app/docs/${r.doc.id}`) } });
       } else {
-        const r = await api.post<{ existing: boolean }>("/docs-plus/links", { url, tags: normalizeTags(tags), note });
+        const r = await api.post<{ existing: boolean }>("/docs-plus/links", { url, tags: normalizeTags(tags), note, ...(mode === "page" ? { skipPreview: true } : {}) });
         toast.success(r.existing ? tr("docs.already_in_the_library_tags_added") : tr("docs.link_saved"));
       }
       void qc.invalidateQueries({ queryKey: KEY });
       void qc.invalidateQueries({ queryKey: ["docs-links-tags-r103"] });
       onClose();
-    } catch (e) { setError((e as Error).message || "That did not work. Try again."); } finally { setBusy(false); }
+    } catch (e) {
+      const knownClipFailure = e instanceof ApiError && (e.status === 522 || ["dns_failed", "timeout", "too_large", "not_html", "http_error", "too_many_redirects", "fetch_failed", "no_text"].includes(e.code));
+      setError({ message: (e as Error).message || "That did not work. Try again.", canSaveLink: saveMode === "page" && knownClipFailure });
+    } finally { setBusy(false); }
   };
   const valid = url.trim().length > 3;
   return (
@@ -74,7 +79,7 @@ function SaveDialog({ mode, open, onClose, initialUrl }: { mode: "page" | "link"
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (valid && !busy) void submit(); }}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); if (valid && !busy) void submit(); } }}>
         <label className="block text-[13px] font-medium">{tr("docs.web_address")}
-          <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/article" inputMode="url" autoFocus className="mt-1" data-testid="save-link-url" aria-invalid={!!error} aria-describedby={error ? "save-link-error" : undefined} />
+          <Input value={url} onChange={(e) => { setUrl(e.target.value); setError(null); }} placeholder="https://example.com/article" inputMode="url" autoFocus className="mt-1" data-testid="save-link-url" aria-invalid={!!error} aria-describedby={error ? "save-link-error" : undefined} />
         </label>
         {mode === "page" && (
           <label className="block text-[13px] font-medium">{tr("docs.save_into")}
@@ -89,7 +94,10 @@ function SaveDialog({ mode, open, onClose, initialUrl }: { mode: "page" | "link"
           <span className="mt-1 block text-[12px] font-normal text-subtle">{tr("docs.separate_tags_with_commas")}</span>
         </label>
         {mode === "link" && <label className="block text-[13px] font-medium">{tr("docs.note")}<Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={2000} className="mt-1" /></label>}
-        {error && <p id="save-link-error" role="alert" className="text-[13px] text-[color:var(--danger,#c0362c)]">{error}</p>}
+        {error && <div className="space-y-2">
+          <p id="save-link-error" role="alert" className="text-[13px] text-[color:var(--danger,#c0362c)]">{error.message}</p>
+          {error.canSaveLink && <Button variant="secondary" onClick={() => void submit("link")} disabled={busy} data-testid="save-link-fallback">{tr("docs.save_as_link_instead")}</Button>}
+        </div>}
         {busy && mode === "page" && <p role="status" className="text-[13px] text-muted">{tr("docs.reading_the_page_this_takes_a_few_seconds")}</p>}
       </form>
     </Dialog>
@@ -188,6 +196,7 @@ export function DocsLinksPage() {
                     <p className="flex min-w-0 items-center gap-1.5 text-[12px] text-subtle">{l.docId ? <IconDocs className="h-3.5 w-3.5 shrink-0" aria-label={tr("docs.saved_page")} /> : <IconGlobe className="h-3.5 w-3.5 shrink-0" aria-hidden />}<span className="truncate">{l.site || siteOf(l.url)}</span><span aria-hidden>·</span><span className="shrink-0">{timeAgo(l.createdAt)}</span></p>
                     <a href={l.url} target="_blank" rel="noopener noreferrer nofollow" className="mt-1 line-clamp-2 break-words text-[15px] font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">{l.title}<IconExternalLink className="ml-1 inline h-3.5 w-3.5 text-subtle" aria-label={tr("docs.opens_in_a_new_tab")} /></a>
                     {l.description && <p className="mt-1 line-clamp-2 text-[13px] text-muted">{l.description}</p>}
+                    {l.docUnavailable && <p className="mt-1 text-[13px] text-muted" data-testid="clip-doc-unavailable">{tr("docs.clipped_doc_unavailable")}</p>}
                     {l.note && <p className="mt-1 line-clamp-2 text-[13px] italic text-muted">{l.note}</p>}
                     <div className="mt-2"><TagChips tags={l.tags} /></div>
                     <div className="mt-auto flex flex-wrap gap-1 pt-3">

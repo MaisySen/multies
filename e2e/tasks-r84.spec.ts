@@ -128,19 +128,25 @@ test.describe("R84 tasks", () => {
     await box.press("End");
     await box.press("Shift+Home");
     await view.getByRole("button", { name: "Bold" }).click();
-    await page.waitForTimeout(150);
     await expect(box).toHaveValue("**Ship the checklist**");
     await box.press("End");
-    await box.type(" for @");
-    await expect(page.getByTestId("mention-list")).toBeVisible();
-    await box.press("Enter");
+    await box.pressSequentially(" for @Alex");
+    // The TD5 popup may contain a loading indicator or record suggestions. Choose the intended person.
+    const person = page.getByTestId("mention-list").getByRole("option", { name: /Alex Rivera/ });
+    await person.click();
+    const notes = "**Ship the checklist** for @Alex ";
+    await expect(box).toHaveValue(notes);
+    const saved = page.waitForResponse((res) => res.request().method() === "PATCH" && /\/api\/tasks\//.test(res.url()) && res.request().postDataJSON().notes === notes);
     await box.press("Escape");
+    expect((await saved).ok()).toBe(true);
+    await page.reload();
     await expect(view.getByTestId("description-view").locator("strong")).toHaveText("Ship the checklist");
-    await expect(view.getByTestId("description-view").locator(".mention")).toBeVisible();
-    await view.getByLabel("Write a comment").fill("Thanks @");
-    await expect(page.getByTestId("mention-list")).toBeVisible();
-    await view.getByLabel("Write a comment").press("Tab");
-    await expect(view.getByLabel("Write a comment")).toHaveValue(/Thanks @\w+ $/);
+    await expect(view.getByTestId("description-view").locator(".mention")).toHaveText("@Alex");
+    const comment = view.getByLabel("Write a comment");
+    await comment.fill("Thanks @Alex");
+    await expect(person).toHaveAttribute("aria-selected", "true");
+    await comment.press("Tab");
+    await expect(comment).toHaveValue("Thanks @Alex ");
     // The page and the side panel are one tap apart.
     await view.getByRole("link", { name: "Open in side panel" }).click();
     await expect(page).toHaveURL(/\/app\/tasks\?task=/);

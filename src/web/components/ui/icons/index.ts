@@ -208,6 +208,7 @@ export { IconSmartphone } from "./smartphone";
 export { IconSnooze } from "./snooze";
 export { IconSort } from "./sort";
 export { IconSparkle } from "./sparkle";
+export { IconSpellcheck } from "./spellcheck";
 export { IconSpinner } from "./spinner";
 export { IconSprint } from "./sprint";
 export { IconSquare } from "./square";

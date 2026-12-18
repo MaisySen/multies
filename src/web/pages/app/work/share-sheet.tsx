@@ -5,7 +5,7 @@
  */
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconLink, IconShare, IconTrash } from "@/web/components/ui/icon";
+import { IconDownload, IconLink, IconShare, IconTrash } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
@@ -23,17 +23,17 @@ interface ShareLink { id: string; kind: Kind; targetId: string; showWorkspaceNam
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 
-export function ShareButton({ kind, targetId, size = "sm" }: { kind: Kind; targetId: string; size?: "sm" | "md" }) {
+export function ShareButton({ kind, targetId, size = "sm", onExport }: { kind: Kind; targetId: string; size?: "sm" | "md"; onExport?: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button variant="ghost" size={size} className="shrink-0 max-sm:h-11 max-sm:min-w-11 max-sm:rounded-lg max-sm:px-0 max-sm:[&_svg]:h-5 max-sm:[&_svg]:w-5" onClick={() => setOpen(true)} aria-label={tr("tasks.share")} data-testid="share-button"><IconShare className="h-4 w-4" /><span className="max-sm:hidden">{tr("tasks.share")}</span></Button>
-      {open && <ShareSheet kind={kind} targetId={targetId} onClose={() => setOpen(false)} />}
+      {open && <ShareSheet kind={kind} targetId={targetId} onClose={() => setOpen(false)} onExport={onExport} />}
     </>
   );
 }
 
-function ShareSheet({ kind, targetId, onClose }: { kind: Kind; targetId: string; onClose: () => void }) {
+function ShareSheet({ kind, targetId, onClose, onExport }: { kind: Kind; targetId: string; onClose: () => void; onExport?: () => void }) {
   const qc = useQueryClient();
   const key = ["share-links", kind, targetId];
   const docsPlus = !!useConfig().data?.docsPlus; // R103: comments on the shared link
@@ -65,6 +65,12 @@ function ShareSheet({ kind, targetId, onClose }: { kind: Kind; targetId: string;
   const links = q.data?.links ?? [];
   return (
     <Dialog open onClose={onClose} title={tr("docs.share_a_read_only_link")} description={`Anyone with the link can read ${what} without signing in. ${kind === "doc" ? "Comments stay private." : "Notes, comments, files and custom fields stay private."}`}>
+      {kind === "doc" && <section className="mb-4 rounded-lg border border-line p-3 text-[13px] text-muted" aria-label="Private workspace link">
+        <p className="mb-2">Share the workspace link with teammates who already have access. Copying this link does not grant access.</p>
+        <div className="flex flex-wrap items-center gap-2"><CopyButton value={`${window.location.origin}/app/docs/${encodeURIComponent(targetId)}`} />
+          {onExport && <Button size="sm" variant="secondary" onClick={onExport}><IconDownload className="h-4 w-4" />{tr("docs.download_text_pdf")}</Button>}
+        </div>
+      </section>}
       {q.data && !q.data.allowShareLinks ? (
         <p className="text-[13px] text-muted" data-testid="share-off">{tr("docs.an_admin_turned_share_links_off_for_this_workspa")}</p>
       ) : (

@@ -5,6 +5,17 @@
 import { addEnglish } from "../index";
 
 export const enDocs = {
+  "docs.doc_templates": "Doc templates",
+  "docs.all_templates": "All templates",
+  "docs.doc_templates_hint": "Start from a template or reuse a doc your team saved.",
+  "docs.doc_templates_empty": "Open a doc and choose Save as template, or write a template from scratch.",
+  "docs.save_as_link_instead": "Save as link instead",
+  "docs.clipped_doc_unavailable": "Saved doc unavailable. You can still open the original page.",
+  "docs.new_folder": "New folder",
+  "docs.folder_name": "Folder name",
+  "docs.folder_hint": "A folder is a page that holds other docs. Use Add sub page next to it to organize your docs.",
+  "docs.download_text_pdf": "Download text PDF",
+  "docs.text_pdf_tooltip": "Download a text PDF. Images and layout are not included, and some characters may be replaced.",
   "docs.30_days": "30 days",
   "docs.7_days": "7 days",
   "docs.a_page_can_t_go_inside_one_of_its_own_sub_pages": "A page can't go inside one of its own sub pages.",

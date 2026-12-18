@@ -24,10 +24,18 @@ const isAdmin = (a: SuiteActor) => a.role === "owner" || a.role === "admin";
 
 function tagsOf(raw: string): string[] { try { const v = JSON.parse(raw); return Array.isArray(v) ? v.filter((t) => typeof t === "string") : []; } catch { return []; } }
 
-export function presentLink(r: Row, actor: SuiteActor) {
+const activeDoc = and(eq(docs.id, linkLibrary.docId), eq(docs.orgId, linkLibrary.orgId), isNull(docs.deletedAt));
+async function presentById(deps: Deps, actor: SuiteActor, id: string) {
+  const row = await deps.db.select({ link: linkLibrary, activeDocId: docs.id }).from(linkLibrary)
+    .leftJoin(docs, activeDoc).where(and(eq(linkLibrary.orgId, actor.orgId), eq(linkLibrary.id, id), isNull(linkLibrary.deletedAt))).get();
+  if (!row) throw notFound("Link");
+  return presentLink(row.link, actor, row.activeDocId);
+}
+
+function presentLink(r: Row, actor: SuiteActor, activeDocId: string | null) {
   return {
     id: r.id, url: r.url, title: r.title || r.site || r.url, description: r.description, site: r.site, tags: tagsOf(r.tags), note: r.note,
-    docId: r.docId, createdBy: r.createdBy, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString(),
+    docId: activeDocId, docUnavailable: !!r.docId && !activeDocId, createdBy: r.createdBy, createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString(),
     canRemove: r.createdBy === actor.userId || isAdmin(actor),
   };
 }
@@ -36,13 +44,13 @@ export type LinkOut = ReturnType<typeof presentLink>;
 export async function listLinks(deps: Deps, actor: SuiteActor, q: { q?: string; tag?: string; clipped?: boolean } = {}) {
   const term = q.q?.trim().slice(0, 200);
   const tag = q.tag ? normalizeTags([q.tag])[0] : undefined;
-  const rows = await deps.db.select().from(linkLibrary).where(and(
+  const rows = await deps.db.select({ link: linkLibrary, activeDocId: docs.id }).from(linkLibrary).leftJoin(docs, activeDoc).where(and(
     eq(linkLibrary.orgId, actor.orgId), isNull(linkLibrary.deletedAt),
     term ? containsAny([linkLibrary.title, linkLibrary.url, linkLibrary.description, linkLibrary.note], term) : undefined,
     tag ? containsText(linkLibrary.tags, JSON.stringify(tag)) : undefined,
   )).orderBy(desc(linkLibrary.createdAt)).limit(LIST_LIMIT + 1);
-  const list = rows.filter((r) => q.clipped === undefined || !!r.docId === q.clipped);
-  return { links: list.slice(0, LIST_LIMIT).map((r) => presentLink(r, actor)), more: rows.length > LIST_LIMIT };
+  const list = rows.filter(({ link }) => q.clipped === undefined || !!link.docId === q.clipped);
+  return { links: list.slice(0, LIST_LIMIT).map(({ link, activeDocId }) => presentLink(link, actor, activeDocId)), more: rows.length > LIST_LIMIT };
 }
 
 /** Tag counts over the newest 1000 links (bounded). */
@@ -79,7 +87,7 @@ async function preview(deps: Deps, url: string): Promise<{ title: string; descri
   } catch { return { title: site, description: "", site }; }
 }
 
-export interface SaveLinkInput { url: string; title?: string; tags?: unknown; note?: string }
+export interface SaveLinkInput { url: string; title?: string; tags?: unknown; note?: string; skipPreview?: boolean }
 
 /** Saves a link; the same address saved again returns the existing row with the new tags merged in. */
 export async function saveLink(deps: Deps, actor: SuiteActor, input: SaveLinkInput) {
@@ -91,17 +99,18 @@ export async function saveLink(deps: Deps, actor: SuiteActor, input: SaveLinkInp
   if (existing && !existing.deletedAt) {
     const merged = normalizeTags([...tagsOf(existing.tags), ...tags]);
     await deps.db.update(linkLibrary).set({ tags: JSON.stringify(merged), note: input.note?.trim() ? input.note.trim().slice(0, 2000) : existing.note, updatedAt: now }).where(eq(linkLibrary.id, existing.id));
-    return { link: presentLink(await rowById(deps, actor.orgId, existing.id), actor), existing: true };
+    return { link: await presentById(deps, actor, existing.id), existing: true };
   }
-  const p = await preview(deps, url);
+  const site = siteOf(url);
+  const p = input.skipPreview ? { title: site, description: "", site } : await preview(deps, url);
   const values = { url, urlKey: key, title: (input.title?.trim() || p.title).slice(0, 300), description: p.description, site: p.site, tags: JSON.stringify(tags), note: (input.note ?? "").trim().slice(0, 2000), docId: null, createdBy: actor.userId, createdAt: now, updatedAt: now, deletedAt: null };
   if (existing) {
     await deps.db.update(linkLibrary).set(values).where(eq(linkLibrary.id, existing.id));
-    return { link: presentLink(await rowById(deps, actor.orgId, existing.id), actor), existing: false };
+    return { link: await presentById(deps, actor, existing.id), existing: false };
   }
   const id = sortableId("lnk", now.getTime());
   await deps.db.insert(linkLibrary).values({ id, orgId: actor.orgId, ...values });
-  return { link: presentLink(await rowById(deps, actor.orgId, id), actor), existing: false };
+  return { link: await presentById(deps, actor, id), existing: false };
 }
 
 export async function updateLink(deps: Deps, actor: SuiteActor, id: string, patch: { title?: string; tags?: unknown; note?: string }) {
@@ -113,7 +122,7 @@ export async function updateLink(deps: Deps, actor: SuiteActor, id: string, patc
     note: patch.note !== undefined ? patch.note.trim().slice(0, 2000) : r.note,
     updatedAt: deps.now(),
   }).where(eq(linkLibrary.id, r.id));
-  return presentLink(await rowById(deps, actor.orgId, id), actor);
+  return presentById(deps, actor, id);
 }
 
 export async function removeLink(deps: Deps, actor: SuiteActor, id: string) {
@@ -171,5 +180,5 @@ export async function clipPage(deps: Deps, actor: SuiteActor, input: ClipInput) 
     id = sortableId("lnk", now.getTime());
     await deps.db.insert(linkLibrary).values({ id, orgId: actor.orgId, ...values, tags: JSON.stringify(tags), note: "", createdBy: actor.userId, createdAt: now });
   }
-  return { doc: { id: doc.id, title: doc.title, parentId }, link: presentLink(await rowById(deps, actor.orgId, id), actor), words: x.words };
+  return { doc: { id: doc.id, title: doc.title, parentId }, link: await presentById(deps, actor, id), words: x.words };
 }

@@ -1,9 +1,9 @@
 /**
  * R39 page history for docs. A doc keeps earlier states of itself so a person (or an agent) can see what changed and
  * bring a page back. Rules:
- * - Before an edit, the page as it stood is saved as a version when a new editing session starts: the last save was
- *   10 minutes ago or more, or it was made by someone else (so an agent's edit after a person's always leaves the
- *   person's page one click away). Deferrable: a failed snapshot is reported and the edit still goes through.
+ * - Save the first meaningful state before it is overwritten, then keep a version at the start of each editing
+ *   session: the last save was 10 minutes ago or more, or it was made by someone else. Deferrable: a failed
+ *   snapshot is reported and the edit still goes through.
  * - "Save version" names the current page; a named version is never pruned.
  * - A restore first saves the current page (reason "restore"), then writes the old title and content as a new doc
  *   version, so a restore can itself be undone. Essential writes.
@@ -69,20 +69,20 @@ async function prune(deps: Deps, docId: string) {
 }
 
 /**
- * Called by updateDoc before it overwrites a doc's title or content. Saves the page as it stands when a new editing
- * session starts. Deferrable: errors are reported, never thrown, so history can't block an edit.
+ * Called by updateDoc before it overwrites a doc's title or content. Saves the first meaningful state and the
+ * state at the start of a new session. Deferrable: a history error cannot block an edit.
  */
 export async function snapshotBeforeEdit(deps: Deps, actor: SuiteActor, d: DocRow) {
+  if (d.version <= 1 && !d.plainText.trim() && d.title === "Untitled") return null; // no meaningful previous state
   try {
     const me = actorOf(actor);
     const prev = await lastEditor(deps, d);
     const sameEditor = prev.type === me.type && (prev.id ?? null) === (me.id ?? null);
     const fresh = deps.now().getTime() - d.updatedAt.getTime() < SESSION_MS;
-    if (sameEditor && fresh) return null;
-    if (d.version <= 1 && !d.plainText.trim() && d.title === "Untitled") return null; // a brand new empty page has nothing to keep
     const newest = await deps.db.select({ docVersion: docVersions.docVersion }).from(docVersions)
       .where(eq(docVersions.docId, d.id)).orderBy(desc(docVersions.createdAt)).limit(1).get();
-    if (newest?.docVersion === d.version) return null; // this exact state is already kept
+    if (newest?.docVersion === d.version || (newest && sameEditor && fresh)) return null;
+    // Keep a baseline of the first meaningful state even within a new page's first editing session.
     return await insertVersion(deps, d, prev, "edit", null);
   } catch (err) {
     deps.reportError?.(err, { where: "snapshotBeforeEdit", doc: d.id });

@@ -91,6 +91,21 @@ describe("R101 drive", () => {
     expect((await owner.get("/api/config")).body.filesPlus).toBeFalsy();
   });
 
+  it("recovers only a committed upload from the uploader’s scoped receipt", async () => {
+    const receipt = crypto.randomUUID();
+    const url = `/api/drive/uploads/${receipt}`;
+    const other = await teammate("reader@acme.io");
+    await upload(owner, "receipt.txt", "older file");
+    expect((await owner.get(url)).status).toBe(404);
+    const saved = await upload(owner, "receipt.txt", "new file", { receipt });
+    expect(saved.status).toBe(200);
+    expect((await owner.get(url)).body.item).toMatchObject({ id: saved.body.item.id, name: "receipt (2).txt" });
+    expect((await other.client.get(url)).status).toBe(404);
+    expect((await owner.get("/api/drive/uploads/not-a-uuid")).status).toBe(422);
+    expect((await owner.post("/api/drive/trash", { ids: [saved.body.item.id] })).status).toBe(200);
+    expect((await owner.get(url)).status).toBe(404);
+  });
+
   it("signals the flag in config and needs a session", async () => {
     expect((await owner.get("/api/config")).body.filesPlus).toBe(true);
     const anon = new Client(ctx.app);

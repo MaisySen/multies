@@ -156,9 +156,11 @@ Not cut in R32, and why: task create at 8 rows (the goal) was not reached; it ne
 | Task move to another project | 13 | 8 | task 4, change 3, number claim 1 |
 | Comment (http, with limiter) | 16 | 13 | comment 3, task 4, change 3, limiter 3 |
 | Bulk move of 2 tasks (http) | 22 | 20 | tasks 8, change rows 4 (feed only), one summary activity 4, number claim 1, limiter 3 |
-| Doc save | 9 | 6 | doc 3, change 3 |
+| Doc save in the same session, without a history snapshot | 9 | 6 | doc 3, change 3 |
 | Doc create | 9 | 6 | doc 3, change 3 |
 | Chat message | 11 | 11 | unchanged |
+
+The first overwrite of meaningful content with no history separately costs 9: the ordinary 6 and 3 writes for its recovery version (one row and two index entries). Further saves in the same session still cost 6. A new editing session can also write a recovery version and prune older versions under the retention policy.
 
 Measured with `tests/d1-meter.ts` (`tests/r33-measure.test.ts` prints the table by table split); `tests/write-budget-r32.test.ts` locks the new numbers and `tests/d1-rows-r33.test.ts` checks the query plan (`changes_entity_idx`) and the behaviour.
 

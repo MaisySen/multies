@@ -57,6 +57,7 @@ function refreshDocs(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: ["courses-list"] });
   void qc.invalidateQueries({ queryKey: ["my-learning"] });
   void qc.invalidateQueries({ queryKey: ["doc-trash"] });
+  void qc.invalidateQueries({ queryKey: ["docs-links-r103"] });
 }
 
 export async function restoreDoc(qc: QueryClient, id: string): Promise<boolean> {
@@ -107,7 +108,7 @@ export function TrashDialog({ open, onClose }: { open: boolean; onClose: () => v
   };
   const items = q.data?.items ?? [];
   return (
-    <Dialog open={open} onClose={onClose} title="Trash" description="Docs, whiteboards, tables and courses deleted in the last 30 days. Restore brings everything back."
+    <Dialog open={open} onClose={onClose} title="Trash" description="Docs, whiteboards, tables and courses can be restored here for 30 days. After that they no longer appear in this list. There’s no delete forever action here."
       footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
       <div data-testid="doc-trash">
         {q.isPending ? <div className="space-y-2" aria-busy="true"><Skeleton className="h-11" /><Skeleton className="h-11" /></div>
