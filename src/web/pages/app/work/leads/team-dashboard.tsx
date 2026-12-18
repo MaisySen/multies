@@ -379,8 +379,8 @@ export function TeamDashboardPage() {
 
   const dutyQuery = useQuery({
     queryKey: ["crm-leads-duty"],
-    queryFn: async () =>
-      (await api.get<{ members: DutyMemberRow[] }>("/crm/leads/duty")).members,
+    queryFn: () => api.get<{ members: DutyMemberRow[] }>("/crm/leads/duty"),
+    select: (data) => data.members,
     enabled: tab === "rules",
   });
 

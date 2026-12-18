@@ -7,12 +7,14 @@ import { useDebounced } from "@/web/lib/search";
 import { CONTACT_TABS as TAB_LABEL } from "@/web/layouts/shell-nav";
 import { useConfig } from "@/web/lib/queries"; // R126
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconArrowLeft, IconReceipt, IconBuilding, IconHandshake, IconMail, IconPhone, IconPlus, IconTasks, IconTeam, IconUpload, IconVideo } from "@/web/components/ui/icon";
+import { IconArrowLeft, IconReceipt, IconBuilding, IconHandshake, IconMail, IconMore, IconPhone, IconPlus, IconTasks, IconTeam, IconTrash, IconUpload, IconVideo } from "@/web/components/ui/icon";
 import { startMeeting } from "./meeting-start";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
 import { requireText, useDialogs } from "@/web/components/ui/confirm";
+import { useRemoveCrmRecord } from "./crm-remove";
+import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Textarea } from "@/web/components/ui/input";
 import { Avatar, Badge, Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
@@ -288,6 +290,7 @@ export function ContactPage() {
   const config = useConfig().data;
   const showCanonicalTimeline = config?.crmTimeline !== false;
   const maps = useMapsOn(); // R115
+  const removal = useRemoveCrmRecord("contact", id, q.data ? contactName(q.data.contact) : "", () => navigate("/app/contacts"));
   const promote = useMutation({
     mutationFn: (contactId: string) => api.post<{ contactId: string; isLead: true }>(`/crm/leads/contacts/${encodeURIComponent(contactId)}/promote`),
     onSuccess: ({ contactId, isLead }) => {
@@ -315,6 +318,7 @@ export function ContactPage() {
   return (
     <div>
       {dialogs}
+      {removal.dialogs}
       <Link to="/app/contacts" className="mb-4 inline-flex items-center gap-1 text-[12.5px] max-sm:mb-2 max-sm:min-h-11 text-subtle hover:text-fg"><IconArrowLeft className="h-3.5 w-3.5" />{tr("nav.contacts")}</Link>
       <div className="mb-6 flex flex-wrap items-center gap-4">
         <Avatar label={initials(contactName(c).replace(/^\+/, ""))} className="h-12 w-12 text-sm" />
@@ -323,6 +327,9 @@ export function ContactPage() {
           <p className="text-[13.5px] text-muted">{[c.email, c.phone].filter((v) => v && v !== contactName(c)).join(" · ")}{c.title && <> · {c.title}</>}{c.company && <> · {crm.on ? <Link to={`/app/contacts/companies/${c.company.id}`} className="hover:text-fg hover:underline">{c.company.name}</Link> : c.company.name}</>}</p>
         </div>
         <div data-testid="contact-actions" className="ml-auto flex flex-wrap gap-2 max-lg:w-full max-sm:grid max-sm:grid-cols-2 max-sm:[&>*]:min-h-11 max-sm:[&>*]:justify-center max-sm:[&>*]:px-2">
+          <Menu trigger={<Button variant="secondary" aria-label="More contact actions"><IconMore className="h-4 w-4" /></Button>}>
+            <MenuItem danger disabled={removal.pending} onSelect={() => void removal.remove()} icon={<IconTrash />}>Delete contact</MenuItem>
+          </Menu>
           <ContactPortalButton contactId={c.id} />
           {config?.crmLeadsV2 && c.isLead === false && (
             <Button variant="secondary" loading={promote.isPending} disabled={promote.isPending} onClick={() => promote.mutate(c.id)}>Add to Leads</Button>

@@ -4,7 +4,7 @@ import { useCrmTd10On } from "./crm-suggestions-td10"; // TD10
 import { Link, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DndContext, PointerSensor, KeyboardSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { IconArrowLeft, IconGrip, IconHandshake, IconPlus, IconReceipt } from "@/web/components/ui/icon";
+import { IconArrowLeft, IconArrowRight, IconGrip, IconHandshake, IconPlus, IconReceipt } from "@/web/components/ui/icon";
 import { useInvoicesOn } from "./invoices-r105"; // R105
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
@@ -24,14 +24,16 @@ import "@/web/i18n/w2/en-contacts"; // R104B
 interface Stage { id: string; name: string; total: number }
 interface Deal { id: string; title: string; stage: string; value: number; position: number; contact: Contact | null; company: { id: string; name: string } | null; expectedClose: string | null; probability?: number; probabilitySet?: boolean; closeReason?: string | null }
 
-function DealCard({ d, crm, onOpen }: { d: Deal; crm?: boolean; onOpen?: (d: Deal) => void }) {
+function DealCard({ d, crm, onOpen, onMove }: { d: Deal; crm?: boolean; onOpen?: (d: Deal) => void; onMove: (d: Deal) => void }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: d.id });
   return (
     <li ref={setNodeRef} {...listeners} style={transform ? { transform: `translate(${transform.x}px, ${transform.y}px)` } : undefined}
       className={cn("touch-none rounded-[14px] bg-surface p-3.5 shadow-[var(--ds-shadow-card)] transition-[box-shadow,transform] duration-150 hover:-translate-y-0.5 hover:shadow-[var(--ds-shadow-card-hover)]", isDragging && "z-10 ring-1 ring-brand/40 shadow-pop")} data-testid="deal-card">
       <div className="flex items-start gap-2">
-        {crm && onOpen ? <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => onOpen(d)} className="flex-1 text-left text-[13.5px] font-medium hover:underline max-sm:min-h-11" data-testid="deal-open">{d.title}</button> : <div className="flex-1 text-[13.5px] font-medium">{d.title}</div>}
-        <button type="button" {...attributes} {...listeners} aria-roledescription={tr("contacts.draggable_deal")} aria-label={tr("contacts.move_title", { title: d.title })}
+        {onOpen ? <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => onOpen(d)} className="flex-1 text-left text-[13.5px] font-medium hover:underline max-sm:min-h-11" data-testid="deal-open">{d.title}</button> : <div className="flex-1 text-[13.5px] font-medium">{d.title}</div>}
+        <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => onMove(d)} aria-label={tr("contacts.move_title", { title: d.title })} title="Move deal" data-testid="deal-move-button"
+          className="-mr-1 -mt-1 grid h-6 w-6 shrink-0 place-items-center rounded text-subtle hover:bg-surface hover:text-fg max-sm:h-11 max-sm:w-11"><IconArrowRight className="h-3.5 w-3.5" aria-hidden /></button>
+        <button type="button" {...attributes} {...listeners} aria-roledescription={tr("contacts.draggable_deal")} aria-label={`Drag ${d.title}`}
           className="-mr-1 -mt-1 grid h-6 w-6 shrink-0 place-items-center rounded text-subtle hover:bg-surface hover:text-fg max-sm:-mr-3 max-sm:h-11 max-sm:w-11"><IconGrip className="h-3.5 w-3.5" aria-hidden /></button>
       </div>
       <div className="mt-1 flex items-center justify-between text-[12px] text-muted">
@@ -45,7 +47,7 @@ function DealCard({ d, crm, onOpen }: { d: Deal; crm?: boolean; onOpen?: (d: Dea
   );
 }
 
-function StageColumn({ s, deals, crm, onOpen }: { s: Stage; deals: Deal[]; crm?: boolean; onOpen?: (d: Deal) => void }) {
+function StageColumn({ s, deals, crm, onOpen, onMove }: { s: Stage; deals: Deal[]; crm?: boolean; onOpen?: (d: Deal) => void; onMove: (d: Deal) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: s.id });
   return (
     <section aria-label={s.name} className={cn("flex w-[272px] shrink-0 flex-col rounded-[18px] bg-fill/60 p-1.5 transition-colors", isOver && "bg-brand/8 ring-1 ring-brand/35")}>
@@ -53,7 +55,7 @@ function StageColumn({ s, deals, crm, onOpen }: { s: Stage; deals: Deal[]; crm?:
         <div className="flex items-center gap-2"><h2 className="text-[13px] font-semibold tracking-tight text-fg">{s.name}</h2><span className="text-[12px] tabular-nums text-subtle">{deals.length}</span></div>
         <div className="mt-0.5 text-[12px] font-medium tabular-nums text-muted">{aud(s.total)}</div>
       </header>
-      <ul ref={setNodeRef} className="flex min-h-[88px] flex-1 flex-col gap-2.5 px-1.5 pb-2">{deals.map((d) => <DealCard key={d.id} d={d} crm={crm} onOpen={onOpen} />)}</ul>
+      <ul ref={setNodeRef} className="flex min-h-[88px] flex-1 flex-col gap-2.5 px-1.5 pb-2">{deals.map((d) => <DealCard key={d.id} d={d} crm={crm} onOpen={onOpen} onMove={onMove} />)}</ul>
     </section>
   );
 }
@@ -68,22 +70,30 @@ export function DealsPage() {
   const crm = useCrmTimelineOn(); // R94
   const [asking, setAsking] = useState<{ deal: Deal; stage: "won" | "lost" } | null>(null);
   const [openDeal, setOpenDeal] = useState<Deal | null>(null);
+  const [moving, setMoving] = useState<Deal | null>(null);
   // TD5: a mention links to /app/deals?deal=<id>; open that deal once the board is in.
   const [dealParams] = useSearchParams();
   const linkedDeal = dealParams.get("deal");
   useEffect(() => { if (linkedDeal && q.data) { const d = q.data.deals.find((x) => x.id === linkedDeal); if (d) setOpenDeal(d); } }, [linkedDeal, q.data]);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
-  const onDragEnd = async (e: DragEndEvent) => {
-    if (!e.over || !q.data) return;
-    const d = q.data.deals.find((x) => x.id === e.active.id);
-    if (!d || d.stage === e.over.id) return;
-    qc.setQueryData(["deals"], { ...q.data, deals: q.data.deals.map((x) => (x.id === d.id ? { ...x, stage: String(e.over!.id) } : x)) });
-    try { await api.patch(`/deals/${d.id}`, { stage: e.over.id }); } catch (err) { showError(err as Error); }
-    void qc.invalidateQueries({ queryKey: ["deals"] });
-    if (crm.on) {
-      void qc.invalidateQueries({ queryKey: ["crm-forecast"] });
-      if (e.over.id === "won" || e.over.id === "lost") setAsking({ deal: d, stage: e.over.id });
-    }
+  const moveDeal = async (d: Deal, stage: string) => {
+    if (!q.data?.stages.some((column) => column.id === stage) || d.stage === stage) return false;
+    try {
+      const { deal } = await api.patch<{ deal: Partial<Deal> }>(`/deals/${d.id}`, { stage });
+      const changed = { ...d, ...deal, stage, contact: d.contact, company: d.company };
+      if (openDeal?.id === d.id) setOpenDeal(changed);
+      setMoving(null);
+      await qc.invalidateQueries({ queryKey: ["deals"] });
+      if (crm.on) {
+        void qc.invalidateQueries({ queryKey: ["crm-forecast"] });
+        if (stage === "won" || stage === "lost") setAsking({ deal: changed, stage });
+      }
+      return true;
+    } catch (err) { showError(err as Error); return false; }
+  };
+  const onDragEnd = (e: DragEndEvent) => {
+    const d = q.data?.deals.find((x) => x.id === e.active.id);
+    if (d && e.over) void moveDeal(d, String(e.over.id));
   };
   const saveReason = async (reason: string | null) => {
     const a = asking;
@@ -104,14 +114,35 @@ export function DealsPage() {
       ) : (
         <DndContext sensors={sensors} onDragEnd={onDragEnd}>
           <div className="flex gap-3 overflow-x-auto pb-4" data-testid="deals-board">
-            {q.data.stages.map((s) => <StageColumn key={s.id} s={s} deals={q.data.deals.filter((d) => d.stage === s.id)} crm={crm.on} onOpen={setOpenDeal} />)}
+            {q.data.stages.map((s) => <StageColumn key={s.id} s={s} deals={q.data.deals.filter((d) => d.stage === s.id)} crm={crm.on} onOpen={setOpenDeal} onMove={setMoving} />)}
           </div>
         </DndContext>
       )}
       {adding && <NewDeal onClose={() => setAdding(false)} />}
+      {moving && q.data && <MoveDealDialog deal={moving} stages={q.data.stages} onClose={() => setMoving(null)} onMove={(stage) => moveDeal(moving, stage)} />}
       {asking && <CloseReasonDialog stage={asking.stage} title={asking.deal.title} onDone={(r) => void saveReason(r)} />}
       {openDeal && <DealDetailsDialog deal={openDeal} onClose={() => setOpenDeal(null)} />}
     </div>
+  );
+}
+
+function MoveDealDialog({ deal, stages, onClose, onMove }: { deal: Deal; stages: Stage[]; onClose: () => void; onMove: (stage: string) => Promise<boolean> }) {
+  const [stage, setStage] = useState(deal.stage);
+  const [pending, setPending] = useState(false);
+  return (
+    <Dialog open onClose={onClose} title="Move deal" description={deal.title}>
+      <form className="space-y-4" onSubmit={async (e) => {
+        e.preventDefault();
+        if (pending || stage === deal.stage) return;
+        setPending(true);
+        if (!(await onMove(stage))) setPending(false);
+      }}>
+        <Field label="Deal stage">{(p) => <Select {...p} value={stage} onChange={(e) => setStage(e.target.value)}>
+          {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </Select>}</Field>
+        <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>{tr("common.cancel")}</Button><Button type="submit" loading={pending} disabled={stage === deal.stage}>Move deal</Button></div>
+      </form>
+    </Dialog>
   );
 }
 
