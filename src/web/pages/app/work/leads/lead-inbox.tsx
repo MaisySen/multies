@@ -13,6 +13,7 @@ import { useMe } from "@/web/lib/queries";
 import { showError } from "@/web/lib/show-error";
 import { initials, timeAgo } from "@/web/lib/format";
 import { Button } from "@/web/components/ui/button";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
 import { Menu, MenuItem } from "@/web/components/ui/menu";
@@ -1368,12 +1369,10 @@ export function LeadInboxPage() {
         {tab === "dedupe" ? (
           <DedupeReviewCard reviewContactId={searchParams.get("review")} />
         ) : leadsQuery.isError ? (
-          <EmptyState
-            icon={<IconInbox />}
-            title="Could not load leads"
-            body="Your contact directory is still available under Contacts."
-            action={<Button size="sm" onClick={() => void leadsQuery.refetch()}>Try again</Button>}
-          />
+          <div className="space-y-2 text-center">
+            <LoadFailure block error={leadsQuery.error} onRetry={() => void leadsQuery.refetch()} />
+            <p className="text-xs text-muted">Your contact directory is still available under Contacts.</p>
+          </div>
         ) : viewMode === "table" ? (
           /* Table View using Multies tableStyles */
           <div data-testid="lead-inbox-table">

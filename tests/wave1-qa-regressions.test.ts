@@ -66,12 +66,13 @@ describe("Wave 1 QA regressions", () => {
     expect(telemetry.dropOff.completionRate).toBe(0);
   });
 
-  it("counts contacts with messageCount > 0 as contacted in getLeadStatsBySource", async () => {
+  it("excludes ordinary mail contacts and counts contacted vs uncontacted qualified leads in getLeadStatsBySource", async () => {
     const { app, deps } = await makeTestApp({ APP_URL: "http://localhost" });
     const client = new Client(app);
     const orgId = await signupAndGetOrgId(client, "owner@crm-qa.test", "Owner");
     const now = deps.now();
 
+    // Ordinary mail-synced directory contact (no leadSource/leadStatus) stays out of lead stats.
     await deps.db.insert(contacts).values({
       id: newId("cnt"),
       orgId,
@@ -80,6 +81,20 @@ describe("Wave 1 QA regressions", () => {
       source: "mail",
       messageCount: 4,
       firstResponseAt: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await deps.db.insert(contacts).values({
+      id: newId("cnt"),
+      orgId,
+      name: "Contacted Lead",
+      email: "contacted@example.com",
+      source: "manual",
+      leadSource: "multies_form",
+      leadState: "CONTACTED",
+      messageCount: 1,
+      firstResponseAt: now,
       createdAt: now,
       updatedAt: now,
     });

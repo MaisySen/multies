@@ -468,6 +468,12 @@
 /* R46 mobile web: the phone tab bar's height for anything fixed to the foot of the screen (timer chip, bulk bars). */
 .app-shell { --tabbar-h: 0px; padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 @media (max-width: 767.98px) { .app-shell { --tabbar-h: calc(52px + env(safe-area-inset-bottom)); } }
+/* Keep the floating Maisy launcher clear of the phone mail thread reply bar so bottom-right actions stay tappable. */
+@media (max-width: 639.98px) {
+  .app-shell:has([data-testid="thread-reply-bar"]) [data-testid="maisy-launcher"] {
+    bottom: calc(4.75rem + var(--tabbar-h, 0px) + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
 /* A sideways scroller without a visible bar (quick add chips). */
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
