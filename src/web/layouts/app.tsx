@@ -426,8 +426,10 @@ export function AppLayout() {
   if (me.data.onboarding?.needed) return <Suspense fallback={<AppSkeleton />}><Onboarding me={me.data} /></Suspense>;
   const isMail = /^\/app\/mail(\/|$)/.test(loc.pathname);
   const isFormStudio = /^\/app\/forms\/[^/]+\/edit(\/|$)/.test(loc.pathname);
-  const maisySurfaceHidden = isFormStudio || /^\/app\/meetings\/[^/]+\/webinar(\/|$)/.test(loc.pathname);
-  const fullViewport = isMail || /^\/app\/chat(\/|$)/.test(loc.pathname) || /^\/app\/tasks\/?$/.test(loc.pathname) || isFormStudio;
+  const isChat = /^\/app\/chat(\/|$)/.test(loc.pathname);
+  // Chat owns the bottom edge for its composer; Workspace AI remains in the top bar.
+  const maisySurfaceHidden = isChat || isFormStudio || /^\/app\/meetings\/[^/]+\/webinar(\/|$)/.test(loc.pathname);
+  const fullViewport = isMail || isChat || /^\/app\/tasks\/?$/.test(loc.pathname) || isFormStudio;
 
   const signOut = async (redirectTo = "/login") => {
     if (signingOutRef.current) return;
