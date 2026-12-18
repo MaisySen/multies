@@ -30,6 +30,7 @@ let mockCanGoBack = true;
 jest.mock("expo-router", () => ({
   router: { push: (...a: unknown[]) => mockPush(...a), back: () => mockBack(), replace: (...a: unknown[]) => mockReplace(...a), navigate: jest.fn(), canGoBack: () => mockCanGoBack },
   useLocalSearchParams: () => mockParams,
+  useIsFocused: () => true,
   useFocusEffect: (cb: () => void) => { require("react").useEffect(cb, [cb]); },
   Stack: { Screen: () => null },
 }));

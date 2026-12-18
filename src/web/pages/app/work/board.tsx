@@ -237,7 +237,7 @@ function Column({ id, title, color, count, children, onAdd, limit, onSetLimit, o
   }
   return (
     <section aria-label={title} data-testid={`column-${title}`} data-over={over ? "true" : undefined}
-      className={cn("flex h-full min-h-0 w-[min(280px,85vw)] shrink-0 sm:w-auto sm:min-w-[264px] sm:max-w-[400px] sm:flex-1 sm:basis-0 snap-start snap-always flex-col rounded-xl max-sm:w-[calc(100vw-3rem)] max-sm:max-w-[340px] border border-t-2 border-line bg-surface/70 transition-colors duration-150 motion-reduce:transition-none", over ? "border-t-[#D70015]" : "border-t-transparent", isOver && "border-brand/40")}>
+      className={cn("flex h-full min-h-0 w-[min(280px,85vw)] shrink-0 sm:w-auto sm:min-w-[264px] sm:max-w-[400px] sm:flex-1 sm:basis-0 snap-start snap-always flex-col rounded-xl max-sm:w-[calc(100vw-4.5rem)] max-sm:max-w-[340px] border border-t-2 border-line bg-surface/70 transition-colors duration-150 motion-reduce:transition-none", over ? "border-t-[#D70015]" : "border-t-transparent", isOver && "border-brand/40")}>
       <header className="flex min-w-0 shrink-0 items-center gap-2 px-3 py-2.5 max-sm:min-h-14 max-sm:gap-1 max-sm:py-1.5 max-sm:pr-1.5">
         {/* R75: the status as a tinted pill with its dot, then the count, like a column header in a planning tool. */}
         <h2 className="inline-flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-[12.5px] font-semibold text-fg max-sm:text-[15px]" style={{ background: `color-mix(in srgb, ${tone(color)} 16%, transparent)` }} data-testid="column-pill">

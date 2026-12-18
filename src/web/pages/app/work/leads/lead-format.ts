@@ -203,7 +203,7 @@ export function followUpPresets(now: Date = new Date(), hour = 9): FollowUpPrese
   const in3Days = setHourOnDate(now, 3, hour, 0);
   const in1Week = setHourOnDate(now, 7, hour, 0);
   const in1Month = new Date(now.getTime());
-  // Clamp the 29th–31st to the last day of the target month.
+  // Clamp the 29th to 31st to the last day of the target month.
   in1Month.setMonth(now.getMonth() + 2, 0);
   in1Month.setDate(Math.min(now.getDate(), in1Month.getDate()));
   in1Month.setHours(hour, 0, 0, 0);
