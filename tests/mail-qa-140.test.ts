@@ -84,6 +84,10 @@ describe("Mail QA #140", () => {
     const inbox = await fixture(team, "inbox", { threadId, messageIdHeader: "<fixture@example.test>" });
     const sent = await fixture(team, "sent", { threadId });
     await fixture(personal, "inbox", { threadId, messageIdHeader: "<fixture@example.test>" });
+    const inboxSearch = await owner.get(`/api/mail/messages?mailboxId=${team}&folder=inbox&q=Fixture`);
+    expect(inboxSearch.body.messages.map((message: { id: string }) => message.id)).toEqual([inbox]);
+    const sentSearch = await owner.get(`/api/mail/messages?mailboxId=${team}&folder=sent&q=Fixture`);
+    expect(sentSearch.body.messages.map((message: { id: string }) => message.id)).toEqual([sent]);
     const search = await owner.get(`/api/mail/messages?mailboxId=${team}&q=Fixture`);
     expect(new Set(search.body.messages.map((m: { id: string; folder: string }) => `${m.id}:${m.folder}`))).toEqual(new Set([`${inbox}:inbox`, `${sent}:sent`]));
     const shared = await owner.get("/api/agents/threads?shared=1");

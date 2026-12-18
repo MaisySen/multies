@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { lazyPage } from "@/web/components/lazy-page";
 import { createPortal } from "react-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { IconCalendarDays, IconClose, IconInfo, IconMinus, IconSend, IconTrash, IconUndo, IconWarning } from "@/web/components/ui/icon";
@@ -31,7 +32,7 @@ import { tr } from "@/web/i18n"; // R104
 import { defaultFrom, fillFrom, fromChoices, isGone } from "@/web/lib/mail-level-priv1b"; // PRIV1b (P66, WC2)
 import "@/web/i18n/w2/en-compose"; // R104B
 
-const RichMessageBody = lazy(() => import("./rich-message-body"));
+const RichMessageBody = lazyPage(() => import("./rich-message-body"), "default", { quiet: true });
 
 export interface ComposeDraft {
   mailboxId: string;
@@ -110,6 +111,10 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
   const unverified = matchedDomain && matchedDomain.status !== "verified" ? matchedDomain : null;
   const sendingIssue = matchedDomain && matchedDomain.status === "verified" && matchedDomain.sending && matchedDomain.sending.status !== "verified"
     ? { id: matchedDomain.id, name: matchedDomain.name, ...matchedDomain.sending } : null;
+  const scheduleBlocked = !d.mailboxId ? "Choose a From address to schedule this message."
+    : !d.to.trim() ? "Add a recipient to schedule this message."
+    : unverified ? "Verify the From domain before scheduling."
+    : att.count > 0 ? "Remove attachments to schedule this message." : undefined;
   const dirty = d.to !== initial.to || d.cc !== initial.cc || d.bcc !== initial.bcc || d.mailboxId !== initial.mailboxId || d.subject !== initial.subject || d.text !== initial.text || d.html !== initial.html || att.count !== (initial.files?.length ?? 0) + (initial.toolFiles?.length ?? 0);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["mail"] });
@@ -151,7 +156,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
     if (unverified) { toast.error(tr("compose.verify_name_before_sending_from_it", { name: unverified.name }), { description: tr("compose.pick_another_from_address_or_verify_the_domain_f") }); return; }
     // A gentle nudge, once: Send again (or "Send anyway") sends it without a subject.
     if (!anyway && shouldAskForSubject(d.subject, askedSubject)) { setAskedSubject(true); return; }
-    if (later && att.count) { toast.error(tr("compose.scheduled_sends_can_t_carry_attachments_yet"), { description: tr("compose.send_it_now_or_remove_the_files_to_schedule_it") }); return; }
+    if (later && scheduleBlocked) { toast.error(scheduleBlocked); return; }
     sentOnce.current = true;
     const files = att.forSend();
     const snapshot = { ...d, files, toolFiles: att.tools, draftId: takeAutoDraft() ?? d.draftId };
@@ -330,7 +335,7 @@ export function Compose({ initial, mailboxes, onClose }: { initial: ComposeDraft
               <Button type="submit" disabled={!d.to.trim() || !d.mailboxId || !!unverified} className="max-sm:hidden"><IconSend className="h-4 w-4" />{tr("common.send")}</Button>
               {saveState && <span className="text-[12px] text-subtle max-sm:sr-only" role="status" data-testid="draft-autosave">{saveState === "saving" ? tr("compose.saving") : saveState === "saved" ? tr("common.saved") : tr("compose.not_saved_yet")}</span>}
               {/* Tools P2: attachments go now, not later (Tools results are kept for an hour; scheduled sends carry no files yet). */}
-              <SendLaterMenu disabled={!d.to.trim() || att.count > 0 || !!unverified} onPick={(when) => send(true, when)} />
+              <SendLaterMenu blockedReason={scheduleBlocked} onPick={(when) => send(true, when)} />
               <AttachButton c={att} className="max-sm:shrink-0" />
               {!rich && docsPlus && <SpellButton compact className="max-sm:hidden" getText={() => d.text} onFix={(f) => setD((x) => ({ ...x, text: fixPlainText(x.text, f) }))} />}
               {!rich && <SendSecurelyButton bodyRef={bodyRef} text={d.text} files={att.items} onRemoveFile={att.remove}

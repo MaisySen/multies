@@ -24,8 +24,11 @@ test("an outside reply sent to another mailbox of the workspace joins the thread
   const boxes = (await (await page.request.get("/api/mailboxes")).json()).mailboxes as { id: string; address: string; status: string }[];
   const active = boxes.filter((b) => b.status === "active");
   expect(active.length).toBeGreaterThan(1);
-  const from = active[0]!;
-  const other = active[1]!;
+  // Choose two real shared demo mailboxes, not the private sample connected inbox.
+  const from = active.find((box) => box.address.startsWith("support@"))!;
+  const other = active.find((box) => box.address.startsWith("billing@"))!;
+  expect(from).toBeTruthy();
+  expect(other).toBeTruthy();
   const tag = Math.random().toString(36).slice(2, 6);
   const subject = `Spring order quote ${tag}`;
 
@@ -56,13 +59,17 @@ test("an outside reply sent to another mailbox of the workspace joins the thread
   });
   expect((await posted.json()).action).toBe("accept");
 
-  // One thread: the shared inbox thread holds the sent message and the reply from the other mailbox.
+  // One canonical thread joins both mailboxes, but Shared only includes copies from team mailboxes.
   const thread = (await (await page.request.get(`/api/agents/threads/${mine.threadId}`)).json()) as { messages: { subject: string; mailboxId: string }[] };
   expect(thread.messages.map((m) => m.mailboxId).sort()).toEqual([from.id, other.id].sort());
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/app/inbox?thread=${encodeURIComponent(mine.threadId)}`);
   await expect(page.getByText("Please go ahead with 40 units").first()).toBeVisible({ timeout: 15_000 });
+  const sharedResponse = await page.request.get(`/api/agents/threads/${mine.threadId}?shared=1`);
+  expect(sharedResponse.ok()).toBe(true);
+  const shared = await sharedResponse.json() as { messages: { mailboxId: string }[] };
+  expect(shared.messages.map((message) => message.mailboxId).sort()).toEqual([from.id, other.id].sort());
   await expect(page.getByText(/Here is the quote for the spring order/).first()).toBeVisible();
   mkdirSync(SHOT.slice(0, SHOT.lastIndexOf("/")), { recursive: true });
   await page.screenshot({ path: SHOT });

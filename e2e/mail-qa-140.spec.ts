@@ -15,16 +15,21 @@ test("search attributes inbox and sent results, and Shared is reachable on a pho
     if (q.get("q") !== "qa-fixture") return route.continue();
     const mailboxId = q.get("mailboxId");
     const item = { mailboxId, threadId: "fixture", date: "2026-12-18T00:00:00Z", isRead: true, isStarred: false, hasAttachments: false, snippet: "Local QA fixture" };
-    await route.fulfill({ json: { nextCursor: null, messages: [
+    const messages = [
       { ...item, id: "fixture-in", folder: "inbox", from: { address: "alice@example.com" }, to: [], subject: "From Alice" },
       { ...item, id: "fixture-out", folder: "sent", from: { address: "owner@example.com" }, to: [{ address: "bob@example.com" }], subject: "To Bob" },
-    ] } });
+    ];
+    const folder = q.get("folder");
+    await route.fulfill({ json: { nextCursor: null, messages: folder ? messages.filter((message) => message.folder === folder) : messages } });
   });
   await page.goto("/app/mail?folder=sent");
   const search = page.getByRole("searchbox", { name: "Search mail" }).or(page.getByRole("textbox", { name: "Search mail" }));
   await search.fill("qa-fixture");
   await search.press("Enter");
   const row = (text: string) => page.getByTestId("mail-row").filter({ hasText: text });
+  await expect(row("To Bob")).toBeVisible();
+  await expect(row("From Alice")).toHaveCount(0);
+  await page.getByRole("button", { name: "Search all folders" }).click();
   await expect(row("From Alice").getByTestId("mail-result-folder")).toHaveText("Inbox");
   await expect(row("From Alice")).toContainText("alice@example.com");
   await expect(row("To Bob").getByTestId("mail-result-folder")).toHaveText("Sent");

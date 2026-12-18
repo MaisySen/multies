@@ -105,7 +105,7 @@ export function SnoozeMenu({ messageId, onDone }: { messageId: string; onDone?: 
 }
 
 /** Send later, next to Send in Compose. Compose sits at the bottom of the screen, so this opens upward. */
-export function SendLaterMenu({ disabled, onPick }: { disabled?: boolean; onPick: (when: When) => void }) {
+export function SendLaterMenu({ blockedReason, onPick }: { blockedReason?: string; onPick: (when: When) => void }) {
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -121,9 +121,12 @@ export function SendLaterMenu({ disabled, onPick }: { disabled?: boolean; onPick
   const pick = (w: When) => { setOpen(false); onPick(w); };
   return (
     <div ref={ref} className="relative">
-      <button type="button" disabled={disabled} aria-haspopup="menu" aria-expanded={open} aria-label="Schedule for later" onClick={() => setOpen((o) => !o)}
-        className="rounded-lg border border-line px-2.5 py-2 text-muted hover:bg-hover hover:text-fg disabled:opacity-50 max-sm:grid max-sm:h-11 max-sm:w-11 max-sm:place-items-center max-sm:rounded-full max-sm:border-0 max-sm:p-0" title="Send later" data-testid="send-later"><IconClock className="h-4 w-4 max-sm:h-5 max-sm:w-5" /></button>
-      {open && (
+      <button type="button" aria-disabled={!!blockedReason} aria-haspopup="menu" aria-expanded={open} aria-label="Schedule for later" onClick={() => {
+        if (blockedReason) { toast.info(blockedReason); return; }
+        setOpen((o) => !o);
+      }}
+        className="rounded-lg border border-line px-2.5 py-2 text-muted hover:bg-hover hover:text-fg aria-disabled:opacity-50 max-sm:grid max-sm:h-11 max-sm:w-11 max-sm:place-items-center max-sm:rounded-full max-sm:border-0 max-sm:p-0" title={blockedReason ?? "Send later"} data-testid="send-later"><IconClock className="h-4 w-4 max-sm:h-5 max-sm:w-5" /></button>
+      {open && !blockedReason && (
         <div role="menu" className="absolute bottom-full left-0 z-50 mb-1.5 min-w-56 origin-bottom-left animate-pop-in rounded-xl border border-line bg-elevated p-1 shadow-pop">
           <MenuLabel>Send later</MenuLabel>
           {PRESETS.map((p) => (
