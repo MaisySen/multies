@@ -86,13 +86,14 @@ function EventEditor({ event, onClose, onSaved }: { event: EventRow | null; onCl
     try {
       const body = { title: f.title, description: f.description, location: f.location, onlineUrl: f.onlineUrl, startsAt, endsAt, timezone: f.timezone, capacity: cap, waitlist: f.waitlist, ...(publish ? { status: "published" } : {}) };
       const r = event ? await api.patch<{ event: EventRow }>(`/booking/events/${event.id}`, body) : await api.post<{ event: EventRow }>("/booking/events", body);
+      if (publish && r.event.status !== "published") throw new Error("The event was not published. Try again.");
       toast.success(publish ? "Event is open. Share its page." : "Saved as a draft.");
       void qc.invalidateQueries({ queryKey: ["booking", "events"] });
       void qc.invalidateQueries({ queryKey: ["booking", "event", r.event.id] });
       onSaved(r.event.id);
     } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   };
-  const submit = (e: FormEvent) => { e.preventDefault(); void save(event?.status === "published" || !event); };
+  const submit = (e: FormEvent) => { e.preventDefault(); void save(true); };
   return (
     <Dialog open onClose={onClose} title={event ? "Edit event" : "New event"}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button>{(!event || event.status === "draft") && <Button variant="secondary" disabled={busy} onClick={() => save(false)}>Save draft</Button>}<Button type="submit" form="event-form" disabled={busy}>{event?.status === "published" ? "Save" : "Publish"}</Button></>}>

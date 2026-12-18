@@ -41,7 +41,7 @@ function BookingPageTab({ embedded = false }: { embedded?: boolean }) {
   // R115: the list pages through every upcoming booking (Load more), not only the first 100.
   const bookingPages = useInfiniteQuery({
     queryKey: ["scheduling", "bookings"], enabled, initialPageParam: "",
-    queryFn: async ({ pageParam }) => api.get<{ bookings: Booking[]; nextCursor: string | null }>(`/scheduling/bookings?upcoming=1&limit=50${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`),
+    queryFn: async ({ pageParam }) => api.get<{ bookings: Booking[]; nextCursor: string | null }>(`/scheduling/bookings?upcoming=1&status=confirmed&limit=50${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
   const bookings = { isLoading: bookingPages.isLoading, data: bookingPages.data?.pages.flatMap((p) => p.bookings) };

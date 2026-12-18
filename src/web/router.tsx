@@ -520,6 +520,7 @@ export const router = createBrowserRouter([
       { path: "spaces/:id", element: page(<SpaceDetailPage />) },
       { path: "lobby", element: page(<LobbyPage />) },
       { path: "scheduling", element: page(<SchedulingPage />) },
+      { path: "booking", element: <Moved to="/app/scheduling" /> },
       { path: "tools", element: page(<ToolsPage />) }, // Tools P1
       { path: "ai", element: page(<WorkspaceAiPage />) }, // Module 12: Unified Workspace AI
       { path: "tools/vault", element: page(<VaultPage />) }, // R128 (VAULT_R128; the page shows not found while it is off)
