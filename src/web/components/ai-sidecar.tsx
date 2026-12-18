@@ -714,8 +714,8 @@ export function AiSidecar({
                   const cited = m.sources.filter((s) => s.cited).length;
                   return (
                     <div className="flex items-center justify-between border-t border-line pt-2 text-[11px] text-subtle">
-                      <span>
-                        {m.mode === "local"
+                      <span className="flex flex-wrap gap-x-2 gap-y-1">
+                        <span data-testid="ai-sidecar-answer-mode">{m.mode === "local"
                           ? "Local lookup · No model"
                           : m.mode === "selected"
                             ? `Selected records · ${cited} of ${m.sources.length} cited`
@@ -727,7 +727,9 @@ export function AiSidecar({
                                   ? `Workspace AI · ${m.routing.provider}`
                                   : m.routing?.source === "built_in"
                                     ? "Workspace AI · Built-in model"
-                                    : `${cited} cited ${cited === 1 ? "source" : "sources"}`}
+                                    : "Workspace answer"}</span>
+                        {m.mode !== "selected" && m.mode !== "message" &&
+                          <span data-testid="ai-sidecar-answer-sources">{cited} cited {cited === 1 ? "source" : "sources"}</span>}
                       </span>
                       <CopyButton value={m.answer} label="Copy" />
                     </div>

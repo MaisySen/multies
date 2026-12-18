@@ -21,7 +21,7 @@ import { allClear, focusItems, nextMeeting } from "@/web/lib/today";
 import { useConfig, useMe } from "@/web/lib/queries";
 import { useCounts } from "@/web/lib/counts";
 import { dayPart } from "@/web/lib/format";
-import { LoadError } from "@/web/components/load-error-t1g";
+import { LoadError, LoadErrorInline } from "@/web/components/load-error-t1g";
 import { Button } from "@/web/components/ui/button";
 import { tr, uiLocale, tl } from "@/web/i18n"; // R104
 
@@ -282,14 +282,16 @@ export function MyWorkPage() {
                   <BriefSection title="Pending approvals" items={w.approvals} url="/app/approvals" onFollow={() => setBriefOpen(false)} />
                   <BriefSection title="Upcoming meetings today" items={w.meetings.filter((m) => m.at && Date.parse(m.at) >= Date.now())} url="/app/meetings" onFollow={() => setBriefOpen(false)} />
                 </>
-              ) : <p className="text-sm text-muted">Tasks, approvals and meetings couldn’t be loaded.</p>}
+              ) : <LoadErrorInline onRetry={() => q.refetch()} />}
               <div>
                 <Link to="/app/mail" onClick={() => setBriefOpen(false)} className="text-sm font-semibold text-brand-hover hover:underline">Unread mail</Link>
-                <p className="text-sm text-muted">{!c ? "Inbox counts couldn’t be loaded." : c.mail.important === 0 && c.mail.other === 0 && c.mail.inbox > 0
-                  ? `${formatCount(c.mail.inbox)} in Inbox · Important count unavailable`
-                  : `${formatCount(c.mail.important)} in Important / Primary · ${formatCount(c.mail.inbox)} in Inbox`}</p>
+                {!c ? <LoadErrorInline onRetry={() => counts.refetch()} /> : (
+                  <p className="text-sm text-muted">{c.mail.important === 0 && c.mail.other === 0 && c.mail.inbox > 0
+                    ? `${formatCount(c.mail.inbox)} in Inbox · Important count unavailable`
+                    : `${formatCount(c.mail.important)} in Important / Primary · ${formatCount(c.mail.inbox)} in Inbox`}</p>
+                )}
               </div>
-              {(q.isError || counts.isError) && <p className="text-xs text-warn">Some information couldn’t be refreshed. Any available results are from the last successful load.{" "}
+              {((q.isError && w) || (counts.isError && c)) && <p className="text-xs text-warn">Some information couldn’t be refreshed. Any available results are from the last successful load.{" "}
                 <Button size="sm" variant="secondary" onClick={() => { void q.refetch(); void counts.refetch(); }}>Retry</Button>
               </p>}
             </>
