@@ -182,7 +182,7 @@ function hasEmail(v: unknown, email: string): boolean {
 export interface Matches {
   contacts: { id: string; name: string; email: string; phone: string | null; title: string | null; notes: string; createdAt: number }[];
   forms: { id: string; form: string; answers: Record<string, unknown>; createdAt: number }[];
-  bookings: { id: string; page: string; name: string; email: string; note: string; startsAt: number; status: string; createdAt: number }[];
+  bookings: { id: string; page: string; name: string; email: string; note: string; answers: unknown; startsAt: number; status: string; createdAt: number }[];
 }
 /** Every row in this workspace that carries the email, bounded per kind. */
 export async function findMatches(db: DB, orgId: string, emailIn: string): Promise<Matches> {
@@ -192,12 +192,12 @@ export async function findMatches(db: DB, orgId: string, emailIn: string): Promi
   const subs = await db.all<{ id: string; data: string; created_at: number; form: string }>(sql`select s.id, s.data, s.created_at, f.name as form
     from form_submissions s join forms f on f.id = s.form_id where s.org_id = ${orgId} and ${containsText(sql`s.data`, email)} order by s.created_at desc limit ${L.maxRows}`);
   const forms = subs.flatMap((s) => { try { const d = JSON.parse(s.data) as Record<string, unknown>; return hasEmail(d, email) ? [{ id: s.id, form: s.form, answers: d, createdAt: Number(s.created_at) }] : []; } catch { return []; } });
-  const books = await db.all<{ id: string; page: string; name: string; email: string; note: string; starts_at: number; status: string; created_at: number }>(sql`select b.id, p.title as page, b.name, b.email, b.note, b.starts_at, b.status, b.created_at
+  const books = await db.all<{ id: string; page: string; name: string; email: string; note: string; answers: string; starts_at: number; status: string; created_at: number }>(sql`select b.id, p.title as page, b.name, b.email, b.note, b.answers, b.starts_at, b.status, b.created_at
     from bookings b join scheduling_pages p on p.id = b.page_id where b.org_id = ${orgId} and lower(b.email) = ${email} order by b.starts_at desc limit ${L.maxRows}`);
   return {
     contacts: contacts.map((c) => ({ id: c.id, name: c.name, email: c.email, phone: c.phone, title: c.title, notes: c.notes, createdAt: Number(c.created_at) })),
     forms,
-    bookings: books.map((b) => ({ id: b.id, page: b.page, name: b.name, email: b.email, note: b.note, startsAt: Number(b.starts_at), status: b.status, createdAt: Number(b.created_at) })),
+    bookings: books.map((b) => ({ id: b.id, page: b.page, name: b.name, email: b.email, note: b.note, answers: JSON.parse(b.answers) as unknown, startsAt: Number(b.starts_at), status: b.status, createdAt: Number(b.created_at) })),
   };
 }
 const countsOf = (m: Matches): DataMatchCounts => ({ contacts: m.contacts.length, forms: m.forms.length, bookings: m.bookings.length });

@@ -387,3 +387,58 @@ test("poll lifecycle: an unanswered option can change; after voting, only poll c
   await expect(guest.getByRole("heading", { name: "Edited title" })).toBeVisible();
   await guest.context().close();
 });
+
+test("booking setup adds a public place and optional questions before creating the page", async ({ page, browser }) => {
+  test.skip(!!process.env.E2E_BASE_URL, "Local test data only");
+  await demo(page);
+  await page.goto("/app/meetings");
+  await page.locator(".ds-page-header").getByRole("link", { name: "Booking page", exact: true }).click();
+  const booking = page.getByRole("tabpanel");
+  await expect(booking.getByLabel("Meeting place address")).toBeVisible();
+  await booking.getByLabel("Link", { exact: true }).fill(`qa-questions-${Date.now()}`);
+  await booking.getByLabel("Title", { exact: true }).fill("QA booking questions");
+  await booking.getByLabel("Time zone").selectOption({ label: "America/New_York" });
+  await booking.getByLabel("Notice").selectOption("0");
+  await booking.getByLabel("Meeting place address").fill("1 Example Street, Sydney");
+  await booking.getByRole("button", { name: "Add question" }).click();
+  await booking.getByLabel("Question 1", { exact: true }).fill("What should we cover?");
+  await booking.getByRole("button", { name: "Create booking page" }).click();
+  await expect(booking.getByTestId("address-text")).toHaveText("1 Example Street, Sydney");
+  const href = await booking.getByTestId("booking-link").getAttribute("href");
+  const guest = await anon(browser);
+  await guest.goto(new URL(href!).pathname);
+  await expect(guest.getByTestId("book-location")).toContainText("1 Example Street, Sydney");
+  const time = guest.getByRole("button", { name: /^\d{1,2}:\d\d(?:\s[AP]M)?$/i }).first();
+  await time.click();
+  await guest.getByLabel("Name", { exact: true }).fill("QA booking guest");
+  await guest.getByLabel("Email", { exact: true }).fill("qa-booking@example.test");
+  await guest.getByLabel("What should we cover?").fill("A synthetic guest answer");
+  await guest.getByRole("button", { name: "Confirm booking" }).click();
+  await expect(guest.getByRole("heading", { name: "You're booked" })).toBeVisible();
+  await page.reload();
+  await page.getByText("Guest answers (1)").click();
+  await expect(page.getByText("A synthetic guest answer")).toBeVisible();
+  await guest.context().close();
+});
+
+test("event cancellation and resource archive explain their consequences before confirming", async ({ page }) => {
+  test.skip(!!process.env.E2E_BASE_URL, "Local test data only");
+  await demo(page);
+  const r = await page.request.post("/api/booking/events", { data: {
+    title: "QA cancellation confirmation", startsAt: nextWeekday(17, 4).toISOString(),
+    endsAt: nextWeekday(19, 4).toISOString(), timezone: tz, capacity: 4, status: "published",
+  } });
+  expect(r.ok(), await r.text()).toBe(true);
+  await page.goto("/app/scheduling?tab=events");
+  await page.getByRole("button", { name: /QA cancellation confirmation/ }).click();
+  await page.getByRole("button", { name: "Cancel event", exact: true }).click();
+  const cancel = page.getByRole("dialog", { name: "Cancel this event?" });
+  await expect(cancel).toContainText("Everyone going or waiting gets an email");
+  await cancel.getByRole("button", { name: "Cancel", exact: true }).click();
+  const room = await page.request.post("/api/booking/resources", { data: { name: "QA archive room", kind: "room", timezone: tz, days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] } });
+  expect(room.ok(), await room.text()).toBe(true);
+  await page.goto("/app/scheduling?tab=resources");
+  await page.getByRole("button", { name: "Edit QA archive room" }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Archive QA archive room?" })).toContainText("Bookings already made stay as they are");
+});
