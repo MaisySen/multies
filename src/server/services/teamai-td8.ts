@@ -28,7 +28,7 @@ import { listProposalsForRunIds } from "./ai/tools/apply-proposal";
 import { publishChat } from "../realtime/publish";
 import {
   TEAMAI_CAPS as CAP, FINISHED_RUN_STATUSES, REASON_TEXT, ROUTINE_OUTPUTS, ROUTINE_TRIGGERS, citedNumbers, cleanText, dayStart, extractMentionedAgentTarget, mentionsAssistant, nextRunAt, normalizeKnobs, questionOf,
-  FREE_LIMIT_REPLY, freeWindowStart, validateKnobValues, type InstructionSet, type MemoryEntry, type Routine, type RoutineOutput, type RoutineTrigger, type RunEntry, type RunKind, type RunStatus, type TeamAiState,
+  FREE_LIMIT_REPLY, freeWindowStart, validateKnobValues, type InstructionSet, type MemoryEntry, type Routine, type RoutineOutput, type RoutineTrigger, type RunEntry, type RunKind, type RunStatus, type TeamAiState, type TryRunEntry,
 } from "@/shared/teamai-td8";
 import { featureOn, flagOrgCond, passWorkspaces } from "./console/flags";
 
@@ -405,13 +405,14 @@ export async function deleteSkillEval(deps: Deps, a: A, skillId: string, evalId:
   return { ok: true };
 }
 
-export async function tryInstruction(deps: Deps, a: A, id: string): Promise<RunEntry> {
+export async function tryInstruction(deps: Deps, a: A, id: string): Promise<TryRunEntry> {
   const r = await insRow(deps, a, id);
   const runId = await enqueue(deps, a.orgId, { kind: "try", label: r.name, eventKey: `try:${a.userId}:${deps.now().getTime()}:${newId("k")}`, output: "draft",
     input: { instructionId: r.id }, actorId: a.userId!, actorName: a.name || a.email, routineId: null });
   if (!runId) throw new HttpError(409, "limit_reached", "Daily limit reached, try again tomorrow.");
-  await processRun(deps, runId);
-  return getRun(deps, a, runId);
+  const preview = await processRun(deps, runId);
+  const run = await getRun(deps, a, runId);
+  return preview ? { ...run, preview } : run;
 }
 
 // ---------------------------------------------------------------- routines
@@ -999,7 +1000,7 @@ export async function sharedSources(deps: Deps, asker: A, question: string, chan
   return found.slice(0, CAP.sourcesMax);
 }
 
-export async function processRun(deps: Deps, runId: string): Promise<void> {
+export async function processRun(deps: Deps, runId: string): Promise<TryRunEntry["preview"]> {
   const now = deps.now().getTime();
   const claimed = await deps.db.all<RunRow>(sql`update teamai_runs set status = 'running', started_at = ${now} where id = ${runId} and status = 'queued' returning *`);
   const r = claimed[0];
@@ -1219,12 +1220,20 @@ export async function processRun(deps: Deps, runId: string): Promise<void> {
       if (preview && (agentRes.status !== "answered" || isUnfinishedPreview(agentRes.answer, ins.body))) {
         throw new RunStop("preview_incomplete");
       }
-      const withFallback = agentRes.routing.fallback?.message && !agentRes.answer.includes(agentRes.routing.fallback.message)
-        ? `${agentRes.answer}\n\n${agentRes.routing.fallback.message}`
+      // The router generates this note from the provider's public name and a classified reason.
+      const fallbackMessage = agentRes.routing.fallback?.message;
+      const separator = "\n\n";
+      const previewResult = preview && fallbackMessage ? {
+        draft: cleanText(agentRes.answer, CAP.draftChars - separator.length - fallbackMessage.length, true).trimEnd(),
+        fallbackMessage,
+      } : undefined;
+      const withFallback = fallbackMessage && !agentRes.answer.includes(fallbackMessage)
+        ? `${agentRes.answer}${separator}${fallbackMessage}`
         : agentRes.answer;
-      // A routing note isn’t part of the requested draft; the run already keeps fallback metadata.
-      const finalText = cleanText(preview ? agentRes.answer : withFallback, CAP.draftChars, true);
-      if (!finalText) throw new RunStop("empty");
+      const finalText = previewResult
+        ? `${previewResult.draft}${separator}${previewResult.fallbackMessage}`
+        : cleanText(withFallback, CAP.draftChars, true);
+      if (!(previewResult?.draft ?? finalText)) throw new RunStop("empty");
 
       if (agentRes.routing.fallback) {
         // Count against free slot when BYOK fell back to built-in Workers AI.
@@ -1264,6 +1273,7 @@ export async function processRun(deps: Deps, runId: string): Promise<void> {
         })),
         reviewStatus,
       });
+      return previewResult;
     } catch (err) {
       if (!key) await giveBackFreeSlot(deps, r);
       if (err instanceof HttpError) {

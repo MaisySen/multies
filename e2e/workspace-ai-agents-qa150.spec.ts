@@ -70,6 +70,35 @@ test("Team AI Try it announces progress, shows the actual draft and renders clea
   await expect(row).not.toContainText(/Try\s+,/);
 });
 
+test("Team AI Try it discloses fallback outside the copyable draft", async ({ page }) => {
+  await newOwner(page);
+  const key = await page.request.put("/api/ai/key", {
+    headers: headers(), data: { provider: "openai", apiKey: ["local", "fixture", "not", "a", "key"].join("-") },
+  });
+  expect(key.status()).toBe(200);
+  const instruction = await page.request.post("/api/team-ai/instructions", {
+    headers: headers(), data: { name: "QA fallback preview", body: "Write one sentence about our pricing launch." },
+  });
+  expect(instruction.status()).toBe(201);
+  const { id } = await instruction.json();
+  const draft = "The team agreed to ship the new pricing page this week.";
+  const fallbackMessage = "Built-in AI wrote this because OpenAI refused your workspace's AI key. An admin can fix it in Settings, AI.";
+  // The route's refusal handling is exercised with a synthetic 401 in QUAL1; here we exercise the dialog and copy control.
+  await page.route(`**/api/team-ai/instructions/${id}/run`, (route) => route.fulfill({
+    json: { status: "done", result: `${draft}\n\n${fallbackMessage}`, fallbackReason: "key_refused", preview: { draft, fallbackMessage } },
+  }));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", { value: async (value: string) => sessionStorage.setItem("teamai-test-copy", value) });
+  });
+  await page.goto("/app/settings/team-ai?tab=instructions");
+  await page.getByRole("button", { name: "Try it", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Draft" });
+  await expect(dialog.getByTestId("try-result")).toHaveText(draft);
+  await expect(dialog.getByText(fallbackMessage, { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: /copy/i }).click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("teamai-test-copy"))).toBe(draft);
+});
+
 test("Automation Runs records matching rule activity without counting unrelated activity or Team AI", async ({ page }) => {
   await newOwner(page);
   const project = await page.request.post("/api/projects", { headers: headers(), data: { name: "QA workflow project" } });

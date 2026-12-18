@@ -173,6 +173,11 @@ export interface RunEntry {
   reviewedBy?: string | null; reviewedAt?: string | null;
   proposals?: { id: string; toolName: string; impactTier: "standard" | "high"; status: string; title: string; summary: string; targetUrl: string | null; warning: string | null }[];
 }
+/** Try it can show the routing notice separately without changing the run log's result. */
+export interface TryRunEntry extends RunEntry {
+  preview?: { draft: string; fallbackMessage: string };
+}
+
 export interface TeamAiState {
   isAdmin: boolean;
   /** source: own_key = the workspace's key (no daily free limit); built_in = free built in AI under the daily limit; none = nothing can run. */

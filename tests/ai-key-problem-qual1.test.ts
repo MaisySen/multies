@@ -14,7 +14,7 @@ import { deliverInbound } from "@/server/services/mail/delivery";
 import { aiKeys } from "@/server/db/schema";
 import { askAi } from "@/server/services/tools/ai-meter";
 import { AI_PROVIDER_INFO } from "@/server/services/ai/providers";
-import { AI2_CURATED_MODELS, aiKeyProblemText, pickRecommended } from "@/shared/ai-connect-ai2";
+import { AI2_CURATED_MODELS, aiFallbackText, aiKeyProblemText, pickRecommended } from "@/shared/ai-connect-ai2";
 
 const ANT = "sk-ant-api03-" + "a".repeat(40) + "WXYZ";
 const ANT2 = "sk-ant-api03-" + "c".repeat(40) + "QRST";
@@ -280,7 +280,10 @@ describe("with AI_KEY_FALLBACK=on, built-in AI stands in for a refused key, and 
     const set = await t.c.post("/api/team-ai/instructions", { name: "Standup", body: "Write a standup summary", shared: true });
     const run = (await t.c.post(`/api/team-ai/instructions/${set.body.id}/run`)).body;
     expect(run.status).toBe("done");
+    const fallbackMessage = aiFallbackText("key_refused", "Anthropic");
     expect(run.result).toMatch(/^Built in draft\n\nBuilt-in AI wrote this because Anthropic refused/);
+    expect(run).toMatchObject({ fallbackReason: "key_refused", preview: { draft: "Built in draft", fallbackMessage } });
+    noSecret(run);
     const st = (await t.c.get("/api/team-ai/state")).body.ai;
     expect(st).toMatchObject({ key: true, source: "built_in", keyProblem: "key_refused", keyProblemMessage: REFUSED });
     // No built-in AI here: nothing can run, the run says why in plain words.
@@ -289,6 +292,8 @@ describe("with AI_KEY_FALLBACK=on, built-in AI stands in for a refused key, and 
     const failed = (await t.c.post(`/api/team-ai/instructions/${set.body.id}/run`)).body;
     expect(failed).toMatchObject({ status: "failed", reason: "key_refused" });
     expect(failed.reasonText).toMatch(/refused the workspace's AI key/);
+    expect(failed.preview).toBeUndefined();
+    noSecret(failed);
   });
 
   it("QUAL1 review: when built-in AI cannot stand in (its free limit), an @assistant mention names the key problem, not 'add your own AI key'", async () => {

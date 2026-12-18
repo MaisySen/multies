@@ -55,6 +55,8 @@ describe("Team AI instruction preview", () => {
     expect(made.status).toBe(201);
     const result = await t.admin.post(`/api/team-ai/instructions/${made.body.id}/run`);
     expect(result.body).toMatchObject({ status: "done", result: "The launch is ready for review." });
+    expect(result.body.preview).toBeUndefined();
+    expect(result.body.fallbackReason).toBeUndefined();
     const [call] = t.providerCalls();
     expect(call.body).toContain("return just its requested deliverable");
     expect(call.body).not.toContain('"name":"propose_');

@@ -20,7 +20,7 @@ import { LoadError } from "@/web/components/load-error-t1g";
 import { useDialogs } from "@/web/components/ui/confirm";
 import {
   REASON_TEXT, ROUTINE_TRIGGERS, TEAMAI_CAPS, TRIGGER_LABEL, WEEKDAYS, describeSchedule, whenInZone,
-  type InstructionSet, type MemoryEntry, type Routine, type RoutineOutput, type RoutineTrigger, type RunEntry, type TeamAiState,
+  type InstructionSet, type MemoryEntry, type Routine, type RoutineOutput, type RoutineTrigger, type RunEntry, type TeamAiState, type TryRunEntry,
 } from "@/shared/teamai-td8";
 import { AI_KEY_FIX_PATH } from "@/shared/ai-connect-ai2"; // QUAL1
 
@@ -253,14 +253,14 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: qk.instructions, queryFn: () => api.get<{ instructions: InstructionSet[] }>("/team-ai/instructions"), ...quickRetry });
   const [edit, setEdit] = useState<{ ins: InstructionSet | null } | null>(null);
-  const [result, setResult] = useState<RunEntry | null>(null);
+  const [result, setResult] = useState<TryRunEntry | null>(null);
   const [busy, setBusy] = useState<{ id: string; kind: "run" | "delete" } | null>(null);
   const { confirm, dialogs } = useDialogs();
   const run = async (i: InstructionSet) => {
     if (busy) return;
     setResult(null);
     setBusy({ id: i.id, kind: "run" });
-    try { const r = await api.post<RunEntry>(`/team-ai/instructions/${encodeURIComponent(i.id)}/run`); setResult(r); await qc.invalidateQueries({ queryKey: qk.runs }); await qc.invalidateQueries({ queryKey: qk.state }); }
+    try { const r = await api.post<TryRunEntry>(`/team-ai/instructions/${encodeURIComponent(i.id)}/run`); setResult(r); await qc.invalidateQueries({ queryKey: qk.runs }); await qc.invalidateQueries({ queryKey: qk.state }); }
     catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
   };
   const remove = async (i: InstructionSet) => {
@@ -273,6 +273,7 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
   const items = q.data?.instructions ?? [];
   const canRun = canRunNow(s.ai);
   const running = busy?.kind === "run" ? items.find((i) => i.id === busy.id) : undefined;
+  const draft = result?.preview?.draft ?? result?.result ?? "";
   return (
     <section aria-label="Instructions" className="space-y-3">
       <div className="flex justify-end"><Button size="sm" onClick={() => setEdit({ ins: null })} data-testid="ins-new">New instruction set</Button></div>
@@ -303,7 +304,11 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
       {edit && <InstructionDialog s={s} open initial={edit.ins} onClose={() => setEdit(null)} />}
       <Dialog open={!!result} onClose={() => setResult(null)} title={result?.status === "done" ? "Draft" : "Not run"} footer={<><Button variant="secondary" onClick={() => setResult(null)}>Done</Button></>}>
         {result?.status === "done" ? (
-          <div className="space-y-2"><p className="whitespace-pre-wrap break-words text-[14px] text-fg" data-testid="try-result">{result.result}</p><CopyButton value={result.result ?? ""} label="Copy" /></div>
+          <div className="space-y-2">
+            <p className="whitespace-pre-wrap break-words text-[14px] text-fg" data-testid="try-result">{draft}</p>
+            {result.preview && <p className="text-[13px] text-muted">{result.preview.fallbackMessage}</p>}
+            <CopyButton value={draft} label="Copy" />
+          </div>
         ) : <p className="text-[14px] text-muted" data-testid="try-result">{result?.reasonText ?? "It did not run."}</p>}
       </Dialog>
       {dialogs}
