@@ -9,7 +9,7 @@ import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
 import { Input, Textarea } from "@/web/components/ui/input";
 import { IconArrowLeft, IconSend } from "@/web/components/ui/icon";
-import { Honeypot, useShield } from "@/web/lib/use-shield";
+import { Honeypot, formElapsedMs, useShield } from "@/web/lib/use-shield";
 import { answerText, fieldError, MULTI_SEPARATOR, ratingRange, visibleFieldIds, type LogicField } from "@/shared/form-logic";
 import { fillVariables, pickHidden } from "@/shared/forms-plus";
 import { td7Body } from "../forms-td7/public-td7"; // TD7: password access and resume token ride along
@@ -94,7 +94,7 @@ export function ChatForm({ slug, form, embed }: { slug: string; form: PublicForm
     setBusy(true);
     try {
       const sendable = Object.fromEntries(Object.entries(answers).filter(([k]) => shown.has(k)));
-      const r = await shield.send((s) => api.post<{ ok: boolean; message: string }>(`/public/forms/${slug}`, { ...td7Body(slug), answers: sendable, hidden, website: shield.honeypot.value, elapsedMs: Date.now() - opened.current, shield: s }));
+      const r = await shield.send(async (s) => api.post<{ ok: boolean; message: string }>(`/public/forms/${slug}`, { ...td7Body(slug), answers: sendable, hidden, website: shield.honeypot.value, elapsedMs: await formElapsedMs(opened.current), shield: s }));
       setDone(r.message);
     } catch (e) {
       if (e instanceof ApiError && e.fields && Object.keys(e.fields).length) {

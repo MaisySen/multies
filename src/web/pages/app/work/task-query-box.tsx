@@ -9,7 +9,7 @@ import { cn } from "@/web/lib/cn";
 import { parseTaskQuery, suggest, TaskQueryError, type QueryKey } from "@/shared/task-query";
 import { tr } from "@/web/i18n"; // POL4 (HQ MB-356)
 
-export function TaskQueryBox({ value, onApply, values }: { value: string; onApply: (q: string | null) => void; values: Partial<Record<QueryKey, string[]>> }) {
+export function TaskQueryBox({ value, onApply, values, compact }: { value: string; compact?: boolean; onApply: (q: string | null) => void; values: Partial<Record<QueryKey, string[]>> }) {
   const [text, setText] = useState(value);
   const [cursor, setCursor] = useState(value.length);
   const [open, setOpen] = useState(false);
@@ -48,11 +48,11 @@ export function TaskQueryBox({ value, onApply, values }: { value: string; onAppl
 
   return (
     <div className="relative">
-      <div className={cn("flex h-8 w-72 items-center gap-1.5 rounded-lg border bg-elevated px-2 text-[13px] transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/15 max-sm:h-11 max-sm:w-64 max-sm:px-3", error && !items.length ? "border-bad" : "border-line")}>
+      <div className={cn("flex h-8 w-72 items-center gap-1.5 rounded-lg border bg-elevated px-2 text-[13px] transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/15 max-sm:h-11 max-sm:w-[min(16rem,calc(100vw-8.5rem))] max-sm:px-3", error && !items.length ? "border-bad" : "border-line")}>
         <IconSearch className="h-3.5 w-3.5 shrink-0 text-subtle" aria-hidden />
         <input ref={ref} aria-label={tr("tasks.search_tasks")} role="combobox" aria-expanded={items.length > 0} aria-controls="task-query-suggestions" aria-autocomplete="list"
           aria-invalid={!!error} aria-describedby={error ? "task-query-error" : undefined}
-          placeholder={tr("tasks.search_or_filter")} value={text} spellCheck={false}
+          placeholder={compact ? tr("tasks.search_tasks") : tr("tasks.search_or_filter")} value={text} spellCheck={false}
           className="h-full min-w-0 flex-1 bg-transparent font-mono text-[12.5px] outline-none placeholder:font-sans placeholder:text-subtle max-sm:text-base"
           onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 120)}
           onChange={(e) => { setText(e.target.value); setCursor(e.target.selectionStart ?? e.target.value.length); setOpen(true); setActive(0); setNavigated(false); }}
@@ -66,13 +66,13 @@ export function TaskQueryBox({ value, onApply, values }: { value: string; onAppl
           }} />
         {text && <button type="button" aria-label="Clear the query" onClick={() => { setText(""); onApply(null); }} className="grid place-items-center rounded text-subtle hover:text-fg max-sm:h-8 max-sm:w-8"><IconClose className="h-3 w-3" /></button>}
       </div>
-      {error && !items.length && <p id="task-query-error" role="alert" className="absolute left-0 top-9 z-30 w-80 rounded-md border border-bad/30 bg-elevated px-2 py-1 text-[12px] text-bad shadow-pop">{error.message}</p>}
+      {error && !items.length && <p id="task-query-error" role="alert" className="absolute left-0 top-full z-30 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-md border border-bad/30 bg-elevated px-2 py-1 text-[12px] text-bad shadow-pop">{error.message}</p>}
       {items.length > 0 && (
-        <ul id="task-query-suggestions" role="listbox" aria-label="Suggestions" className="absolute left-0 top-9 z-30 max-h-72 w-80 overflow-auto rounded-lg border border-line bg-elevated py-1 shadow-pop">
+        <ul id="task-query-suggestions" role="listbox" aria-label="Suggestions" className="absolute left-0 top-full z-30 mt-1 max-h-72 w-80 max-w-[calc(100vw-2rem)] overflow-auto rounded-lg border border-line bg-elevated py-1 shadow-pop">
           {items.map((it, i) => (
             <li key={it.insert} role="option" aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); pick(i); }} onMouseEnter={() => setActive(i)}
-              className={cn("flex cursor-pointer items-baseline gap-2 px-2.5 py-1.5 text-[12.5px]", i === active && "bg-hover")}>
-              <span className="font-mono text-fg">{it.label}</span>
+              className={cn("flex cursor-pointer items-baseline gap-2 px-2.5 py-1.5 text-[12.5px] max-sm:min-h-11 max-sm:items-center", i === active && "bg-hover")}>
+              <span className="min-w-0 break-words font-mono text-fg">{it.label}</span>
               {it.hint && <span className="truncate text-[11.5px] text-subtle">{it.hint}</span>}
             </li>
           ))}

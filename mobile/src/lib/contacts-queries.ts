@@ -3,7 +3,7 @@
  * change on the server. The visit plan is kept on this phone only, as the web keeps it in the browser.
  */
 import { useCallback, useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useSession } from "./session";
 import { kv } from "./kv";
 import {
@@ -27,10 +27,19 @@ const retry = (n: number, e: unknown) => !noAccess(e) && !notFoundErr(e) && n < 
 export function useContacts(q: string) {
   const { transport, mode, status } = useSession();
   const query = contactsQuery(q);
-  return useQuery({
-    queryKey: [...contactKeys.list(query), mode],
+  return useInfiniteQuery({
+    queryKey: [...contactKeys.list(query), mode, "pages"],
     enabled: status === "signedIn",
-    queryFn: () => transport.request<ContactListResponse>("GET", `/contacts${query}`),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => transport.request<ContactListResponse>("GET", `/contacts${query}${pageParam ? "&offset=" + pageParam : ""}`),
+    getNextPageParam: (last, _pages, offset) => {
+      const next = offset + last.contacts.length;
+      return last.contacts.length && next < last.total ? next : undefined;
+    },
+    select: ({ pages }) => ({
+      total: pages[0].total,
+      contacts: Array.from(new Map(pages.flatMap(page => page.contacts.map(c => [c.id, c] as const))).values()),
+    }),
     retry,
     placeholderData: (prev) => prev,
   });

@@ -15,7 +15,7 @@ import { jobs } from "../db/schema";
 import { newId } from "../lib/crypto";
 import { inIds } from "../lib/sql-chunks";
 
-export type JobType = "mail.deliver" | "system-mail.send" | "push.send" | "demo.seed_suite" | "data-move.notify" | "billing.referral_grant" | "tools.merge_send" | "campaign.batch" | "campaign.send" | "journey.step" | "notify.mail" | "form.webhook_deliver" | "form.notify_email" | "form.retention_sweep" | "form.partial_reminder_sweep" | "crm.lead_ingest_async" | "crm.sequence_step" | "crm.escalation_check" | `test.${string}`;
+export type JobType = "mail.deliver" | "system-mail.send" | "push.send" | "demo.seed_suite" | "data-move.notify" | "billing.referral_grant" | "tools.merge_send" | "campaign.batch" | "campaign.send" | "journey.step" | "notify.mail" | "form.webhook_deliver" | "form.notify_email" | "form.retention_sweep" | "form.partial_reminder_sweep" | "crm.lead_ingest_async" | "crm.sequence_step" | "crm.escalation_check" | "crm.follow_up" | `test.${string}`;
 
 export class RetryableJobError extends Error {}
 export class PermanentJobError extends Error {}
@@ -58,7 +58,7 @@ const SHORT_LEASE: Partial<Record<JobType, number>> = { "demo.seed_suite": 15_00
  * workers running at once never take the same job; a crashed worker's lease expires
  * and the job runs again.
  */
-export async function runDueJobs(deps: Deps, limit = 25, only: { types?: JobType[]; excludeTypes?: JobType[]; orgId?: string; budgetMs?: number } = {}): Promise<{ ran: number; failed: number; dead: number }> {
+export async function runDueJobs(deps: Deps, limit = 25, only: { jobId?: string; types?: JobType[]; excludeTypes?: JobType[]; orgId?: string; budgetMs?: number } = {}): Promise<{ ran: number; failed: number; dead: number }> {
   const now = deps.now();
   const started = Date.now();
   const due = await deps.db.select().from(jobs).where(and(
@@ -66,6 +66,7 @@ export async function runDueJobs(deps: Deps, limit = 25, only: { types?: JobType
       and(eq(jobs.status, "pending"), lte(jobs.runAt, now)),
       and(eq(jobs.status, "running"), lt(jobs.lockedUntil, now)),
     ),
+    only.jobId ? eq(jobs.id, only.jobId) : undefined,
     only.types ? inIds(jobs.type, only.types) : undefined,
     only.excludeTypes ? notInArray(jobs.type, only.excludeTypes) : undefined,
     only.orgId ? eq(jobs.orgId, only.orgId) : undefined,

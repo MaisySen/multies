@@ -11,6 +11,17 @@ import { IconFrame, MotionEntrance, SpringPressable } from "./motion";
  */
 export const GROUP = { inset: 16, radius: 16, row: 50, tile: 30, tileRadius: 9, gap: 26, text: 12 } as const;
 
+/** Same surface as InsetGroup, with independently mounted rows for FlatList. */
+export function InsetCell({ index, count, children, testID }: { index: number; count: number; children: ReactNode; testID?: string }) {
+  const last = index === count - 1;
+  return (
+    <View testID={testID} style={[g.group, index > 0 && g.continued, !last && g.continues]}>
+      {children}
+      {!last && <View style={g.sep} />}
+    </View>
+  );
+}
+
 export function InsetGroup({ header, footer, children, style, testID }: { header?: string; footer?: string; children: ReactNode; style?: StyleProp<ViewStyle>; testID?: string }) {
   const items = Children.toArray(children).filter((c) => isValidElement(c));
   return (
@@ -80,6 +91,8 @@ export function SpringIn({ children, delay = 0, style }: { children: ReactNode; 
 }
 
 export const g = StyleSheet.create({
+  continued: { borderTopLeftRadius: 0, borderTopRightRadius: 0, borderTopWidth: 0 },
+  continues: { borderBottomLeftRadius: 0, borderBottomRightRadius: 0, borderBottomWidth: 0 },
   header: { color: colors.subtle, fontSize: GROUP.text, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.7, marginHorizontal: GROUP.inset + 10, marginBottom: 7 },
   footer: { color: colors.subtle, fontSize: 12.5, lineHeight: 18, marginHorizontal: GROUP.inset + 10, marginTop: 7 },
   group: { marginHorizontal: GROUP.inset, borderRadius: GROUP.radius, backgroundColor: colors.surface, overflow: "hidden", borderWidth: hairline ? StyleSheet.hairlineWidth : 0, borderColor: colors.line },

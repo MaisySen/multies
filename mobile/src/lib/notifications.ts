@@ -18,7 +18,7 @@ export const CATEGORY_LABELS: Record<string, { label: string; hint: string }> = 
   assignment: { label: "Assigned to you", hint: "A task is given to you" },
   comment: { label: "Comments", hint: "New comments on tasks you follow" },
   approval: { label: "Approvals", hint: "An agent asks to send a message" },
-  due_soon: { label: "Due soon", hint: "Your tasks that are close to their due date" },
+  due_soon: { label: "Due soon", hint: "Upcoming tasks and contact follow-ups" },
   chat: { label: "Chat messages", hint: "Direct messages and thread replies" },
   email: { label: "Email", hint: "New mail in your inboxes" },
   status: { label: "Status changes", hint: "Tasks you follow change status" },
@@ -62,6 +62,9 @@ export function notificationTarget(n: AppNotification, webBase: string): Notific
   const id = n.entityId;
   if (id) {
     switch (n.entityType) {
+      case "lead":
+      case "contact": return { kind: "route", href: { pathname: "/contact/[id]", params: { id } } };
+      case "doc": return { kind: "route", href: { pathname: "/doc/comments/[id]", params: { id } } };
       case "task": return { kind: "route", href: { pathname: "/task/[id]", params: { id } } };
       case "chat_message": return { kind: "route", href: { pathname: "/chat/message/[id]", params: { id } } };
       case "approval": return { kind: "route", href: { pathname: "/approval/[id]", params: { id } } };

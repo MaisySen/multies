@@ -735,6 +735,7 @@ describe("CRM Analytics v2, Alerts & Flows (Wave 7)", () => {
       "lead.assigned",
       "lead.escalated",
       "lead.content_viewed",
+      "lead.follow_up_due",
       "sequence.step_due",
       "sequence.completed",
       "chat.inbound",
@@ -743,11 +744,12 @@ describe("CRM Analytics v2, Alerts & Flows (Wave 7)", () => {
     expect(categoryOf("lead.assigned")).toBe("assignment");
     expect(categoryOf("lead.escalated")).toBe("assignment");
     expect(categoryOf("lead.content_viewed")).toBe("mention");
+    expect(categoryOf("lead.follow_up_due")).toBe("due_soon");
     expect(categoryOf("sequence.step_due")).toBe("due_soon");
     expect(categoryOf("sequence.completed")).toBe("status");
     expect(categoryOf("chat.inbound")).toBe("chat");
     expect(linkFor({ entityType: "contact", entityId: "con_1", type: "lead.assigned" })).toBe(
-      "/app/work/leads?contact=con_1",
+      "/app/contacts/con_1",
     );
     expect(
       linkFor({ entityType: "chat_conversation", entityId: "conv_9", type: "chat.inbound" }),

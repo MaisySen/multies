@@ -17,7 +17,7 @@ import { isAgentLike, PRIORITY_COLOR, PRIORITY_LABEL, dueLabel, isOverdue, useAs
 
 const keep = { onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation(), onPointerDown: (e: React.PointerEvent) => e.stopPropagation() };
 const PRIORITIES: Priority[] = ["urgent", "high", "medium", "low", "none"];
-const chip = "inline-flex h-6 shrink-0 items-center whitespace-nowrap gap-1 rounded-md px-1.5 text-[11.5px] text-subtle transition-colors duration-100 hover:bg-hover hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand motion-reduce:transition-none";
+const chip = "inline-flex h-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center shrink-0 items-center whitespace-nowrap gap-1 rounded-md px-1.5 text-[11.5px] text-subtle transition-colors duration-100 hover:bg-hover hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand motion-reduce:transition-none";
 
 export function CardTitle({ t, onOpen }: { t: Task; onOpen?: () => void }) {
   const qc = useQueryClient();
@@ -61,15 +61,33 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
   const qc = useQueryClient();
   const people = useAssignees();
   const [dueOpen, setDueOpen] = useState(false);
-  const [assignOpen, setAssignOpen] = useState(false);
+  const [assignAt, setAssignAt] = useState<{ top: number; left: number; up: boolean } | null>(null);
+  const assignOpen = !!assignAt;
   const assignRef = useRef<HTMLSpanElement>(null);
+  const assignBoxRef = useRef<HTMLDivElement>(null);
+  const placeAssign = (r: DOMRect) => {
+    const up = window.innerHeight - r.bottom < 320 && r.top > window.innerHeight - r.bottom;
+    return { top: up ? r.top - 6 : r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - 224)), up };
+  };
   useEffect(() => {
     if (!assignOpen) return;
-    const onDown = (e: MouseEvent) => { if (!assignRef.current?.contains(e.target as Node)) setAssignOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setAssignOpen(false); } };
+    const onDown = (e: MouseEvent) => {
+      if (!assignRef.current?.contains(e.target as Node) && !assignBoxRef.current?.contains(e.target as Node)) setAssignAt(null);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setAssignAt(null); } };
+    const onScroll = (e: Event) => {
+      const target = e.target as Node;
+      if (assignBoxRef.current?.contains(target)) return;
+      const el = assignRef.current;
+      if (!el || !(target === document || target.contains?.(el))) return;
+      const r = el.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) { setAssignAt(null); return; }
+      setAssignAt((cur) => (cur ? placeAssign(r) : cur));
+    };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+    window.addEventListener("scroll", onScroll, true);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); window.removeEventListener("scroll", onScroll, true); };
   }, [assignOpen]);
   const currentAssignees = t.assignees?.length ? t.assignees : (t.assignee ? [t.assignee] : []);
   const currentKeys = currentAssignees.map((a) => `${a.type}:${a.id}`);
@@ -93,10 +111,10 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
     save({ assignees: nextKeys }, (x) => ({ ...x, assignees: nextList, assignee: nextList[0] ?? null, assigneeId: nextKeys[0] ?? null }));
   };
   return (
-    <span {...keep} className="flex items-center gap-0.5" data-testid="card-quick-edits">
+    <span {...keep} className="flex min-w-0 flex-wrap items-center gap-0.5" data-testid="card-quick-edits">
       {/* The column already says the status, so its chip shows on hover or keyboard focus only (no extra ink at rest). */}
-      <span className="hidden group-focus-within:inline-flex group-hover:inline-flex">
-      <Menu align="start" label={`Status: ${t.statusName}`} trigger={
+      <span className="hidden pointer-coarse:inline-flex group-focus-within:inline-flex group-hover:inline-flex">
+      <Menu align="start" label={`Status: ${t.statusName}, ${t.title}`} trigger={
         <button type="button" className={chip} title={t.statusName} data-testid="card-status"><span className="h-2.5 w-2.5 rounded-full border-2" style={{ borderColor: t.statusColor }} /></button>}>
         {project.statuses.map((s) => (
           <MenuItem key={s.id} onSelect={() => s.id !== t.statusId && save({ statusId: s.id }, (x) => ({ ...x, statusId: s.id, statusName: s.name, statusColor: s.color, status: s.category }), `Moved to ${s.name}`)}
@@ -106,7 +124,7 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
         ))}
       </Menu>
       </span>
-      <Menu align="start" label={`Priority: ${PRIORITY_LABEL[t.priority]}`} trigger={
+      <Menu align="start" label={`Priority: ${PRIORITY_LABEL[t.priority]}, ${t.title}`} trigger={
         <button type="button" className={cn(chip, t.priority !== "none" && PRIORITY_COLOR[t.priority])} data-testid="card-priority">
           <IconFlag className="h-3 w-3" />{t.priority !== "none" && <span>{PRIORITY_LABEL[t.priority]}</span>}
         </button>}>
@@ -117,7 +135,7 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
         ))}
       </Menu>
       <span className="relative">
-        <button type="button" className={cn(chip, isOverdue(t) && "text-bad")} aria-label={t.due ? `Due ${dueLabel(t.due)}, change` : "Set a due date"} aria-expanded={dueOpen} onClick={() => setDueOpen((o) => !o)} data-testid="card-due">
+        <button type="button" className={cn(chip, isOverdue(t) && "text-bad")} aria-label={`${t.due ? `Due ${dueLabel(t.due)}, change` : "Set a due date"} for ${t.title}`} aria-expanded={dueOpen} onClick={() => setDueOpen((o) => !o)} data-testid="card-due">
           <IconCalendar className="h-3 w-3" />{t.due && <span>{dueLabel(t.due)}</span>}
         </button>
         {dueOpen && (
@@ -133,7 +151,12 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
           them as a whole word (WCAG 2.5.3). Not in brackets: axe drops parenthetical text before it compares, which is why
           R43's "Assignee: Ann Brown (AB)" still failed. */}
       <span ref={assignRef} className="relative">
-        <button type="button" className={chip} aria-label={assignLabel} aria-expanded={assignOpen} aria-haspopup="listbox" onClick={() => setAssignOpen((o) => !o)} data-testid="card-assignee">
+        <button type="button" className={chip} aria-label={`${assignLabel} for ${t.title}`} aria-expanded={assignOpen} aria-haspopup="listbox"
+          onClick={() => {
+            if (assignOpen) { setAssignAt(null); return; }
+            const r = assignRef.current?.getBoundingClientRect();
+            if (r) setAssignAt(placeAssign(r));
+          }} data-testid="card-assignee">
           {currentAssignees.length > 1 ? (
             <span className="inline-flex items-center">
               {currentAssignees.slice(0, 3).map((a, i) => (
@@ -151,9 +174,10 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
             <IconUser className="h-3.5 w-3.5" />
           )}
         </button>
-        {assignOpen && (
-          <div role="listbox" aria-label="Assignees" aria-multiselectable="true"
-            className="absolute right-0 z-50 mt-1.5 min-w-52 animate-pop-in rounded-[var(--radius-r14)] border border-line bg-elevated p-1 shadow-pop">
+        {assignAt && createPortal(
+          <div ref={assignBoxRef} role="listbox" aria-label="Assignees" aria-multiselectable="true" {...keep}
+            className="fixed z-[61] max-h-[60vh] min-w-52 overflow-y-auto animate-pop-in rounded-[var(--radius-r14)] border border-line bg-elevated p-1 shadow-pop"
+            style={{ left: assignAt.left, ...(assignAt.up ? { bottom: window.innerHeight - assignAt.top } : { top: assignAt.top }) }}>
             <button type="button" role="option" aria-selected={currentKeys.length === 0}
               onClick={() => { if (currentKeys.length > 0) save({ assignees: [] }, (x) => ({ ...x, assignees: [], assigneeId: null, assignee: null })); }}
               className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-fg/90 outline-none transition-colors hover:bg-hover focus-visible:bg-hover">
@@ -171,8 +195,7 @@ export function CardQuickEdits({ t, project }: { t: Task; project: Project }) {
                 </button>
               );
             })}
-          </div>
-        )}
+          </div>, document.body)}
       </span>
     </span>
   );

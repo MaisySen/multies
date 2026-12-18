@@ -9,7 +9,7 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import type { AppEnv } from "../context";
 import { parseBody, parseQuery, requireAdmin, requireAuth } from "../middleware";
 import type { SuiteActor } from "../services/suite/common";
-import { formResponses, formResponsesCsv, formSummary, setFieldLogic } from "../services/suite/form-results";
+import { formResponses, formResponsesCsv, formSummary, newestResponse, setFieldLogic } from "../services/suite/form-results";
 
 export const LogicCondition = z.object({
   field: z.string().min(1).max(40),
@@ -30,6 +30,7 @@ export const FormRouteSchema = z.object({ when: LogicCondition, projectId: z.str
 export const FormLogicBody = z.object({ logic: FieldLogicSchema.optional(), rules: FieldRulesSchema.optional(), required: z.boolean().optional() });
 export const ResponsesQuerySchema = z.object({
   q: z.string().max(100).optional(), from: z.string().max(30).optional(), to: z.string().max(30).optional(),
+  filter: z.enum(["human", "favorited"]).optional(),
   sort: z.string().max(40).optional(), dir: z.enum(["asc", "desc"]).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(), offset: z.coerce.number().int().min(0).max(100_000).optional(),
 });
@@ -42,6 +43,10 @@ const csvResponse = (r: { filename: string; csv: string }) => new Response(r.csv
 export function formResultsRoutes() {
   return new Hono<AppEnv>()
     .use("*", requireAuth)
+    .get("/:id/response-head", async c => {
+      c.header("Cache-Control", "private, no-store");
+      return c.json(await newestResponse(c.var.deps, c.var.auth.orgId, c.req.param("id")));
+    })
     .get("/:id/responses", async (c) => c.json(await formResponses(c.var.deps, c.var.auth.orgId, c.req.param("id"), parseQuery(c, ResponsesQuerySchema))))
     .get("/:id/responses.csv", async (c) => csvResponse(await formResponsesCsv(c.var.deps, c.var.auth.orgId, c.req.param("id"), parseQuery(c, SummaryQuerySchema))))
     .get("/:id/summary", async (c) => c.json(await formSummary(c.var.deps, c.var.auth.orgId, c.req.param("id"), parseQuery(c, SummaryQuerySchema))))

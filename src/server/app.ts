@@ -74,6 +74,7 @@ import { registerFormWebhookJob } from "./services/forms/webhooks";
 import { registerFormNotificationJob } from "./services/forms/notifications";
 import { crmLeadsPublicRoutes, crmLeadsRoutes } from "./routes/crm-leads"; // CRM Leads v2
 import { registerLeadEscalationJob } from "./services/crm/assignment";
+import { registerContactReminderJob } from "./services/crm/follow-up";
 import { registerAsyncWhatsAppLeadJob } from "./services/crm/adapters";
 import { crmEngageRoutes, crmTrackedPublicRoutes } from "./routes/crm-engage"; // CRM Engagement v2
 import { crmAnalyticsRoutes } from "./routes/crm-analytics"; // CRM Revenue Analytics & Territory Map
@@ -871,6 +872,7 @@ export function createApp(deps: Deps) {
   app.route("/api/forms", formsV2Routes()); // Forms v2: versions, webhooks, PDF/XLSX, Stripe Connect, AI blocks, importer (FORMS_V2)
   app.route("/api/public", formsV2PublicRoutes()); // Forms v2 public: v2 definition, telemetry, OTP, payment-intent, AI clarify/FAQ, PDF, Stripe Connect webhook
   registerLeadEscalationJob();
+  registerContactReminderJob();
   registerAsyncWhatsAppLeadJob();
   app.route("/api/crm/leads", crmLeadsRoutes()); // CRM Leads v2: phone-first leads, dedupe, assignment, consent ledger, groups, custom fields, stages (CRM_LEADS_V2)
   app.route("/api/webhooks/leads", crmLeadsPublicRoutes()); // CRM Leads v2 public webhooks: Meta/IG Lead Ads, Google/TikTok, Smart Hooks

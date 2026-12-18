@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenHeader, Problem } from "@/components/m3-ui";
-import { EmptyState, Icon, Loading, Segmented } from "@/components/ui";
+import { Button, EmptyState, Icon, Loading, Segmented } from "@/components/ui";
 import { BrandTile } from "@/components/brand-icons";
 import { Pill } from "@/components/mpar3-ui";
 import { colors, lh, radius, space, TOUCH } from "@/theme";
@@ -21,18 +21,19 @@ import { MobilePositionHoldStore } from "@/lib/position-holds";
  */
 export default function OneInbox() {
   const insets = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
+  const stackActions = width < 380 || fontScale > 1.2;
   const [lane, setLane] = useState<InboxLane>("important");
   const [view, setView] = useState<InboxView>("inbox");
   const scopeKey = `${lane}:${view}`;
-  const holdRef = useRef<MobilePositionHoldStore | null>(null);
-  if (!holdRef.current) holdRef.current = new MobilePositionHoldStore();
-  useEffect(() => { holdRef.current?.clear(scopeKey); }, [scopeKey]);
+  const [holds] = useState(() => new MobilePositionHoldStore());
+  useEffect(() => { holds.clear(scopeKey); }, [holds, scopeKey]);
   const q = useOneInbox(lane, view);
   const act = useOneAct();
   const [pendingKeys, setPendingKeys] = useState<Record<string, boolean>>({});
   const pendingRef = useRef<Set<string>>(new Set());
   const rawItems = useMemo(() => q.data?.items ?? [], [q.data]);
-  const items = useMemo(() => holdRef.current!.apply(scopeKey, rawItems, oneKey), [scopeKey, rawItems]);
+  const items = useMemo(() => holds.apply(scopeKey, rawItems, oneKey), [holds, scopeKey, rawItems]);
   const counts = q.data?.counts;
   const isItemBusy = (it: OneItem) => {
     const k = oneKey(it);
@@ -58,7 +59,7 @@ export default function OneInbox() {
   };
   const open = (it: OneItem) => {
     tick();
-    holdRef.current?.capture(scopeKey, oneKey(it), items.map(oneKey));
+    holds.capture(scopeKey, oneKey(it), items.map(oneKey));
     if (!it.read) act.mutate({ action: "read", items: [it] });
     void openAppPath(it.link);
   };
@@ -66,33 +67,39 @@ export default function OneInbox() {
     <View style={{ flex: 1, backgroundColor: colors.bg }} testID="one-inbox-screen">
       <ScreenHeader title="Inbox" back={tr("common.back")} />
       {q.error && isOff(q.error) ? <EmptyState icon="inbox" title={tr("m.one.off_title")} body={tr("m.one.off_body")} /> : (
-        <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xxl, gap: space.md }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} />}>
-          <Segmented value={lane} label={tr("m.one.lane")} onChange={(v) => { tick(); setLane(v); }} options={[
-            { id: "important", label: counts?.importantUnread ? tr("m.one.important_n", { n: counts.importantUnread }) : tr("m.one.important") },
-            { id: "noise", label: counts?.noiseUnread ? tr("m.one.noise_n", { n: counts.noiseUnread }) : tr("m.one.noise") },
-          ]} />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-            {(["inbox", "later", "done"] as const).map((v) => <Pill key={v} label={tr(`m.one.view_${v}`)} selected={view === v} onPress={() => { tick(); setView(v); }} testID={`one-view-${v}`} />)}
-          </View>
-          {q.isLoading ? <Loading label={tr("m.one.loading")} rows={5} /> : q.error && !q.data ? <Problem q={q} what={tr("m.one.title")} testID="one-problem" /> : items.length ? (
-            <View style={s.list}>
-              {items.map((it, i) => {
-                const busy = isItemBusy(it);
-                return (
-                <View key={oneKey(it)} style={[s.row, i > 0 && s.line]} testID={`one-${it.id}`}>
-                  <Pressable onPress={() => open(it)} accessibilityRole="button" accessibilityLabel={`${it.title}${it.who ? `, ${it.who}` : ""}${it.read ? "" : `, ${tr("common.unread")}`}`}
-                    style={({ pressed }) => [s.main, pressed && { backgroundColor: colors.hover }]}>
-                    {it.provider ? (
-                      <BrandTile brand={it.provider} size={32} rounded="full" />
-                    ) : (
-                      <View style={s.icon}><Icon name={SOURCE_ICON[it.source] ?? "bell"} size={18} color={colors.brand} /></View>
-                    )}
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={[s.title, !it.read && { fontWeight: "700" }]} numberOfLines={2}>{it.title}</Text>
-                      <Text style={s.sub} numberOfLines={1}>{[it.who, timeAgo(it.at)].filter(Boolean).join(" · ")}</Text>
-                    </View>
-                    {!it.read ? <View style={s.dot} accessibilityElementsHidden importantForAccessibility="no" /> : null}
-                  </Pressable>
+        <FlatList
+          data={q.isLoading || (q.error && !q.data) ? [] : items}
+          keyExtractor={oneKey}
+          windowSize={7}
+          contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xxl }}
+          refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} />}
+          ListHeaderComponent={<View style={{ gap: space.md, marginBottom: space.md }}>
+            <Segmented value={lane} label={tr("m.one.lane")} onChange={(v) => { tick(); setLane(v); }} options={[
+              { id: "important", label: counts?.importantUnread ? tr("m.one.important_n", { n: counts.importantUnread }) : tr("m.one.important") },
+              { id: "noise", label: counts?.noiseUnread ? tr("m.one.noise_n", { n: counts.noiseUnread }) : tr("m.one.noise") },
+            ]} />
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+              {(["inbox", "later", "done"] as const).map((v) => <Pill key={v} label={tr(`m.one.view_${v}`)} selected={view === v} onPress={() => { tick(); setView(v); }} testID={`one-view-${v}`} />)}
+            </View>
+          </View>}
+          renderItem={({ item: it, index: i }) => {
+            const busy = isItemBusy(it);
+            return (
+              <View style={[s.row, stackActions && s.stacked, i > 0 ? s.line : s.first, i === items.length - 1 && s.last]} testID={`one-${it.id}`}>
+                <Pressable onPress={() => open(it)} accessibilityRole="button" accessibilityLabel={`${it.title}${it.who ? `, ${it.who}` : ""}${it.read ? "" : `, ${tr("common.unread")}`}`}
+                  style={({ pressed }) => [s.main, stackActions && s.fullWidth, pressed && { backgroundColor: colors.hover }]}>
+                  {it.provider ? (
+                    <BrandTile brand={it.provider} size={32} rounded="full" />
+                  ) : (
+                    <View style={s.icon}><Icon name={SOURCE_ICON[it.source] ?? "bell"} size={18} color={colors.brand} /></View>
+                  )}
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={[s.title, !it.read && { fontWeight: "700" }]} numberOfLines={stackActions ? 3 : 2}>{it.title}</Text>
+                    <Text style={s.sub} numberOfLines={1}>{[it.who, timeAgo(it.at)].filter(Boolean).join(" · ")}</Text>
+                  </View>
+                  {!it.read ? <View style={s.dot} accessibilityElementsHidden importantForAccessibility="no" /> : null}
+                </Pressable>
+                <View style={s.actions}>
                   {view === "done" ? (
                     <RowBtn icon="undo" label={tr("m.one.undone_named", { name: it.title })} onPress={() => run("undone", it)} disabled={busy} testID={`one-undone-${it.id}`} />
                   ) : (
@@ -102,11 +109,12 @@ export default function OneInbox() {
                     </>
                   )}
                 </View>
-                );
-              })}
-            </View>
-          ) : <EmptyState icon="check-circle" title={view === "inbox" ? tr("m.one.empty") : tr("m.one.empty_view")} body={view === "inbox" ? tr("m.one.empty_body") : undefined} />}
-        </ScrollView>
+              </View>
+            );
+          }}
+          ListEmptyComponent={q.isLoading ? <Loading label={tr("m.one.loading")} rows={5} /> : q.error && !q.data ? <Problem q={q} what={tr("m.one.title")} testID="one-problem" /> : <EmptyState icon="check-circle" title={view === "inbox" ? tr("m.one.empty") : tr("m.one.empty_view")} body={view === "inbox" ? tr("m.one.empty_body") : undefined}
+            action={view !== "inbox" ? <Button testID="one-back-to-inbox" variant="secondary" label={tr("m.one.view_inbox")} onPress={() => setView("inbox")} /> : undefined} />}
+        />
       )}
     </View>
   );
@@ -122,9 +130,13 @@ function RowBtn({ icon, label, onPress, disabled, testID }: { icon: "check" | "s
 }
 
 const s = StyleSheet.create({
-  list: { backgroundColor: colors.surface, borderRadius: 14, overflow: "hidden" },
-  row: { flexDirection: "row", alignItems: "center", paddingRight: space.xs },
+  first: { borderTopLeftRadius: 14, borderTopRightRadius: 14 },
+  last: { borderBottomLeftRadius: 14, borderBottomRightRadius: 14 },
+  row: { backgroundColor: colors.surface, overflow: "hidden", flexDirection: "row", alignItems: "center", paddingRight: space.xs },
   line: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  stacked: { flexDirection: "column", alignItems: "flex-end" },
+  fullWidth: { flex: 0, width: "100%", paddingRight: space.sm },
+  actions: { flexDirection: "row", alignItems: "center" },
   main: { flex: 1, minHeight: 64, flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.sm, paddingLeft: space.md },
   icon: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.brandSoft, alignItems: "center", justifyContent: "center" },
   title: { color: colors.fg, fontSize: 15, fontWeight: "500", lineHeight: lh(20) },

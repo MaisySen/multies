@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateDefinitionV2 } from "../src/shared/form-engine-v2";
+import { evaluateFormGraph, validateDefinitionV2 } from "../src/shared/form-engine-v2";
 import {
   PDF_IMAGE_REVIEW_NOTICE,
   detectAndImportForm,
@@ -8,6 +8,19 @@ import {
   importTallyJson,
   importTypeformJson,
 } from "../src/server/services/forms/importer";
+
+it("preserves an imported Tally hide-submit condition and restores Submit after input", () => {
+  const { definition } = importTallyJson({ blocks: [
+    { uuid: "work", type: "INPUT_EMAIL", payload: { label: "Email" } },
+    { uuid: "rule", type: "CONDITIONAL_LOGIC", payload: {
+      conditionals: [{ fieldUuid: "work", comparison: "IS_EMPTY" }],
+      actions: [{ type: "HIDE_SUBMIT_BUTTON" }],
+    } },
+  ] });
+  expect(validateDefinitionV2(definition, { forPublish: true })).toEqual([]);
+  expect(evaluateFormGraph(definition, {}).submissionBlock).toBeTruthy();
+  expect(evaluateFormGraph(definition, { [definition.blocks[0].id]: "test@example.org" }).submissionBlock).toBeNull();
+});
 
 describe("Forms v2 importer: Typeform JSON", () => {
   it("maps fields, choices, logic jumps, hidden fields, and theme colors cleanly", () => {

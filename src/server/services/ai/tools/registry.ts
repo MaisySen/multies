@@ -24,6 +24,15 @@ export function activeToolsFor(allowlist: Set<string>): WorkspaceTool[] {
   });
 }
 
+/** Only this search intersects the entire target audience before returning content.
+ * An explicit empty set must stay empty, never expand back to the default tools. */
+export function effectiveToolNames(allowed: string[], channelId?: string | null, skill?: string[]): string[] {
+  const constraint = skill ? new Set(activeToolsFor(new Set(skill)).map(t => t.name)) : null;
+  return activeToolsFor(new Set(allowed))
+    .filter(t => (!constraint || constraint.has(t.name)) && (!channelId || t.name === "search_workspace"))
+    .map(t => t.name);
+}
+
 export function toAiToolDefs(tools: WorkspaceTool[]): AiToolDef[] {
   return tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
 }
@@ -36,7 +45,7 @@ export async function executeWorkspaceTool(
 ): Promise<{ ok: boolean; output: Record<string, unknown>; parseError?: boolean }> {
   const tool = BY_NAME.get(toolName);
   const allowed = activeToolsFor(ctx.allowedTools).some((t) => t.name === toolName);
-  if (!tool || !allowed) {
+  if (!tool || !allowed || (ctx.audienceChannelId && toolName !== "search_workspace")) {
     return {
       ok: false,
       output: { error: `Tool "${toolName}" is not available or not allowed in this context.` },

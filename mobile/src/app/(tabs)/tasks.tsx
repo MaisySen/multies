@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Animated, Platform, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, FlatList, Platform, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Badge, Button, EmptyState, Icon, IconButton, LargeTitle, Loading, Segmented } from "@/components/ui";
@@ -7,7 +7,6 @@ import { AmbientAurora, GlassSurface } from "@/components/aurora";
 import { TabSwipeHost } from "@/components/tab-swipe";
 import { AnimatedCheck, MotionSheet, SpringPressable, useAnimatedScrollHeader } from "@/components/motion";
 
-type TaskSection = { title: string; data: Task[] };
 import { NotificationBell } from "@/components/notification-bell";
 import { Sheet } from "@/components/mpar3-ui";
 import { TaskActions, type TaskActionField } from "@/components/task-actions";
@@ -30,6 +29,8 @@ import {
 import {
   PRIORITIES,
   STATUSES,
+  taskColumns,
+  visibleTaskSelection,
   dueLabel,
   moveLabel,
   nextStatus,
@@ -44,6 +45,7 @@ import { tr } from "@/i18n";
 import type { Priority, TaskQuery, TaskStatus } from "@/api/types";
 import { colors, font, radius, shadow, space, TOUCH } from "@/theme";
 
+type TaskSection = { title: string; data: Task[] };
 type ViewMode = "list" | "board";
 type QuickFilter = "all" | "open" | "urgent" | "overdue" | "unassigned";
 type GroupBy = "none" | "status" | "priority" | "project";
@@ -122,17 +124,23 @@ export default function TasksScreen() {
   const [newViewName, setNewViewName] = useState("");
 
   const [selectMode, setSelectMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selection, setSelectedIds] = useState<string[]>([]);
   const [bulkSheet, setBulkSheet] = useState<"status" | "priority" | "assignee" | null>(null);
 
   const [menuTask, setMenuTask] = useState<Task | null>(null);
   const [actionField, setActionField] = useState<TaskActionField | null>(null);
 
-  useEffect(() => {
+  // A new deep link must replace the scope before rendering or fetching the old project's tasks.
+  const [route, setRoute] = useState({ project: params.projectId, space: params.spaceId });
+  if (route.project !== params.projectId || route.space !== params.spaceId) {
+    setRoute({ project: params.projectId, space: params.spaceId });
     setProjectId(params.projectId || null);
     setSpaceId(params.spaceId || null);
     setSprintFilter(null);
-  }, [params.projectId, params.spaceId]);
+    setSelectedIds([]);
+    setBulkSheet(null);
+    setSelectMode(false);
+  }
 
   useEffect(() => {
     loadLastQuery(kv()).then((saved) => {
@@ -204,21 +212,24 @@ export default function TasksScreen() {
   const knownLabels = useMemo(() => [...new Set(rawTasks.flatMap((t) => t.labels))], [rawTasks]);
   const projectMap = useMemo(() => new Map(allProjects.map((p) => [p.id, p])), [allProjects]);
 
+  // Bulk actions only apply to checked tasks still in the current result.
+  const selectedIds = useMemo(() => visibleTaskSelection(selection, tasks), [selection, tasks]);
+  if (selectedIds.length !== selection.length) {
+    setSelectedIds(selectedIds);
+    setBulkSheet(null);
+  }
+  const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const needsStatuses = viewMode === "board" || groupBy === "status";
+  const boardColumns = useMemo(() => needsStatuses
+    ? taskColumns(tasks, activeProject?.statuses)
+    : [], [needsStatuses, tasks, activeProject?.statuses]);
+
   const groupedSections = useMemo(() => {
-    if (groupBy === "none") return null;
+    if (viewMode !== "list" || groupBy === "none") return null;
     if (groupBy === "status") {
-      if (activeProject?.statuses?.length) {
-        return activeProject.statuses
-          .map((s) => ({
-            title: s.name,
-            data: tasks.filter((t) => (t.statusId ? t.statusId === s.id : t.status === s.category)),
-          }))
-          .filter((sec) => sec.data.length > 0);
-      }
-      return STATUSES.map((s) => ({
-        title: s.label,
-        data: tasks.filter((t) => t.status === s.id),
-      })).filter((sec) => sec.data.length > 0);
+      return boardColumns.filter((col) => col.items.length).map((col) => ({
+        key: col.key, title: col.title, data: col.items,
+      }));
     }
     const buckets = new Map<string, Task[]>();
     for (const t of tasks) {
@@ -230,27 +241,7 @@ export default function TasksScreen() {
       buckets.set(key, arr);
     }
     return [...buckets.entries()].map(([title, data]) => ({ title, data }));
-  }, [tasks, groupBy, projectMap, activeProject]);
-
-  const boardColumns = useMemo<{ key: string; title: string; category: TaskStatus; statusId?: string; color: string; items: Task[] }[]>(() => {
-    if (activeProject?.statuses?.length) {
-      return activeProject.statuses.map((s) => ({
-        key: s.id,
-        title: s.name,
-        category: s.category,
-        statusId: s.id,
-        color: s.color || colors.brand,
-        items: tasks.filter((t) => (t.statusId ? t.statusId === s.id : t.status === s.category)),
-      }));
-    }
-    return STATUSES.map((s) => ({
-      key: s.id,
-      title: s.label,
-      category: s.id,
-      color: s.id === "done" ? colors.ok : s.id === "doing" ? colors.warn : colors.subtle,
-      items: tasks.filter((t) => t.status === s.id),
-    }));
-  }, [activeProject, tasks]);
+  }, [tasks, groupBy, projectMap, boardColumns, viewMode]);
 
   const applyQuery = () => {
     const q = normaliseQuery(draftQuery);
@@ -333,7 +324,7 @@ export default function TasksScreen() {
   const applySavedView = (v: SavedTaskView) => {
     tick();
     if (v.view === "board" || v.view === "list") setViewMode(v.view);
-    if (v.projectId !== undefined) setProjectId(v.projectId);
+    if (v.projectId !== undefined) { setProjectId(v.projectId); setSprintFilter(null); }
     const f = v.filters ?? {};
     if (f.filter && QUICK_FILTERS.some((q) => q.id === f.filter)) setQuickFilter(f.filter as QuickFilter);
     if (f.group && GROUP_OPTIONS.some((g) => g.id === f.group)) setGroupBy(f.group as GroupBy);
@@ -385,7 +376,7 @@ export default function TasksScreen() {
       <TaskRow
         item={item}
         selectMode={selectMode}
-        selected={selectedIds.includes(item.id)}
+        selected={selected.has(item.id)}
         onToggleSelect={() => toggleSelect(item.id)}
         onToggleDone={() => {
           if (item.status !== "done") success(); else tick();
@@ -457,9 +448,10 @@ export default function TasksScreen() {
 
       <GlassSurface radius={radius.md} testID="tasks-progress-ribbon" style={st.ribbon}>
         <View style={st.ribbonTop}>
-          <Text style={st.ribbonStat}>{`${doneCount}/${totalCount} done`}</Text>
-          <Text style={st.ribbonPct}>{`${progressPct}%`}</Text>
-          <View style={{ flex: 1 }} />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginRight: "auto" }}>
+            <Text style={st.ribbonStat}>{`${doneCount}/${totalCount} done`}</Text>
+            <Text style={st.ribbonPct}>{`${progressPct}%`}</Text>
+          </View>
           {(["open", "urgent", "overdue"] as const).map((qf) => {
             const active = quickFilter === qf;
             const qlabel = qf === "open" ? "Open" : qf === "urgent" ? "Urgent only" : "Overdue";
@@ -651,22 +643,24 @@ export default function TasksScreen() {
               <View key={col.key} style={st.column} testID={`column-${col.key}`}>
                 <View style={st.colHeader}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
-                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: col.color }} />
+                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: col.color || (col.statusId ? colors.brand : col.category === "done" ? colors.ok : col.category === "doing" ? colors.warn : colors.subtle) }} />
                     <Text style={[font.heading, { fontSize: 14 }]} numberOfLines={1}>{col.title}</Text>
                   </View>
                   <Badge label={String(col.items.length)} />
                 </View>
-                <ScrollView
+                <FlatList
+                  data={col.items}
+                  keyExtractor={(item) => item.id}
+                  initialNumToRender={5}
+                  windowSize={5}
+                  maxToRenderPerBatch={6}
                   showsVerticalScrollIndicator={false}
                   refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand} />}
-                >
-                  {col.items.length === 0 ? (
-                    <Text style={[font.tiny, { padding: space.md, textAlign: "center" }]}>No tasks</Text>
-                  ) : null}
-                  {col.items.map((item) => {
+                  ListEmptyComponent={<Text style={[font.tiny, { padding: space.md, textAlign: "center" }]}>No tasks</Text>}
+                  renderItem={({ item }) => {
                     const due = dueLabel(item.due);
                     const prioInfo = PRIORITIES.find((p) => p.id === item.priority);
-                    const isSelected = selectedIds.includes(item.id);
+                    const isSelected = selected.has(item.id);
                     return (
                       <View
                         key={item.id}
@@ -706,8 +700,8 @@ export default function TasksScreen() {
                         </View>
                       </View>
                     );
-                  })}
-                </ScrollView>
+                  }}
+                />
               </View>
             ))}
           </ScrollView>
@@ -1159,11 +1153,13 @@ const st = StyleSheet.create({
   },
   listControls: { paddingHorizontal: space.lg, paddingTop: space.xs, paddingBottom: space.xs, gap: space.sm },
   ribbon: { paddingHorizontal: space.md, paddingVertical: space.sm, gap: 7 },
-  ribbonTop: { flexDirection: "row", alignItems: "center", gap: 6 },
+  ribbonTop: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
   ribbonStat: { color: colors.fg, fontSize: 12.5, fontWeight: "700", fontVariant: ["tabular-nums"] },
   ribbonPct: { color: colors.brand, fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
   ribbonChip: {
-    minHeight: 26,
+    minHeight: TOUCH,
+    minWidth: TOUCH,
+    maxWidth: "100%",
     paddingHorizontal: 9,
     borderRadius: radius.pill,
     backgroundColor: colors.elevated,
@@ -1173,7 +1169,7 @@ const st = StyleSheet.create({
     justifyContent: "center",
   },
   ribbonChipActive: { backgroundColor: colors.brandSoft, borderColor: colors.brandLine },
-  ribbonChipText: { color: colors.muted, fontSize: 11.5, fontWeight: "600" },
+  ribbonChipText: { color: colors.muted, fontSize: 13, fontWeight: "600" },
   ribbonChipTextActive: { color: colors.brand },
   ribbonTrack: { height: 4, borderRadius: 2, backgroundColor: colors.elevated, overflow: "hidden" },
   ribbonFill: { height: "100%", borderRadius: 2, backgroundColor: colors.brand },

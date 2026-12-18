@@ -34,6 +34,43 @@ function makeDef(partial: Partial<FormDefinitionV2> = {}): FormDefinitionV2 {
   };
 }
 
+describe("Conditional submission", () => {
+  const def = makeDef({
+    blocks: [{ id: "plan", type: "text", label: "Plan" }, { id: "code", type: "text", label: "Code" }],
+    logic: [
+      { id: "branch", match: "all", conditions: [{ source: "plan", op: "equals", value: "group" }],
+        actions: [{ type: "show_block", blockId: "code" }] },
+      { id: "check", match: "any", conditions: [
+        { source: "code", op: "is_empty" }, { source: "code", op: "equals", value: "expired" }],
+        actions: [{ type: "hide_submit", message: " Enter a current code. " }] },
+    ],
+  });
+  it("restores Submit on correction or skipping a question, even with its previous answer", () => {
+    for (const code of ["", "expired"]) {
+      expect(evaluateFormGraph(def, { plan: "group", code }).submissionBlock)
+        .toEqual({ sourceId: "code", message: "Enter a current code." });
+      expect(evaluateFormGraph(def, { plan: "solo", code }).submissionBlock).toBeNull();
+    }
+    expect(evaluateFormGraph(def, { plan: "group", code: "valid" }).submissionBlock).toBeNull();
+  });
+  it("honors all conditions and does not offer to edit a hidden parameter", () => {
+    const rule = makeDef({ ...def, logic: [{
+      id: "check", match: "all", actions: [{ type: "hide_submit" }],
+      conditions: [{ source: "hidden:seat", op: "equals", value: "full" }, { source: "var:score", op: "gte", value: 0 }],
+    }] });
+    expect(evaluateFormGraph(rule, {}).submissionBlock).toBeNull();
+    const block = evaluateFormGraph(rule, {}, { seat: "full" }).submissionBlock;
+    expect(block?.message).toBeTruthy();
+    expect(block?.sourceId).toBeUndefined();
+  });
+  it("rejects publishing an unconditional block or a rule for a removed source", () => {
+    for (const conditions of [[], [{ source: "gone", op: "is_empty" as const }]]) {
+      const rule = makeDef({ ...def, logic: [{ ...def.logic[1], conditions }] });
+      expect(validateDefinitionV2(rule, { forPublish: true })).toMatchObject([{ code: "invalid_submit_condition" }]);
+    }
+  });
+});
+
 describe("Forms Engine v2: block catalog & helpers", () => {
   it("recognizes all 36+ canonical block types and rejects unknown types", () => {
     expect(FORM_V2_BLOCK_TYPES.length).toBeGreaterThanOrEqual(36);

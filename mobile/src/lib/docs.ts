@@ -25,13 +25,14 @@ export function treeRows(tree: TreeNode[], opts: { open?: Set<string>; query?: s
   const out: TreeRow[] = [];
   const keep = new Set<string>();
   if (q) {
-    const mark = (n: TreeNode, up: string[]): boolean => {
+    const mark = (n: TreeNode, depth: number): boolean => {
+      if (depth > 64) return false;
       let hit = untitled(n.title).toLowerCase().includes(q);
-      for (const c of n.children ?? []) if (mark(c, [...up, n.id])) hit = true;
+      for (const c of n.children ?? []) if (mark(c, depth + 1)) hit = true;
       if (hit) keep.add(n.id);
       return hit;
     };
-    for (const n of tree) mark(n, []);
+    for (const n of tree) mark(n, 0);
   }
   const walk = (nodes: TreeNode[], depth: number, path: string[], guard: number) => {
     if (guard > 64) return;

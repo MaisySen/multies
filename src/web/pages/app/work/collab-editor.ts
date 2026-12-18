@@ -132,10 +132,15 @@ export function useCollabDoc(o: Options) {
   const opts = useRef(o);
   opts.current = o;
 
+  const edit = useRef(0);
+  const committed = useRef(0);
+  const pendingTitle = useRef<string | undefined>(undefined);
+  const writing = useRef<Promise<boolean> | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+
   const saved = (d: RowDoc) => {
     version.current = d.version;
     if (session) session.ydoc.transact(() => { const m = meta(session.ydoc); m.set("version", d.version); m.set("rowText", hashText(d.text)); });
-    setState("saved");
     opts.current.onSaved(d);
   };
 
@@ -146,9 +151,13 @@ export function useCollabDoc(o: Options) {
     const m = meta(session.ydoc);
     if (row.version === m.get("version")) return "same";
     if (hashText(row.text) === m.get("rowText")) {
-      session.ydoc.transact(() => { m.set("version", row.version); if (row.title !== m.get("title")) m.set("title", row.title); });
+      session.ydoc.transact(() => { m.set("version", row.version); if (pendingTitle.current === undefined && row.title !== m.get("title")) m.set("title", row.title); });
       version.current = row.version;
       return "adopted";
+    }
+    if (edit.current !== committed.current) {
+      setState("conflict");
+      return "same";
     }
     editor.commands.setContent(row.content as never, { emitUpdate: false });
     session.ydoc.transact(() => {
@@ -160,47 +169,72 @@ export function useCollabDoc(o: Options) {
     return "loaded";
   };
 
-  const save = async (patch: Record<string, unknown> = {}, retried = false): Promise<void> => {
-    if (!editor) return;
-    if (session) {
-      const m = meta(session.ydoc);
-      const json = editor.getJSON();
-      const h = hashText(JSON.stringify(json));
-      if (liveSaveStep({ leader: isLeader(session), hash: h, savedHash: m.get("json"), titlePatch: !!patch.title }) === "skip") { setState("saved"); return; }
-      setState("saving");
-      try {
-        const r = await api.patch<{ doc: RowDoc }>(`/docs/${doc.id}`, { content: json, version: (m.get("version") as number | undefined) ?? version.current, ...patch });
-        m.set("json", h);
-        saved(r.doc);
-      } catch (e) {
-        if (e instanceof ApiError && e.code === "version_conflict" && !retried) {
-          // Someone else wrote the row: keep our text if only the version moved, else load theirs.
-          if ((await reconcile()) === "adopted") return save(patch, true);
-          return;
-        }
-        setState("unsaved");
-        showError(e as Error);
-      }
-      return;
-    }
+  // Serialize PATCHes. A response for an older edit must never clear a newer edit's
+  // pending state or let a route change discard the last keystrokes.
+  const flush = async (): Promise<boolean> => {
+    if (!editor || editor.isDestroyed) return false;
+    setSaveFailed(false);
     setState("saving");
     try {
-      const r = await api.patch<{ doc: RowDoc }>(`/docs/${doc.id}`, { content: editor.getJSON(), ...(opts.current.soloExtra?.() ?? {}), version: version.current, ...patch });
-      saved(r.doc);
+      while (committed.current !== edit.current) {
+        clearTimeout(timer.current);
+        const revision = edit.current;
+        const title = pendingTitle.current;
+        const m = session && meta(session.ydoc);
+        const leader = !session || isLeader(session);
+        const json = leader ? editor.getJSON() : undefined;
+        const hash = m && leader ? hashText(JSON.stringify(json)) : "";
+        const writeBody = !m || liveSaveStep({ leader, hash, savedHash: m.get("json") }) === "save";
+        if (writeBody || title !== undefined) {
+          const content = writeBody ? json : undefined;
+          const fields = session ? { title } : opts.current.soloExtra?.();
+          const patch = () => api.patch<{ doc: RowDoc }>(`/docs/${doc.id}`, {
+            content, ...fields, version: (m?.get("version") as number | undefined) ?? version.current,
+          });
+          let result;
+          try {
+            result = await patch();
+          } catch (error) {
+            if (!session || !(error instanceof ApiError) || error.code !== "version_conflict" || await reconcile() !== "adopted") throw error;
+            result = await patch();
+          }
+          if (m && writeBody) m.set("json", hash);
+          saved(result.doc);
+        }
+        if (pendingTitle.current === title) pendingTitle.current = undefined;
+        committed.current = revision;
+      }
+      setState("saved");
+      return true;
     } catch (e) {
       if (e instanceof ApiError && e.code === "version_conflict") {
-        const handle = opts.current.onSoloConflict;
-        if (handle) await handle({ setState, setVersion: (v) => { version.current = v; }, editor });
-        else setState("conflict");
-      } else { setState("unsaved"); showError(e as Error); }
+        const handle = !session && opts.current.onSoloConflict;
+        if (handle) {
+          await handle({ setState, setVersion: (v) => { version.current = v; }, editor });
+          committed.current = edit.current;
+        } else setState("conflict");
+      } else {
+        setState("unsaved");
+        setSaveFailed(true);
+        showError(e as Error);
+      }
+      return false;
     }
   };
 
-  /** Called on every editor update with its transaction (R29: a change from the room is saved quietly). */
-  const schedule = (tr?: Transaction) => {
-    if (session && !isLeader(session)) return;
+  const save = () => {
+    if (!writing.current) writing.current = flush().finally(() => { writing.current = null; });
+    return writing.current;
+  };
+
+  const schedule = (tr?: Transaction, title?: string) => {
+    if (session && !isLeader(session) && title === undefined) return;
+    if (title !== undefined) pendingTitle.current = title;
+    edit.current++;
+    setSaveFailed(false);
     if (updateShowsUnsaved({ live: !!session, fromRoom: !!tr && isChangeOrigin(tr) })) setState("unsaved");
-    clearTimeout(timer.current); timer.current = setTimeout(() => void save(), opts.current.delayMs);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void save(), opts.current.delayMs);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   // Single editor: take the editor's load-time normalisation as the starting point (R29).
@@ -220,7 +254,7 @@ export function useCollabDoc(o: Options) {
     session.provider.awareness.on("change", onPresence);
     onPresence();
     const poll = setInterval(() => {
-      if (document.visibilityState === "visible" && isLeader(session)) void reconcile().catch(() => undefined);
+      if (!writing.current && committed.current === edit.current && document.visibilityState === "visible" && isLeader(session)) void reconcile().catch(() => undefined);
     }, 15_000);
     return () => { m.unobserve(onMeta); session.provider.awareness.off("change", onPresence); clearInterval(poll); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -229,5 +263,5 @@ export function useCollabDoc(o: Options) {
     if (session && editor) editor.commands.updateUser({ name: o.user.name, color: o.user.color });
   }, [session, editor, o.user.name, o.user.color]);
 
-  return { state, setState, peers, save, schedule, reconcile, saved, timer, version };
+  return { state, setState, peers, save, schedule, reconcile, saveFailed, timer, version };
 }

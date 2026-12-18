@@ -1,11 +1,13 @@
 /**
  * Workspace AI Chat Tab:
  * - Multi-turn thread history drawer + Memory Consent toggle + Skill selector + Scope chip
- * - SSE streaming (/api/ask/stream) with live tool-step progress indicators & fallback to POST /api/ask
+ * - SSE streaming (/api/ask/stream) with live tool-step progress indicators without replaying interrupted requests
  * - Grounded [n] inline citations, Current vs Imported/Synced provenance, injection warning badges
  * - Audited Action Preview Cards (ai_action_proposals) with diff view, Triage badge, High-impact confirm, and Receipt
  */
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useMaisyRecords } from "@/web/components/maisy-records";
+import { MaisyScope, type MaisyMode } from "@/web/components/maisy-scope";
 import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -304,13 +306,14 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
     onError: (e) => { if (e instanceof ApiError && e.code === "private_sources") setPrivateAsk(e.message); },
   });
 
-  const cited = m.sources.filter((s) => s.cited);
-  const listed = cited.length ? cited : m.sources;
+  const local = m.mode === "local";
+  const listed = m.mode === "selected" ? m.sources : m.sources.filter((s) => s.cited);
   const proposals = m.proposals ?? [];
   const traces = m.toolTraces ?? [];
 
   return (
     <Card className="space-y-3 p-4 sm:p-5" data-testid="ask-answer" data-status={m.status}>
+      {m.mode && <Badge tone="neutral">{m.mode === "local" ? "Local lookup · No model" : m.mode === "selected" ? "Selected records" : "Text only"}</Badge>}
       {m.routing && (
         <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-subtle">
           <Badge tone={m.routing.source === "own_key" ? "brand" : "neutral"}>
@@ -329,14 +332,19 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
               Scoped to <Link to={m.about.url} className={`font-medium text-brand-hover hover:underline ${ring}`}>{m.about.title}</Link>
             </p>
           )}
-          <AnswerMarkdown answer={m.answer} sources={m.sources} />
+          {local ? (
+            <div data-testid="ask-answer-text">
+              <p className="font-semibold text-fg">{m.answer.split("\n")[0]}</p>
+              {m.answer.split("\n")[1]?.startsWith("As of ") && <p className="mt-1 text-xs text-subtle">{m.answer.split("\n")[1]}</p>}
+            </div>
+          ) : <AnswerMarkdown answer={m.answer} sources={m.sources} />}
         </>
       )}
 
       {(m.gone ?? 0) > 0 && <p className="text-[13px] text-muted" data-testid="ask-gone">{goneLine(m.gone)} It is not shown or opened.</p>}
       {m.coverage?.filter && <p className="text-xs text-subtle" data-testid="ask-filter">Filter: {m.coverage.filter}</p>}
 
-      {traces.length > 0 && (
+      {!local && traces.length > 0 && (
         <details className="rounded-lg border border-line bg-fill/50 px-3 py-2 text-[12px]">
           <summary className="cursor-pointer font-medium text-muted">
             Used {traces.length} workspace {traces.length === 1 ? "tool" : "tools"}
@@ -359,7 +367,7 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
 
       {(m.status === "answered" || m.status === "partial") && listed.length > 0 && (
         <div>
-          <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Verified Sources</h2>
+          <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{m.mode === "local" ? "Matching records" : m.mode === "selected" ? "Records sent to the model" : "Cited sources"}</h2>
           {listed.some((s) => s.flagged) && (
             <p role="note" data-testid="ask-injection-warning" className="mt-1.5 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-[12.5px] text-fg">
               One or more retrieved items contained instruction text. They were fenced and treated strictly as data.
@@ -368,10 +376,14 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
           <ol className="mt-1.5 space-y-1" data-testid="ask-sources">
             {listed.map((s) => (
               <li key={`${s.type}:${s.id}:${s.n}`}>
-                <Link to={s.url} className={`flex min-h-10 items-center gap-2 rounded-lg px-2 py-1.5 text-[13.5px] hover:bg-hover ${ring}`} data-testid="ask-source">
+                <Link to={s.url} className={`flex min-h-11 items-center gap-2 rounded-lg px-2 py-1.5 text-[13.5px] hover:bg-hover ${ring}`} data-testid="ask-source">
                   <span className="w-5 shrink-0 text-center text-[12px] font-semibold text-subtle">{s.n}</span>
                   <Badge>{TYPE_LABEL[s.type] ?? s.type}</Badge>
-                  <span className="min-w-0 flex-1 truncate font-medium text-fg">{s.title}</span>
+                  <span className="min-w-0 flex-1 font-medium text-fg">
+                    <span className="block truncate">{s.title}</span>
+                    {local && s.subtitle && <span className="block truncate text-xs font-normal text-muted">{s.subtitle}</span>}
+                  </span>
+                  {m.mode === "selected" && <Badge tone={s.cited ? "brand" : "neutral"}>{s.cited ? "Cited" : "Uncited"}</Badge>}
                   {s.isImported && <Badge tone="neutral">{s.sourceSystem || "Imported"}</Badge>}
                   {s.at && <span className="hidden text-[11.5px] text-subtle sm:inline">{formatWhen(s.at)}</span>}
                   {s.flagged && <Badge tone="warn" data-testid="ask-source-flagged">Flagged data</Badge>}
@@ -420,8 +432,8 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
         <div className="min-w-0 flex-1 space-y-1">
-          <p className="text-xs text-subtle" data-testid="ask-note">{ASK_NOTE}</p>
-          {m.coverage && m.status !== "restricted" && <p className="text-xs text-subtle" data-testid="ask-coverage">{coverageLine(m.coverage)}</p>}
+          <p className="text-xs text-subtle" data-testid="ask-note">{local ? "Snapshot at lookup time. Open a record for the latest details." : ASK_NOTE}</p>
+          {!m.mode && m.coverage && m.status !== "restricted" && <p className="text-xs text-subtle" data-testid="ask-coverage">{coverageLine(m.coverage)}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {m.answer && <CopyButton value={m.answer} label="Copy" />}
@@ -462,6 +474,10 @@ export function WorkspaceAiChatTab({
   const about = !threadId ? params.get("about") : null;
   const aboutTitle = params.get("title") ?? "this item";
 
+  const selection = useMaisyRecords();
+  const [selectedMode, setMode] = useState<MaisyMode>("workspace");
+  const mode = state?.lookupOnly ? "local" : selectedMode;
+  const selectionMissing = mode === "selected" && (!state?.selectionMax || !selection.records.length);
   const [hq, setHq] = useState("");
   const [question, setQuestion] = useState(() => params.get("q") ?? "");
   const [skillId, setSkillId] = useState("");
@@ -478,10 +494,12 @@ export function WorkspaceAiChatTab({
 
   const box = useRef<HTMLTextAreaElement>(null);
   const historyBtn = useRef<HTMLButtonElement>(null);
+  const newest = useRef<HTMLDivElement>(null);
+  const submitted = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const autoAskedRef = useRef<string | null>(null);
 
-  const blockedByLimit = !!state?.usage?.reached && state.routing?.source !== "own_key";
+  const blockedByLimit = mode !== "local" && !!state?.usage?.reached && state.routing?.source !== "own_key";
 
   const typedQ = params.get("q");
   useEffect(() => { if (typedQ) setQuestion(typedQ); }, [typedQ]);
@@ -551,11 +569,13 @@ export function WorkspaceAiChatTab({
   };
 
   const openThread = (id: string) => {
+    selection.setRecords([]);
     setParams({ thread: id }, { replace: false });
     setSheet(false);
   };
 
   const startNewChat = () => {
+    selection.setRecords([]);
     setParams({}, { replace: false });
     setNotice(null);
     setStreamError(null);
@@ -565,7 +585,7 @@ export function WorkspaceAiChatTab({
 
   const submitQuestion = async (overrideQuestion?: string) => {
     const q = (overrideQuestion ?? question).trim();
-    if (q.length < 3 || streaming || blockedByLimit || !state?.available) return;
+    if (q.length < 3 || selectionMissing || streaming || abortRef.current || blockedByLimit || !state?.available) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       setOfflineQueued(q);
       setStreamError(null);
@@ -583,10 +603,11 @@ export function WorkspaceAiChatTab({
     setNotice(null);
 
     const reqBody = {
-      question: q,
+      question: q, mode,
+      records: mode === "selected" ? selection.refs : undefined,
       threadId: threadId ?? undefined,
-      about: about ?? undefined,
-      skillId: skillId || undefined,
+      about: mode === "workspace" ? about ?? undefined : undefined,
+      skillId: mode === "workspace" ? skillId || undefined : undefined,
       memoryConsent,
     };
 
@@ -596,9 +617,12 @@ export function WorkspaceAiChatTab({
         qc.setQueryData(["ask-state"], (s: WorkspaceAskState | undefined) => (s ? { ...s, usage: payload.usage } : s));
       }
       if (payload.message.status === "limit") {
+        setQuestion(q);
         setNotice({ kind: "limit" });
         return;
       }
+      if (mode === "selected") selection.setRecords([]);
+      submitted.current = true;
       setQuestion("");
       if (payload.thread.id !== threadId) {
         setParams({ thread: payload.thread.id }, { replace: !threadId });
@@ -698,8 +722,9 @@ export function WorkspaceAiChatTab({
       if (ctrl.signal.aborted) return;
       if (httpError) throw httpError;
       if (!finalPayload && (streamBroken || !errPayload)) {
-        finalPayload = await api.post<StreamResultPayload>("/ask", reqBody);
-        errPayload = null;
+        await qc.invalidateQueries({ queryKey: ["ask-threads"] });
+        if (threadId) await qc.invalidateQueries({ queryKey: ["ask-thread", threadId] });
+        throw new ApiError(503, "stream_interrupted", "Connection interrupted. Check chat history before retrying.");
       }
       if (errPayload) throw new ApiError(400, "stream_error", errPayload);
       if (finalPayload) await applyResultPayload(finalPayload);
@@ -708,6 +733,7 @@ export function WorkspaceAiChatTab({
       if (!overrideQuestion) setQuestion(q);
       setStreamError(errorMessage(err, "The answer failed. Try again in a moment."));
     } finally {
+      if (ctrl.signal.aborted && !overrideQuestion) setQuestion(q);
       if (abortRef.current === ctrl) abortRef.current = null;
       setStreaming(false);
     }
@@ -715,7 +741,7 @@ export function WorkspaceAiChatTab({
 
   useEffect(() => {
     const q = typedQ?.trim();
-    if (!q || q.length < 3 || threadId || !state?.available || blockedByLimit || streaming) return;
+    if (mode === "selected" || !q || q.length < 3 || threadId || !state?.available || blockedByLimit || streaming) return;
     if (autoAskedRef.current === q) return;
     autoAskedRef.current = q;
     const next = new URLSearchParams(params);
@@ -736,6 +762,12 @@ export function WorkspaceAiChatTab({
     return () => window.removeEventListener("online", onOnline);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offlineQueued]);
+
+  useEffect(() => {
+    if (!submitted.current || streaming || !newest.current || !thread.data) return;
+    submitted.current = false;
+    newest.current.scrollIntoView({ block: "nearest" });
+  }, [streaming, thread.data]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -796,7 +828,7 @@ export function WorkspaceAiChatTab({
       <div className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3.5 py-2.5">
           <div className="flex flex-wrap items-center gap-3">
-            {teamAiOn && (
+            {mode === "workspace" && teamAiOn && (
               <div className="flex items-center gap-2">
                 <label htmlFor="workspace-ai-skill" className="text-[12.5px] font-medium text-muted">Skill</label>
                 <Select
@@ -815,7 +847,7 @@ export function WorkspaceAiChatTab({
                 </Select>
               </div>
             )}
-            <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-muted">
+            {mode === "workspace" ? <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] text-muted">
               <Switch
                 checked={memoryConsent}
                 onChange={(v) => {
@@ -825,8 +857,8 @@ export function WorkspaceAiChatTab({
                 label="Remember follow-ups in this chat"
                 testId="chat-memory-consent"
               />
-              <span>Multi-turn memory</span>
-            </label>
+              <span>Use history and saved memory</span>
+            </label> : <span className="text-xs text-muted">Memory off for this request</span>}
           </div>
 
           <Button
@@ -849,9 +881,12 @@ export function WorkspaceAiChatTab({
                 <IconSparkle className="h-5 w-5" aria-hidden />
               </span>
               <div className="min-w-0 space-y-1">
-                <h2 className="text-[15px] font-semibold text-fg">Ask anything across your workspace</h2>
+                <h2 className="text-[15px] font-semibold text-fg">What would you like to do?</h2>
                 <p className="text-[13.5px] text-muted">
-                  Workspace AI runs structured queries across Tasks, Triage, Mail, Docs, Tables, Chat, Contacts, Deals, Meetings, and Helpdesk using only items you can open. Write requests produce Preview Cards that never change data until you click Apply.
+                  {mode === "local" ? "Find records by keyword or ask for a task count, such as “How many open tasks are due today?”"
+                    : mode === "selected" ? "Choose records to compare, summarise or check for differences. Maisy uses only their excerpts."
+                    : mode === "message" ? "Paste text to rewrite, translate or summarise. Include any details Maisy needs in this message."
+                    : "Ask about tasks, mail, docs or contacts you can open. Maisy shows proposed changes for your approval."}
                 </p>
               </div>
             </div>
@@ -868,9 +903,9 @@ export function WorkspaceAiChatTab({
         )}
 
         <div className="space-y-4" aria-live="polite" data-testid="ask-thread">
-          {messages.map((m) => (
-            <div key={m.id} className="space-y-2">
-              <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-elevated px-3.5 py-2 text-[14px] text-fg" data-testid="ask-question">
+          {messages.map((m, index) => (
+            <div key={m.id} ref={index === messages.length - 1 ? newest : undefined} className="scroll-mt-16 scroll-mb-24 space-y-2">
+              <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-elevated px-3.5 py-2 text-[14px] text-fg" data-testid="ask-question" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                 {m.question}
               </p>
               <MessageCard m={m} onSaved={(docId) => setNotice({ kind: "saved", docId })} />
@@ -884,7 +919,7 @@ export function WorkspaceAiChatTab({
                 <div className="flex items-center justify-between gap-2">
                   <p className="flex items-center gap-2 text-xs font-medium text-muted">
                     <IconClock className="h-3.5 w-3.5 animate-pulse" aria-hidden />
-                    <span>Working with workspace tools...</span>
+                    <span>{mode === "local" ? "Searching Multies…" : mode === "selected" ? "Reading selected excerpts…" : mode === "message" ? "Working with this message…" : "Working with workspace tools…"}</span>
                   </p>
                   <Button size="sm" variant="ghost" onClick={() => abortRef.current?.abort()} data-testid="ask-stop">
                     Stop
@@ -938,7 +973,8 @@ export function WorkspaceAiChatTab({
         )}
 
         <Card className="space-y-2.5 p-3 sm:p-4">
-          {about && (
+          <MaisyScope previous={messages.at(-1)} selection={selection} selectionMax={state?.selectionMax} lookupOnly={state?.lookupOnly} mode={mode} onChange={setMode} disabled={streaming || !!offlineQueued} />
+          {mode === "workspace" && about && (
             <div className="flex items-center gap-2" data-testid="ask-about">
               <Badge>About</Badge>
               <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{aboutTitle}</span>
@@ -956,11 +992,11 @@ export function WorkspaceAiChatTab({
             maxLength={1000}
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder={threadId ? "Ask a follow-up question or request a Triage task proposal..." : "Example: How many high or urgent overdue tickets are open in Acme, or summarize our release blockers"}
+            placeholder={mode === "local" ? "Find records or ask how many tasks are due today" : mode === "selected" ? "Compare these records or ask about a detail" : mode === "message" ? "Paste your text and instructions" : threadId ? "Ask a follow-up question or request a Triage task proposal..." : "Example: How many high or urgent overdue tickets are open in Acme, or summarize our release blockers"}
             data-testid="ask-box"
           />
           <div className="flex flex-wrap items-center gap-2">
-            {state?.usage && state.routing?.source !== "own_key" && (
+            {mode !== "local" && state?.usage && state.routing?.source !== "own_key" && (
               <span className="text-xs text-subtle" data-testid="ask-usage">
                 {state.usage.reached ? "Daily limit reached, try again tomorrow." : `${state.usage.left} of ${state.usage.cap} questions left today`}
               </span>
@@ -973,7 +1009,7 @@ export function WorkspaceAiChatTab({
             )}
             <Button
               onClick={() => void submitQuestion()}
-              disabled={question.trim().length < 3 || streaming || blockedByLimit || !state?.available}
+              disabled={question.trim().length < 3 || selectionMissing || streaming || blockedByLimit || !state?.available}
               data-testid="ask-submit"
             >
               <IconSend className="h-4 w-4" aria-hidden />
@@ -982,7 +1018,7 @@ export function WorkspaceAiChatTab({
           </div>
         </Card>
 
-        {allPrompts.length > 0 && (
+        {mode === "workspace" && allPrompts.length > 0 && (
           <div data-testid="ask-prompts">
             <h2 className="mb-1.5 text-[12px] font-semibold uppercase tracking-wide text-subtle">Quick prompts</h2>
             <div className="flex flex-wrap gap-1.5">

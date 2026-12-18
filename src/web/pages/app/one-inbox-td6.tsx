@@ -13,6 +13,7 @@ import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
+import { handleTabKeys } from "@/web/lib/tab-keys";
 import { isTypingTarget } from "@/web/lib/shortcuts";
 import { backLabel, dayLabel, pickedDateIso, SNOOZE_LABELS, type SnoozePreset } from "@/web/lib/triage";
 import { DateInput } from "@/web/components/ui/input";
@@ -77,6 +78,10 @@ function OneInbox() {
   const [view, setView] = useState<InboxView>("inbox");
   const [source, setSource] = useState<InboxSource | "all">("all");
   const [focus, setFocus] = useState<string | null>(null);
+  const reveal = useCallback((id: string | null) => {
+    setFocus(id);
+    if (id) document.getElementById(`one-${id.replace(":", "-")}`)?.scrollIntoView({ block: "nearest" });
+  }, []);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [snoozeFor, setSnoozeFor] = useState<string | null>(null);
   const [showKeys, setShowKeys] = useState(false);
@@ -105,8 +110,8 @@ function OneInbox() {
     const rest = ids.filter((x) => !gone.has(x));
     const at = focus ? ids.indexOf(focus) : -1;
     const next = ids.slice(at + 1).find((x) => !gone.has(x)) ?? rest[rest.length - 1] ?? null;
-    setFocus(next);
-  }, [ids, focus]);
+    reveal(next);
+  }, [ids, focus, reveal]);
 
   const done = useCallback(async (list: OneItem[]) => {
     if (!list.length) return;
@@ -160,20 +165,24 @@ function OneInbox() {
   }, [nav, refresh]);
 
   const focused = items.find((i) => keyOf(i) === focus) ?? null;
-  const selected = items.filter((i) => picked.has(keyOf(i)));
+  const selected = useMemo(() => picked.size ? items.filter((i) => picked.has(keyOf(i))) : [], [items, picked]);
   const target = selected.length ? selected : focused ? [focused] : [];
   const toggle = (k: string) => setPicked((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
+  const closeSnooze = useCallback(() => setSnoozeFor(null), []);
   const handler = useRef<(e: KeyboardEvent) => void>(() => undefined);
   handler.current = (e: KeyboardEvent) => {
-    if (isTypingTarget(e.target) || snoozeFor) return;
+    if (e.defaultPrevented || isTypingTarget(e.target) || snoozeFor) return;
+    if (e.target instanceof Element && e.target.closest('[role="dialog"],[role="menu"]')) return;
+    // Enter on a control belongs to that control, even when a different row is highlighted.
+    if (e.key === "Enter" && e.target instanceof Element && e.target.closest('button,a[href],[role="button"],[role="tab"]')) return;
     if (e.key === "Escape") { if (showKeys) setShowKeys(false); else if (picked.size) setPicked(new Set()); return; }
     const a = inboxKeyAction(e);
     if (!a) return;
     const at = focus ? ids.indexOf(focus) : -1;
     e.preventDefault();
-    if (a === "next") setFocus(ids[Math.min(at + 1, ids.length - 1)] ?? null);
-    else if (a === "prev") setFocus(ids[Math.max(at - 1, 0)] ?? null);
+    if (a === "next") reveal(ids[Math.min(at + 1, ids.length - 1)] ?? null);
+    else if (a === "prev") reveal(ids[Math.max(at - 1, 0)] ?? null);
     else if (a === "open" && focused) open(focused);
     else if (a === "done" && view !== "done") void done(target);
     else if (a === "snooze" && view !== "done") void snooze(target, { preset: "tomorrow" });
@@ -186,10 +195,9 @@ function OneInbox() {
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, []);
-  useEffect(() => { if (focus) document.getElementById(`one-${focus.replace(":", "-")}`)?.scrollIntoView({ block: "nearest" }); }, [focus]);
 
   const c = q.data?.counts;
-  const grouped = groups(items, view);
+  const grouped = useMemo(() => groups(items, view), [items, view]);
   return (
     <div>
       <PageHeader title="Inbox" description="Priority feed across Mail, Chat, Social, and Tasks."
@@ -201,9 +209,9 @@ function OneInbox() {
       {showKeys && <KeysCard onClose={() => setShowKeys(false)} />}
       {showRules && <RulesCard />}
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-lg bg-fill p-0.5" role="tablist" aria-label="Important or Noise">
+        <div className="inline-flex rounded-lg bg-fill p-0.5" role="tablist" onKeyDown={handleTabKeys} aria-label="Important or Noise">
           {(["important", "noise"] as InboxLane[]).map((l) => (
-            <button key={l} role="tab" aria-selected={lane === l} data-testid={`one-lane-${l}`} onClick={() => setLane(l)}
+            <button key={l} role="tab" tabIndex={lane === l ? 0 : -1} aria-selected={lane === l} data-testid={`one-lane-${l}`} onClick={() => setLane(l)}
               className={cn("rounded-md px-3.5 py-1.5 text-[13px] transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:min-h-11",
                 lane === l ? "bg-surface font-medium text-fg shadow-card" : "text-muted hover:text-fg")}>
               {l === "important" ? "Important" : "Noise"}
@@ -211,9 +219,9 @@ function OneInbox() {
             </button>
           ))}
         </div>
-        <div className="inline-flex rounded-lg bg-fill p-0.5" role="tablist" aria-label="Inbox, Later or Done">
+        <div className="inline-flex rounded-lg bg-fill p-0.5" role="tablist" onKeyDown={handleTabKeys} aria-label="Inbox, Later or Done">
           {VIEWS.map(({ v, label }) => (
-            <button key={v} role="tab" aria-selected={view === v} data-testid={`one-view-${v}`} onClick={() => setView(v)}
+            <button key={v} role="tab" tabIndex={view === v ? 0 : -1} aria-selected={view === v} data-testid={`one-view-${v}`} onClick={() => setView(v)}
               className={cn("rounded-md px-3 py-1.5 text-[13px] transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:min-h-11",
                 view === v ? "bg-surface font-medium text-fg shadow-card" : "text-muted hover:text-fg")}>{label}</button>
           ))}
@@ -221,7 +229,7 @@ function OneInbox() {
       </div>
       <div className="-mx-4 mb-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&>*]:shrink-0" role="group" aria-label="Filter by source">
         {(["all", ...INBOX_SOURCES] as (InboxSource | "all")[]).map((s) => (
-          <button key={s} onClick={() => setSource(s)} aria-pressed={source === s} data-testid={`one-source-${s}`}
+          <button key={s} id={`inbox-source-${s}`} onClick={() => setSource(s)} aria-pressed={source === s} data-testid={`one-source-${s}`}
             className={cn("rounded-full border px-3 py-1 text-[12.5px] tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:min-h-11 max-sm:px-3.5", source === s ? "border-fg bg-fg text-bg" : "border-line text-muted hover:border-line-strong hover:text-fg")}>
             {INBOX_SOURCE_LABELS[s]}{s !== "all" && q.data?.sources?.[s] ? ` ${q.data.sources[s]}` : ""}
           </button>
@@ -239,7 +247,14 @@ function OneInbox() {
       )}
       {q.isPending ? <Card className="p-0"><SkeletonRows rows={6} label="Loading your inbox" /></Card>
         : q.isError && !q.data ? <Card className="p-4" data-testid="one-inbox-error"><LoadErrorInline onRetry={() => q.refetch()} /></Card>
-        : !items.length ? (
+        : !items.length && source !== "all" ? (
+          <EmptyState icon={<IconInbox />} title="No items match this filter"
+            body={`Only items from ${INBOX_SOURCE_LABELS[source]} are shown. Clear the filter to check the other sources in this view.`}
+            action={<Button size="sm" variant="secondary" onClick={() => {
+              setSource("all");
+              document.getElementById("inbox-source-all")?.focus();
+            }}>Show all sources</Button>} />
+        ) : !items.length ? (
           <EmptyState icon={view === "later" ? <IconClock /> : <IconCheckCircle />} art={<CaughtUpArt />}
             title={view === "inbox" ? (lane === "important" ? "You are all caught up" : "No noise right now") : view === "later" ? "Nothing snoozed" : "Nothing done yet"}
             body={view === "inbox" ? (lane === "important" ? "Mentions, work for you, mail from people you know and assistant replies show here." : "Newsletters, automated mail and updates land here, out of your way.") : view === "later" ? "Press S on an item to snooze it until tomorrow. It comes back unread." : "Press E on an item to mark it done."}
@@ -254,26 +269,26 @@ function OneInbox() {
                     {g.items.map((it) => {
                       const k = keyOf(it);
                       return (
-                        <li key={k} id={`one-${k.replace(":", "-")}`} data-testid="one-row" data-kind={it.kind} data-id={it.id} aria-current={focus === k ? "true" : undefined} onMouseEnter={() => setFocus(k)}
+                        <li key={k} id={`one-${k.replace(":", "-")}`} data-testid="one-row" data-kind={it.kind} data-id={it.id} aria-current={focus === k ? "true" : undefined} onFocus={() => setFocus(k)} onMouseEnter={() => setFocus(k)}
                           className={cn("group relative flex flex-wrap items-start gap-3 border-b border-line py-3 pl-2.5 pr-4 last:border-0 sm:flex-nowrap transition-colors duration-150 motion-reduce:transition-none", focus === k && "bg-fill")}>
-                          <input type="checkbox" aria-label={`Select ${it.title}`} checked={picked.has(k)} onChange={() => toggle(k)} className="mt-3 h-4 w-4 shrink-0 accent-brand max-sm:h-5 max-sm:w-5" />
+                          <input type="checkbox" aria-label={`Select ${it.title}`} checked={picked.has(k)} onChange={() => toggle(k)} className="mt-3 h-4 w-4 shrink-0 accent-brand pointer-coarse:h-6 pointer-coarse:w-6 pointer-coarse:mt-2" />
                           <span className={cn("mt-4 h-2 w-2 shrink-0 rounded-full", it.read ? "bg-transparent" : "bg-brand")} aria-hidden />
                           {it.provider ? <BrandTile brand={it.provider} size="sm" rounded="full" className="mt-0.5" /> : <KindTile kind={TILE_KIND[it.source]} actor={it.who} />}
                           <button onClick={() => open(it)} className="min-w-0 flex-1 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
-                            <span className={cn("block truncate text-[14px] leading-snug", !it.read && "font-semibold")}>{it.title}</span>
+                            <span className={cn("line-clamp-2 [overflow-wrap:anywhere] text-[14px] leading-snug sm:block sm:truncate", !it.read && "font-semibold")}>{it.title}</span>
                             <span className="text-[12px] text-subtle">
                               {it.who ? `${it.who} · ` : ""}{INBOX_SOURCE_LABELS[it.source]} · {it.reason} · {timeAgo(it.at)}
                               {it.snoozedUntil ? ` · back ${timeAgo(it.snoozedUntil).replace(/ ago$/, "")}` : ""}
                             </span>
                           </button>
-                          <div className={cn("flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none max-sm:-mt-2 max-sm:basis-full max-sm:justify-end max-sm:opacity-100 [@media(hover:none)]:opacity-100", focus === k && "opacity-100")}>
-                            {view !== "done" && <IconBtn label="Done (E)" onClick={() => void done([it])}><IconCheck /></IconBtn>}
-                            {view !== "done" && <IconBtn label="Snooze (S)" onClick={() => setSnoozeFor(snoozeFor === k ? null : k)}><IconClock /></IconBtn>}
-                            {view !== "inbox" && <IconBtn label="Back to inbox" onClick={() => void restore(it)}><IconInbox /></IconBtn>}
-                            <IconBtn label={it.read ? "Mark unread (U)" : "Mark read (U)"} onClick={() => void setRead([it], !it.read)}>{it.read ? <IconMail /> : <IconRead />}</IconBtn>
-                            <IconBtn label={it.lane === "important" ? "Move to Noise (M)" : "Move to Important (M)"} onClick={() => void move(it)}><IconArrowRightLeft /></IconBtn>
+                          <div className={cn("flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none max-sm:-mt-2 max-sm:flex-wrap max-sm:basis-full max-sm:justify-end max-sm:opacity-100 [@media(hover:none)]:opacity-100", focus === k && "opacity-100")}>
+                            {view !== "done" && <IconBtn context={it.title} label="Done (E)" onClick={() => void done([it])}><IconCheck /></IconBtn>}
+                            {view !== "done" && <IconBtn context={it.title} label="Snooze (S)" onClick={() => setSnoozeFor(snoozeFor === k ? null : k)}><IconClock /></IconBtn>}
+                            {view !== "inbox" && <IconBtn context={it.title} label="Back to inbox" onClick={() => void restore(it)}><IconInbox /></IconBtn>}
+                            <IconBtn context={it.title} label={it.read ? "Mark unread (U)" : "Mark read (U)"} onClick={() => void setRead([it], !it.read)}>{it.read ? <IconMail /> : <IconRead />}</IconBtn>
+                            <IconBtn context={it.title} label={it.lane === "important" ? "Move to Noise (M)" : "Move to Important (M)"} onClick={() => void move(it)}><IconArrowRightLeft /></IconBtn>
                           </div>
-                          {snoozeFor === k && <SnoozeMenu onPick={(b) => void snooze([it], b)} onClose={() => setSnoozeFor(null)} />}
+                          {snoozeFor === k && <SnoozeMenu onPick={(b) => void snooze([it], b)} onClose={closeSnooze} />}
                         </li>
                       );
                     })}
@@ -287,10 +302,10 @@ function OneInbox() {
   );
 }
 
-function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+function IconBtn({ label, context, onClick, children }: { label: string; context?: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" aria-label={label} title={label} onClick={onClick}
-      className="grid h-8 w-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:h-11 max-sm:w-11 [&_svg]:h-4 [&_svg]:w-4">
+    <button type="button" aria-label={context ? `${label} · ${context}` : label} title={label} onClick={onClick}
+      className="grid h-8 w-8 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand pointer-coarse:h-11 pointer-coarse:w-11 max-sm:h-11 max-sm:w-11 [&_svg]:h-4 [&_svg]:w-4">
       {children}
     </button>
   );
@@ -300,8 +315,14 @@ function SnoozeMenu({ onPick, onClose }: { onPick: (b: SnoozeBody) => void; onCl
   const ref = useRef<HTMLDivElement>(null);
   const [date, setDate] = useState("");
   useEffect(() => {
+    const trigger = document.activeElement;
     ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      onClose();
+      if (trigger instanceof HTMLElement) trigger.focus();
+    };
     const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onClose(); };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("mousedown", onDown);

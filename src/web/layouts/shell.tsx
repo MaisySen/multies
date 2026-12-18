@@ -24,7 +24,7 @@ import { cn } from "@/web/lib/cn";
 import { openPalette } from "@/web/lib/shortcut-events";
 import { isFavourite, ownsSidebar, resetLayout, setLayout, sidebarHiddenOn, toggleFavourite, toggleSidebar, useLayout, type Favourite } from "@/web/lib/layout-prefs";
 import { SettingsNavRail } from "@/web/pages/app/settings-nav";
-import { breadcrumbs, createItems, isNavP2, pageFor, SOCIAL_NEW, type CreateKind, type IconKey, type NavFlags, type Section, type SectionId } from "./shell-nav";
+import { breadcrumbs, contactTabLabel, createItems, isNavP2, pageFor, SOCIAL_NEW, type CreateKind, type IconKey, type NavFlags, type Section, type SectionId } from "./shell-nav";
 import { sectionBadge, withoutHidden } from "@/shared/nav-menu"; // R121
 import { openCustomiseMenu } from "@/web/lib/customise-menu"; // R121
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
@@ -127,17 +127,28 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
   const meRole = useMe().data?.organization?.role;
   const isAdmin = meRole === "owner" || meRole === "admin";
   const spacesOn = section.id === "home" || section.id === "tasks" || section.id === "chat" || section.id === "docs";
-  const projects = useQuery({
-    queryKey: ["projects"], enabled: section.id === "tasks" || spacesOn || layout.favourites.some((f) => f.kind === "project"), staleTime: 30_000,
-    queryFn: async () => (await api.get<{ projects: ShellProject[] }>("/projects")).projects,
-  });
+  const folded = (id: string) => layout.folded.includes(id);
+  const showSpaces = spacesOn && !folded("spaces");
   const spaces = useQuery({
-    queryKey: ["spaces-nav"], enabled: spacesOn, staleTime: 60_000,
+    queryKey: ["spaces-nav"], enabled: showSpaces, staleTime: 60_000,
     queryFn: async () => (await api.get<{ spaces: ShellSpace[] }>("/spaces")).spaces,
   });
+  const projects = useQuery({
+    queryKey: ["projects"], enabled: section.id === "tasks" || (showSpaces && !!spaces.data?.length) || layout.favourites.some((f) => f.kind === "project"), staleTime: 30_000,
+    queryFn: async () => (await api.get<{ projects: ShellProject[] }>("/projects")).projects,
+  });
   const openProject = new URLSearchParams(loc.search).get("project");
-  const live = (projects.data ?? []).filter((p) => !p.archived);
-  const folded = (id: string) => layout.folded.includes(id);
+  const live = useMemo(() => (projects.data ?? []).filter((p) => !p.archived), [projects.data]);
+  const bySpace = useMemo(() => {
+    const groups = new Map<string, ShellProject[]>();
+    for (const project of live) {
+      if (!project.unitId) continue;
+      const group = groups.get(project.unitId) ?? [];
+      group.push(project);
+      groups.set(project.unitId, group);
+    }
+    return groups;
+  }, [live]);
   const fold = (id: string) => setLayout({ folded: folded(id) ? layout.folded.filter((x) => x !== id) : [...layout.folded, id] });
   const open = (p: ShellProject) => (p.counts.todo ?? 0) + (p.counts.doing ?? 0);
   const archiveProject = async (p: ShellProject) => {
@@ -201,13 +212,16 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
         <nav aria-label={tl("nav", section.label)} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
         <div className="space-y-px">
           {section.pages.map((p) => {
+            if (showSpaces && (p.to === "/app/lobby" || p.to === "/app/spaces")) return null;
             const Icon = NAV_ICONS[p.icon];
+            const contacts = p.to === "/app/contacts" && loc.pathname === p.to;
+            const label = contacts ? contactTabLabel(loc.search) : p.label;
             const on = here?.page.to === p.to && !(p.to === "/app/tasks" && openProject);
             return (
-              <NavLink key={p.to} to={p.to} end={p.end || p.to === "/app/contacts"} data-tour={navTourId(p.to)} aria-current={on ? "page" : undefined}
+              <NavLink key={p.to} to={contacts ? p.to + loc.search : p.to} end={p.end || p.to === "/app/contacts"} data-tour={navTourId(p.to)} aria-current={on ? "page" : undefined}
                 className={cn(row, on ? "bg-brand-soft font-medium text-fg" : "text-fg/85 hover:bg-hover hover:text-fg")}>
                 <Icon filled={on} className="h-4 w-4 shrink-0" aria-hidden />
-                <span className="min-w-0 flex-1 truncate">{tl("nav", p.label)}</span>
+                <span className="min-w-0 flex-1 truncate">{tl("nav", label)}</span>
                 <CountPill c={counts[p.to]} />
               </NavLink>
             );
@@ -279,24 +293,21 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
         </>}
 
         {spacesOn && <>
-          {heading("spaces", "Spaces", (
-            <Link to="/app/spaces" aria-label="All spaces" title="All spaces"
-              className="grid h-6 w-6 place-items-center rounded text-subtle opacity-70 hover:bg-hover hover:text-fg group-hover:opacity-100"><IconPlus className="h-3.5 w-3.5" /></Link>
-          ))}
+          {heading("spaces", "Spaces")}
           {!folded("spaces") && <div className="space-y-px" data-testid="sidebar-spaces">
-            <Link to="/app/lobby" aria-current={loc.pathname === "/app/lobby" ? "page" : undefined}
+            <Link to="/app/lobby" data-tour={navTourId("/app/lobby")} aria-current={loc.pathname === "/app/lobby" ? "page" : undefined}
               className={cn(row, loc.pathname === "/app/lobby" ? "bg-brand-soft font-medium text-fg" : "text-fg/85 hover:bg-hover hover:text-fg")}>
               <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-brand" aria-hidden />
               <span className="min-w-0 flex-1 truncate">Company lobby</span>
             </Link>
-            <Link to="/app/spaces" aria-current={loc.pathname === "/app/spaces" ? "page" : undefined}
+            <Link to="/app/spaces" data-tour={navTourId("/app/spaces")} aria-current={loc.pathname === "/app/spaces" ? "page" : undefined}
               className={cn(row, loc.pathname === "/app/spaces" ? "bg-brand-soft font-medium text-fg" : "text-fg/85 hover:bg-hover hover:text-fg")}>
               <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-subtle/40" aria-hidden />
               <span className="min-w-0 flex-1 truncate">All spaces</span>
             </Link>
             {(spaces.data ?? []).map((s) => {
               const on = loc.pathname === `/app/spaces/${s.unit.id}`;
-              const unitProjects = live.filter((p) => p.unitId === s.unit.id);
+              const unitProjects = bySpace.get(s.unit.id) ?? [];
               const spaceFoldKey = `space:${s.unit.id}`;
               const expanded = !folded(spaceFoldKey);
               return (

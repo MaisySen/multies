@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  FlatList,
   Linking,
   Modal,
   Pressable,
@@ -17,16 +18,16 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { router, Stack } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Avatar, Badge, Banner, Button, Card, Chip, EmptyState, Field, Icon, Loading, TILE } from "@/components/ui";
-import { GroupRow, InsetGroup } from "@/components/grouped";
+import { GroupRow, InsetCell, g } from "@/components/grouped";
 import { LoadError, NoAccess, SearchBox } from "@/components/m1-work";
 import { PhonebookPickerModal } from "@/components/phonebook-modal";
 import { useOffline } from "@/lib/offline";
-import { contactKeys, noAccess, useContacts } from "@/lib/contacts-queries";
-import { contactName, contactSearchTerm, contactSub, telUrl, type ContactView } from "@/lib/contacts";
+import { noAccess, useContacts } from "@/lib/contacts-queries";
+import { contactName, contactSearchTerm, contactSub, dialerCandidates, telUrl, type ContactView } from "@/lib/contacts";
 import { useSession } from "@/lib/session";
 import { flagOn, useWebConfig } from "@/lib/web-config";
 import { humanLeadSource } from "@/lib/lead-format";
@@ -97,7 +98,7 @@ function phoneDigits(raw: string | null | undefined): string {
 function waUrl(contact: LeadContactView): string | null {
   const digits = phoneDigits(contact.whatsappId || contact.phoneE164 || contact.phone);
   if (digits.length < 5) return null;
-  const greeting = `Hi ${contactName(contact)}, following up on your inquiry.`;
+  const greeting = `Hi ${contact.displayName?.trim() || contact.name?.trim() || "there"}, following up on your inquiry.`;
   return `https://wa.me/${digits}?text=${encodeURIComponent(greeting)}`;
 }
 
@@ -109,7 +110,7 @@ function isUncontacted(c: LeadContactView): boolean {
 
 function leadDisplayName(c: Pick<LeadContactView, "name" | "email" | "phone"> | null | undefined): string {
   if (!c) return "Unknown lead";
-  return (c.name || "").trim() || (c.email || "").trim() || (c.phone || "").trim() || "Unknown lead";
+  return contactName(c) || "Unknown lead";
 }
 
 function leadSub(c: LeadContactView): string {
@@ -132,9 +133,21 @@ export default function Contacts() {
   const { transport, me, status, mode } = useSession();
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
-  const [tab, setTab] = useState<LeadFilterTab>("all");
+  const { review } = useLocalSearchParams<{ review?: string }>();
+  const [tab, changeTab] = useState<LeadFilterTab>(review ? "dedupe" : "all");
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const setTab = (next: LeadFilterTab) => {
+    if (next === tab) return;
+    changeTab(next);
+    setSelectMode(false);
+    setSelectedIds([]);
+  };
+  const searchContacts = (next: string) => {
+    setText(next);
+    if (selectedIds.length) setSelectedIds([]);
+  };
 
   // Quick Add Lead modal state (phone-only supported without email)
   const [addOpen, setAddOpen] = useState(false);
@@ -265,6 +278,8 @@ export default function Contacts() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["crm-dedupe-review"] });
       qc.invalidateQueries({ queryKey: ["contacts"] });
+      qc.invalidateQueries({ queryKey: ["forms", mode, "response-pages"] });
+      if (review && router.canGoBack()) router.back();
     },
     onError: (err) => {
       Alert.alert("Could not resolve duplicate", isApiError(err) ? err.message : "Please try again.");
@@ -351,7 +366,8 @@ export default function Contacts() {
         .sort((a, b) => (b.lastViewedContentAt ?? "").localeCompare(a.lastViewedContentAt ?? "")),
     [allRows],
   );
-  const dedupeItems = dedupeQuery.data?.items ?? [];
+  const reviewQueue = dedupeQuery.data?.items ?? [];
+  const dedupeItems = review ? reviewQueue.filter(item => item.incomingContact?.id === review) : reviewQueue;
 
   const rows = useMemo(() => {
     if (tab === "uncontacted") return uncontactedRows;
@@ -360,6 +376,7 @@ export default function Contacts() {
     return allRows;
   }, [tab, allRows, uncontactedRows, followUpRows, hotViewRows]);
 
+  const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : prev.length < MAX_DIALER_QUEUE ? [...prev, id] : prev,
@@ -367,13 +384,8 @@ export default function Contacts() {
   };
 
   const launchPowerDialer = () => {
-    const picked = selectedIds.length
-      ? allRows.filter((c) => selectedIds.includes(c.id))
-      : uncontactedRows.filter((c) => !!telUrl(c.phone || c.phoneE164)).length > 0
-        ? uncontactedRows.filter((c) => !!telUrl(c.phone || c.phoneE164))
-        : rows.filter((c) => !!telUrl(c.phone || c.phoneE164));
-
-    const queue = picked.slice(0, MAX_DIALER_QUEUE);
+    const queue = dialerCandidates(rows, selectMode ? selected : null, tab === "all" ? isUncontacted : undefined)
+      .slice(0, MAX_DIALER_QUEUE);
     if (queue.length === 0) {
       Alert.alert("No callable leads", "Add a phone number to at least one lead to launch the Power Dialer.");
       return;
@@ -426,297 +438,313 @@ export default function Contacts() {
     dutyQuery.refetch();
     dedupeQuery.refetch();
     actionsQuery.refetch();
-    qc.invalidateQueries({ queryKey: contactKeys.list(q) });
   };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       {header}
-      <ScrollView
-        style={{ backgroundColor: colors.bg }}
-        contentContainerStyle={{ paddingTop: space.md, paddingBottom: insets.bottom + space.xxl, gap: space.md }}
+      <FlatList
+        data={tab === "dedupe" || list.isPending || (list.error && !list.isFetchNextPageError) ? [] : rows}
+        keyExtractor={(c) => c.id}
+        windowSize={7}
+        contentContainerStyle={{ paddingTop: space.md, paddingBottom: insets.bottom + space.xxl }}
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={onRefresh} />}
+        refreshControl={<RefreshControl refreshing={list.isRefetching && !list.isFetchingNextPage} onRefresh={onRefresh} />}
         testID="contacts"
-      >
-        {offline ? (
-          <View style={{ marginHorizontal: space.lg }}>
-            <Banner text="You're offline. Contacts load when you're back online." />
-          </View>
-        ) : null}
-
-        {/* Lead Inbox Duty & Quick Action Bar */}
-        <View
-          style={{
-            marginHorizontal: space.lg,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            backgroundColor: colors.surface,
-            borderRadius: radius.lg,
-            borderWidth: 1,
-            borderColor: colors.line,
-            paddingHorizontal: space.md,
-            paddingVertical: space.sm,
-            gap: space.sm,
-          }}
-          testID="contacts-duty-bar"
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flex: 1 }}>
-            <Badge label={onDuty ? "On Duty" : "Off Duty"} tone={onDuty ? "ok" : "neutral"} icon="zap" />
-            <Text style={[font.tiny, { flex: 1 }]} numberOfLines={1}>
-              {onDuty ? "Receiving new leads" : "Paused for new leads"}
-            </Text>
-          </View>
-          <Switch
-            value={onDuty}
-            disabled={dutyMutation.isPending}
-            onValueChange={(next) => dutyMutation.mutate(next)}
-            accessibilityLabel="On Duty switch"
-            testID="contacts-duty-switch"
-            trackColor={{ true: TILE.green, false: colors.elevated }}
-          />
-        </View>
-
-        <SearchBox
-          value={text}
-          onChange={setText}
-          label="Search contacts"
-          placeholder="Search by name, phone, or email"
-          testID="contacts-search"
-        />
-
-        {/* Lead Inbox Filter Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.xs }}
-          testID="contacts-filter-chips"
-        >
-          <Chip label="All" selected={tab === "all"} count={allRows.length} onPress={() => setTab("all")} />
-          <Chip
-            label="Uncontacted"
-            selected={tab === "uncontacted"}
-            count={uncontactedRows.length}
-            onPress={() => setTab("uncontacted")}
-          />
-          <Chip
-            label="Follow Ups"
-            selected={tab === "follow_ups"}
-            count={followUpRows.length}
-            onPress={() => setTab("follow_ups")}
-          />
-          <Chip
-            label="Hot Views"
-            selected={tab === "hot_views"}
-            count={hotViewRows.length}
-            onPress={() => setTab("hot_views")}
-          />
-          <Chip
-            label="Dedupe Review"
-            selected={tab === "dedupe"}
-            count={dedupeItems.length}
-            onPress={() => setTab("dedupe")}
-          />
-        </ScrollView>
-
-        {/* Action Row: Add Lead, Power Dialer, Select, Plan Visits */}
-        <View style={{ marginHorizontal: space.lg, flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-          <Button
-            label="Add Lead"
-            icon="plus"
-            variant="primary"
-            onPress={() => setAddOpen(true)}
-            style={{ flex: 1, minWidth: 130 }}
-            testID="contacts-add-lead"
-          />
-          <Button
-            label={selectedIds.length ? `Dial (${selectedIds.length})` : "Power Dialer"}
-            icon="smartphone"
-            variant="secondary"
-            loading={startDialerMutation.isPending}
-            onPress={launchPowerDialer}
-            style={{ flex: 1, minWidth: 140 }}
-            testID="contacts-power-dialer"
-          />
-          {tab !== "dedupe" && rows.length > 0 ? (
-            <Button
-              label={selectMode ? "Done" : "Select"}
-              icon={selectMode ? "check" : "check-square"}
-              variant="ghost"
-              onPress={() => {
-                setSelectMode((s) => {
-                  if (s) setSelectedIds([]);
-                  return !s;
-                });
-              }}
-              testID="contacts-select-toggle"
-            />
-          ) : null}
-        </View>
-
-        {maps ? (
-          <View style={{ marginHorizontal: space.lg }}>
-            <Button
-              label="Plan visits"
-              icon="map-pin"
-              variant="secondary"
-              onPress={() => router.push("/visits")}
-              testID="contacts-visits"
-              accessibilityHint="Pick stops with an address and open the route in your maps app"
-            />
-          </View>
-        ) : null}
-
-        {/* Dedupe Review Tab */}
-        {tab === "dedupe" ? (
-          dedupeQuery.isPending ? (
-            <Loading label="Loading duplicate review queue" rows={3} />
-          ) : dedupeItems.length === 0 ? (
-            <EmptyState
-              icon="check-circle"
-              title="No duplicates waiting"
-              body="Email collisions that need review will appear here."
-              art={null}
-            />
-          ) : (
-            <View style={{ marginHorizontal: space.lg, gap: space.md }} testID="contacts-dedupe-list">
-              {dedupeItems.map((item) => (
-                <Card key={item.id} style={{ gap: space.sm }}>
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                    <Badge label={item.matchReason === "email_only" ? "Email match" : "Possible duplicate"} tone="warn" icon="alert-circle" />
-                    <Text style={font.tiny}>{timeAgo(item.createdAt)}</Text>
-                  </View>
-                  <View style={{ gap: 4 }}>
-                    <Text style={[font.body, { fontWeight: "600" }]}>
-                      Incoming: {leadDisplayName(item.incomingContact)}
-                    </Text>
-                    {item.incomingContact?.phone ? (
-                      <Text style={font.small}>Phone: {item.incomingContact.phone}</Text>
-                    ) : null}
-                    {item.incomingContact?.email ? (
-                      <Text style={font.small}>Email: {item.incomingContact.email}</Text>
-                    ) : null}
-                  </View>
-                  {item.matchedContact ? (
-                    <View style={{ paddingTop: space.xs, borderTopWidth: 1, borderTopColor: colors.line, gap: 4 }}>
-                      <Text style={[font.body, { fontWeight: "600" }]}>
-                        Existing: {leadDisplayName(item.matchedContact)}
-                      </Text>
-                      {item.matchedContact.phone ? (
-                        <Text style={font.small}>Phone: {item.matchedContact.phone}</Text>
-                      ) : null}
-                      {item.matchedContact.email ? (
-                        <Text style={font.small}>Email: {item.matchedContact.email}</Text>
-                      ) : null}
-                    </View>
-                  ) : null}
-                  <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.xs }}>
-                    <Button
-                      label="Merge"
-                      icon="check"
-                      variant="primary"
-                      loading={resolveDedupeMutation.isPending}
-                      onPress={() => resolveDedupeMutation.mutate({ id: item.id, resolution: "merge" })}
-                      style={{ flex: 1 }}
-                      testID={`dedupe-merge-${item.id}`}
-                    />
-                    <Button
-                      label="Keep separate"
-                      variant="secondary"
-                      loading={resolveDedupeMutation.isPending}
-                      onPress={() => resolveDedupeMutation.mutate({ id: item.id, resolution: "keep_separate" })}
-                      style={{ flex: 1 }}
-                      testID={`dedupe-separate-${item.id}`}
-                    />
-                  </View>
-                </Card>
-              ))}
+        ListHeaderComponent={<View style={{ gap: space.md, marginBottom: space.md }}>
+          {offline ? (
+            <View style={{ marginHorizontal: space.lg }}>
+              <Banner text="You're offline. Contacts load when you're back online." />
             </View>
-          )
-        ) : list.isPending ? (
-          <Loading label="Loading contacts" rows={6} />
-        ) : list.error ? (
-          <LoadError title="Couldn't load contacts" error={list.error} onRetry={() => list.refetch()} />
-        ) : rows.length === 0 ? (
-          q ? (
-            <EmptyState
-              icon="search"
-              title="No contacts match"
-              body="Try part of a name or an email address."
-              art={null}
-            />
-          ) : tab !== "all" ? (
-            <EmptyState
-              icon="inbox"
-              title="All clear in this view"
-              body="Switch to All to see every contact in this workspace."
-              action={<Button label="Show all contacts" variant="secondary" onPress={() => setTab("all")} />}
-              art={null}
-            />
-          ) : (
-            <EmptyState
-              icon="users"
-              title="No contacts yet"
-              body="Add a lead with a phone number or email, or people you email are added here automatically."
-              action={<Button label="Add Lead" icon="plus" onPress={() => setAddOpen(true)} />}
-              art={null}
-            />
-          )
-        ) : (
-          <InsetGroup
-            footer={
-              tab === "all" && list.data && list.data.total > rows.length
-                ? `Showing ${rows.length} of ${list.data.total}. Search to find someone else.`
-                : undefined
-            }
-            testID="contacts-list"
-          >
-            {rows.map((c) => {
-              const checked = selectedIds.includes(c.id);
-              const name = leadDisplayName(c);
-              const subParts = [leadSub(c)];
-              if (c.lastViewedContentAt) subParts.push(`Viewed ${timeAgo(c.lastViewedContentAt)}`);
-              else if (c.leadSource) subParts.push(humanLeadSource(c.leadSource));
-              return (
-                <GroupRow
-                  key={c.id}
-                  label={name}
-                  sub={subParts.filter(Boolean).join(" · ")}
-                  right={
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, marginRight: space.xs }}>
-                      {selectMode ? (
-                        <Icon
-                          name={checked ? "check-square" : "square"}
-                          size={20}
-                          color={checked ? colors.brand : colors.subtle}
-                        />
-                      ) : (
-                        <>
-                          {c.lastViewedContentAt ? <Icon name="eye" size={15} color={colors.warn} /> : null}
-                          <Avatar name={name} size={32} />
-                        </>
-                      )}
-                    </View>
-                  }
-                  onPress={() => {
-                    if (selectMode) toggleSelect(c.id);
-                    else router.push({ pathname: "/contact/[id]", params: { id: c.id } });
-                  }}
-                  testID={`contact-${c.id}`}
-                  hint={selectMode ? "Selects this lead for the Power Dialer" : "Opens the contact"}
-                />
-              );
-            })}
-          </InsetGroup>
-        )}
+          ) : null}
 
-        {!list.isPending && !list.error && text.trim().length > q.length && q ? (
-          <Text style={{ color: colors.subtle, fontSize: 13, marginHorizontal: space.xl }} testID="contacts-trimmed">
-            {`Searching for the first part: "${q}".`}
-          </Text>
-        ) : null}
-      </ScrollView>
+          {/* Lead Inbox Duty & Quick Action Bar */}
+          <View
+            style={{
+              marginHorizontal: space.lg,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              backgroundColor: colors.surface,
+              borderRadius: radius.lg,
+              borderWidth: 1,
+              borderColor: colors.line,
+              paddingHorizontal: space.md,
+              paddingVertical: space.sm,
+              gap: space.sm,
+            }}
+            testID="contacts-duty-bar"
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flex: 1 }}>
+              <Badge label={onDuty ? "On Duty" : "Off Duty"} tone={onDuty ? "ok" : "neutral"} icon="zap" />
+              <Text style={[font.tiny, { flex: 1 }]} numberOfLines={1}>
+                {onDuty ? "Receiving new leads" : "Paused for new leads"}
+              </Text>
+            </View>
+            <Switch
+              value={onDuty}
+              disabled={dutyMutation.isPending}
+              onValueChange={(next) => dutyMutation.mutate(next)}
+              accessibilityLabel="On Duty switch"
+              testID="contacts-duty-switch"
+              trackColor={{ true: TILE.green, false: colors.elevated }}
+            />
+          </View>
+
+          {tab !== "dedupe" && (
+            <SearchBox
+              value={text}
+              onChange={searchContacts}
+              label="Search contacts"
+              placeholder="Search by name, phone, or email"
+              testID="contacts-search"
+            />
+          )}
+
+          {/* Lead Inbox Filter Chips */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.xs }}
+            testID="contacts-filter-chips"
+          >
+            <Chip label="All" selected={tab === "all"} count={allRows.length} onPress={() => setTab("all")} />
+            <Chip
+              label="Uncontacted"
+              selected={tab === "uncontacted"}
+              count={uncontactedRows.length}
+              onPress={() => setTab("uncontacted")}
+            />
+            <Chip
+              label="Follow Ups"
+              selected={tab === "follow_ups"}
+              count={followUpRows.length}
+              onPress={() => setTab("follow_ups")}
+            />
+            <Chip
+              label="Hot Views"
+              selected={tab === "hot_views"}
+              count={hotViewRows.length}
+              onPress={() => setTab("hot_views")}
+            />
+            <Chip
+              label="Dedupe Review"
+              selected={tab === "dedupe"}
+              count={dedupeItems.length}
+              onPress={() => setTab("dedupe")}
+            />
+          </ScrollView>
+
+          {/* Action Row: Add Lead, Power Dialer, Select, Plan Visits */}
+          <View style={{ marginHorizontal: space.lg, flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+            <Button
+              label="Add Lead"
+              icon="plus"
+              variant="primary"
+              onPress={() => setAddOpen(true)}
+              style={{ flex: 1, minWidth: 130 }}
+              testID="contacts-add-lead"
+            />
+            {tab !== "dedupe" && <Button
+              label={selectedIds.length ? `Dial (${selectedIds.length})` : "Power Dialer"}
+              disabled={list.isPending || list.isError || contactSearchTerm(text) !== q || (selectMode && !selectedIds.length)}
+              icon="smartphone"
+              variant="secondary"
+              loading={startDialerMutation.isPending}
+              onPress={launchPowerDialer}
+              style={{ flex: 1, minWidth: 140 }}
+              testID="contacts-power-dialer"
+            />}
+            {tab !== "dedupe" && rows.length > 0 ? (
+              <Button
+                label={selectMode ? "Done" : "Select"}
+                icon={selectMode ? "check" : "check-square"}
+                variant="ghost"
+                onPress={() => {
+                  setSelectMode(!selectMode);
+                  setSelectedIds([]);
+                }}
+                testID="contacts-select-toggle"
+              />
+            ) : null}
+          </View>
+
+          {maps ? (
+            <View style={{ marginHorizontal: space.lg }}>
+              <Button
+                label="Plan visits"
+                icon="map-pin"
+                variant="secondary"
+                onPress={() => router.push("/visits")}
+                testID="contacts-visits"
+                accessibilityHint="Pick stops with an address and open the route in your maps app"
+              />
+            </View>
+          ) : null}
+
+        </View>}
+        ListEmptyComponent={<>
+          {tab === "dedupe" ? (
+            dedupeQuery.isPending ? (
+              <Loading label="Loading duplicate review queue" rows={3} />
+            ) : isApiError(dedupeQuery.error) && dedupeQuery.error.status === 404 ? (
+              <EmptyState icon="users" title="Duplicate review is unavailable" body="This workspace doesn't have duplicate review enabled."
+                action={<Button label="Show all contacts" variant="secondary" onPress={() => setTab("all")} />} />
+            ) : dedupeQuery.isError ? (
+              <LoadError title="Couldn't load duplicate reviews" error={dedupeQuery.error} onRetry={() => dedupeQuery.refetch()} />
+            ) : dedupeItems.length === 0 ? (
+              <EmptyState
+                icon="check-circle"
+                title={review ? "This match is no longer waiting for review" : "No duplicates waiting"}
+                body={review ? "Return to the form response to see its current contact." : "Email matches that need review will appear here."}
+                art={null}
+              />
+            ) : (
+              <View style={{ marginHorizontal: space.lg, gap: space.md }} testID="contacts-dedupe-list">
+                {dedupeItems.map((item) => (
+                  <Card key={item.id} style={{ gap: space.sm }}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                      <Badge label={item.matchReason === "email_only" ? "Email match" : "Possible duplicate"} tone="warn" icon="alert-circle" />
+                      <Text style={font.tiny}>{timeAgo(item.createdAt)}</Text>
+                    </View>
+                    <View style={{ gap: 4 }}>
+                      <Text style={[font.body, { fontWeight: "600" }]}>
+                        Incoming: {leadDisplayName(item.incomingContact)}
+                      </Text>
+                      {item.incomingContact?.phone ? (
+                        <Text style={font.small}>Phone: {item.incomingContact.phone}</Text>
+                      ) : null}
+                      {item.incomingContact?.email ? (
+                        <Text style={font.small}>Email: {item.incomingContact.email}</Text>
+                      ) : null}
+                    </View>
+                    {item.matchedContact ? (
+                      <View style={{ paddingTop: space.xs, borderTopWidth: 1, borderTopColor: colors.line, gap: 4 }}>
+                        <Text style={[font.body, { fontWeight: "600" }]}>
+                          Existing: {leadDisplayName(item.matchedContact)}
+                        </Text>
+                        {item.matchedContact.phone ? (
+                          <Text style={font.small}>Phone: {item.matchedContact.phone}</Text>
+                        ) : null}
+                        {item.matchedContact.email ? (
+                          <Text style={font.small}>Email: {item.matchedContact.email}</Text>
+                        ) : null}
+                      </View>
+                    ) : null}
+                    <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.xs }}>
+                      <Button
+                        label="Merge"
+                        icon="check"
+                        variant="primary"
+                        loading={resolveDedupeMutation.isPending}
+                        onPress={() => resolveDedupeMutation.mutate({ id: item.id, resolution: "merge" })}
+                        style={{ flex: 1 }}
+                        testID={`dedupe-merge-${item.id}`}
+                      />
+                      <Button
+                        label="Keep separate"
+                        variant="secondary"
+                        loading={resolveDedupeMutation.isPending}
+                        onPress={() => resolveDedupeMutation.mutate({ id: item.id, resolution: "keep_separate" })}
+                        style={{ flex: 1 }}
+                        testID={`dedupe-separate-${item.id}`}
+                      />
+                    </View>
+                  </Card>
+                ))}
+              </View>
+            )
+          ) : list.isPending ? (
+            <Loading label="Loading contacts" rows={6} />
+          ) : list.error && !list.isFetchNextPageError ? (
+            <LoadError title="Couldn't load contacts" error={list.error} onRetry={() => list.refetch()} />
+          ) : (
+            q ? (
+              <EmptyState
+                icon="search"
+                title="No contacts match"
+                body={tab === "all" ? "Try part of a name, phone number or email address." : "Try searching all contacts or change the search term."}
+                action={tab === "all"
+                  ? <Button label="Clear search" variant="secondary" onPress={() => { searchContacts(""); setQ(""); }} />
+                  : <Button label="Search all contacts" variant="secondary" onPress={() => setTab("all")} />}
+                art={null}
+              />
+            ) : tab !== "all" ? (
+              <EmptyState
+                icon="inbox"
+                title="All clear in this view"
+                body="Switch to All to see every contact in this workspace."
+                action={<Button label="Show all contacts" variant="secondary" onPress={() => setTab("all")} />}
+                art={null}
+              />
+            ) : (
+              <EmptyState
+                icon="users"
+                title="No contacts yet"
+                body="Add a lead with a phone number or email, or people you email are added here automatically."
+                action={<Button label="Add Lead" icon="plus" onPress={() => setAddOpen(true)} />}
+                art={null}
+              />
+            )
+          )}
+        </>}
+        renderItem={({ item: c, index }) => {
+          const checked = selected.has(c.id);
+          const name = leadDisplayName(c);
+          const subParts = [leadSub(c)];
+          if (c.lastViewedContentAt) subParts.push(`Viewed ${timeAgo(c.lastViewedContentAt)}`);
+          else if (c.leadSource) subParts.push(humanLeadSource(c.leadSource));
+          return (
+            <InsetCell index={index} count={rows.length} testID={index === 0 ? "contacts-list" : undefined}>
+              <GroupRow
+                label={name}
+                sub={subParts.filter(Boolean).join(" · ")}
+                right={
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, marginRight: space.xs }}>
+                    {selectMode ? (
+                      <Icon
+                        name={checked ? "check-square" : "square"}
+                        size={20}
+                        color={checked ? colors.brand : colors.subtle}
+                      />
+                    ) : (
+                      <>
+                        {c.lastViewedContentAt ? <Icon name="eye" size={15} color={colors.warn} /> : null}
+                        <Avatar name={name} size={32} />
+                      </>
+                    )}
+                  </View>
+                }
+                onPress={() => {
+                  if (selectMode && !telUrl(c.phone || c.phoneE164)) {
+                    Alert.alert("No phone number", "Add a phone number before selecting this contact for the Power Dialer.");
+                    return;
+                  }
+                  if (selectMode) toggleSelect(c.id);
+                  else router.push({ pathname: "/contact/[id]", params: { id: c.id } });
+                }}
+                testID={`contact-${c.id}`}
+                hint={selectMode ? "Selects this lead for the Power Dialer" : "Opens the contact"}
+              />
+            </InsetCell>
+          );
+        }}
+        ListFooterComponent={<>
+          {tab !== "dedupe" && list.hasNextPage && list.data && (!list.error || list.isFetchNextPageError) ? (
+            <View style={{ marginHorizontal: space.lg, gap: space.sm }}>
+              <Text style={g.footer}>{allRows.length} of {list.data.total} contacts loaded</Text>
+              <Button label={list.isFetchNextPageError ? "Retry loading contacts" : "Load more contacts"}
+                variant="secondary" loading={list.isFetchingNextPage} disabled={list.isFetching}
+                onPress={() => void list.fetchNextPage()} testID="contacts-load-more" />
+            </View>
+          ) : null}
+          {tab !== "dedupe" && !list.isPending && !list.error && text.trim().length > q.length && q ? (
+            <Text style={{ color: colors.subtle, fontSize: 13, marginHorizontal: space.xl }} testID="contacts-trimmed">
+              {`Searching for the first part: "${q}".`}
+            </Text>
+          ) : null}
+        </>}
+      />
 
       {/* Quick Add Lead Modal (Phone-first: email optional!) */}
       <Modal

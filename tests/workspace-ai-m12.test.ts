@@ -458,9 +458,12 @@ describe("Module 12 Workspace AI end-to-end verification", () => {
     expect(run1.body.status).toBe("done");
     expect(run1.body.reviewStatus).toBe("pending_review");
 
-    const approved = await w.owner.post(`/api/team-ai/runs/${run1.body.id}/review`, { decision: "approve" });
+    const reviewPath = `/api/team-ai/runs/${run1.body.id}/review`;
+    expect((await w.owner.post(reviewPath, {})).status).toBe(422);
+    const approved = await w.owner.post(reviewPath, { decision: "approve" });
     expect(approved.status).toBe(200);
     expect(approved.body.reviewStatus).toBe("approved");
+    expect((await w.owner.post(reviewPath, { decision: "reject" })).status).toBe(409);
 
     // AI Control pause-all pauses ai_routine rows
     const ctrlList = await w.owner.get("/api/ai-control");

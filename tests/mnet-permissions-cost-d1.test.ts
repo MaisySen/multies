@@ -33,10 +33,10 @@ afterAll(async () => { await d1?.close(); });
 async function fill({ people, devices, sessions }: (typeof SIZES)[number]) {
   const at = Date.now() - 60_000;
   for (const t of ["mnet_sessions", "mnet_enrollments"]) await d1.db.run(sql.raw(`DELETE FROM ${t}`));
-  await d1.db.run(sql`DELETE FROM users WHERE id LIKE 'usr_c%'`);
+  await d1.db.run(sql`DELETE FROM users WHERE id LIKE 'usr_c1%' AND id != ${ownerId}`);
   const n = (count: number) => sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${count})`;
   await d1.db.run(sql`${n(people)} INSERT INTO users (id, name, email, email_verified, created_at, updated_at) SELECT 'usr_c' || (100000 + i), 'Person ' || i, 'cost' || i || '@example.test', 1, ${at}, ${at} FROM n`);
-  await d1.db.run(sql`INSERT INTO members (id, organization_id, user_id, role, kind, created_at) SELECT 'mem_' || id, ${ws}, id, 'member', 'human', ${at} FROM users WHERE id LIKE 'usr_c%'`);
+  await d1.db.run(sql`INSERT INTO members (id, organization_id, user_id, role, kind, created_at) SELECT 'mem_' || id, ${ws}, id, 'member', 'human', ${at} FROM users WHERE id LIKE 'usr_c1%' AND id != ${ownerId}`);
   // One device each, shared as "See" with everyone, which is what the workspace's rule for new devices can give.
   await d1.db.run(sql`${n(devices)} INSERT INTO mnet_enrollments (id, user_id, workspace_id, membership_id, device_key, device_name, platform, status, created_at, join_seen_at)
     SELECT 'enr_c' || (100000 + i), 'usr_c' || (100000 + i), ${ws}, 'mem_usr_c' || (100000 + i), 'k' || i, 'Device ' || i, 'windows', 'active', ${at}, ${at} FROM n`);

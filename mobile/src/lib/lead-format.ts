@@ -177,9 +177,30 @@ export function followUpPresets(now = new Date()): FollowUpPreset[] {
     { id: "tomorrow_9am", label: "Tomorrow 9 AM", iso: tomorrow9.toISOString() },
     { id: "in_3d", label: "In 3d", iso: in3d.toISOString() },
     { id: "next_week", label: "Next week", iso: nextWeek.toISOString() },
-    { id: "someday", label: "Someday", iso: someday.toISOString() },
+    { id: "someday", label: "In 30 days", iso: someday.toISOString() },
     { id: "clear", label: "Clear", iso: null },
   ];
+}
+
+export function followUpFields(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    day: pad(date.getDate()) + "/" + pad(date.getMonth() + 1) + "/" + date.getFullYear(),
+    time: pad(date.getHours()) + ":" + pad(date.getMinutes()),
+  };
+}
+
+// Reject impossible dates and skipped local times instead of silently rolling them forward.
+export function parseFollowUp(day: string, time: string, now = new Date()) {
+  const dateParts = /^(\d{2})\/?(\d{2})\/?(\d{4})$/.exec(day.trim());
+  const timeParts = /^(\d{1,2}):?(\d{2})$/.exec(time.trim());
+  if (!dateParts || !timeParts) return null;
+  const [, d, m, y] = dateParts.map(Number);
+  const [, h, min] = timeParts.map(Number);
+  const when = new Date(y, m - 1, d, h, min);
+  if (when.getFullYear() !== y || when.getMonth() !== m - 1 || when.getDate() !== d ||
+      when.getHours() !== h || when.getMinutes() !== min || when <= now) return null;
+  return when.toISOString();
 }
 
 export function formatFollowUpLabel(iso: string | null | undefined, now = new Date()): string {

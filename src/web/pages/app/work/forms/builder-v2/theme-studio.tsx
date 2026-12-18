@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { ResponseLimits } from "./response-limits";
 import {
   checkThemeContrast,
   suggestAccessibleTextColor,
@@ -823,52 +824,7 @@ export function ThemeStudio({
         <Card className="space-y-4 p-4">
           <h3 className="text-sm font-semibold">Access limits, SEO & social preview</h3>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Close form on date (optional)">
-              {(fp) => (
-                <Input
-                  {...fp}
-                  type="datetime-local"
-                  value={settings.closeAt ? settings.closeAt.slice(0, 16) : ""}
-                  onChange={(e) =>
-                    onSettingsChange({
-                      ...settings,
-                      closeAt: e.target.value ? new Date(e.target.value).toISOString() : null,
-                    })
-                  }
-                  className="text-xs"
-                />
-              )}
-            </Field>
-            <Field label="Maximum submissions (optional)">
-              {(fp) => (
-                <Input
-                  {...fp}
-                  type="number"
-                  min={1}
-                  value={settings.maxSubmissions ?? ""}
-                  onChange={(e) =>
-                    onSettingsChange({
-                      ...settings,
-                      maxSubmissions:
-                        e.target.value === "" ? null : Math.max(1, Math.trunc(Number(e.target.value))),
-                    })
-                  }
-                  placeholder="Unlimited"
-                  className="text-xs tabular-nums"
-                />
-              )}
-            </Field>
-            <Field label="Closed message" className="sm:col-span-2">
-              {(fp) => (
-                <Input
-                  {...fp}
-                  value={settings.closedMessage ?? ""}
-                  onChange={(e) => onSettingsChange({ ...settings, closedMessage: e.target.value || undefined })}
-                  placeholder="This form is no longer accepting responses."
-                  className="text-xs"
-                />
-              )}
-            </Field>
+            <ResponseLimits settings={settings} onChange={onSettingsChange} />
             <Field label="Password protection (optional)">
               {(fp) => (
                 <Input

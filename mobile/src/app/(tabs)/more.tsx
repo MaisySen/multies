@@ -17,7 +17,7 @@ import { useSession } from "@/lib/session";
 import { useWebConfig } from "@/lib/web-config";
 import { openWebPage } from "@/lib/web-open";
 import { useHiddenSections, useNavMenu, type MenuProblem } from "@/lib/nav-menu-queries";
-import { canHide, colorFor, countText, iconFor, nativeRoute, sectionCount, singlePageTarget, type MenuSection } from "@/lib/nav-menu";
+import { canHide, colorFor, countText, iconFor, moreShortcuts, nativeRoute, sectionCount, singlePageTarget, type MenuSection } from "@/lib/nav-menu";
 import { FEATURES } from "@/config";
 import { colors, font, radius, space, TOUCH, lh } from "@/theme";
 import { isDevanagari, tl, tr } from "@/i18n";
@@ -89,6 +89,7 @@ export default function More() {
   const state = q.data;
   const all = state?.menu.sections ?? [];
   const shown = editing ? all : all.filter((s) => !canHide(s.id) || !hidden.includes(s.id));
+  const shortcuts = editing ? [] : moreShortcuts(shown, cfg.data as Record<string, unknown> | undefined);
   const coreSections = editing ? shown : shown.filter((s) => CORE_SECTION_IDS.has(s.id));
   const opsSections = editing ? [] : shown.filter((s) => !CORE_SECTION_IDS.has(s.id));
   const liveCounts = state?.problem === "offline" ? null : counts.data;
@@ -171,26 +172,21 @@ export default function More() {
               </SpringPressable>
             </MotionEntrance>
 
-            {/* Asymmetric Studio Bento Showcase (breaks generic uniform grid monotony) */}
             <MotionEntrance index={1} style={mr.bentoWrap}>
-              <SpringPressable
-                testID="more-inbox-link"
-                scaleTo={0.98}
-                haptic="tick"
-                accessibilityRole="button"
-                accessibilityLabel="Inbox across Mail, Chat and Social"
-                onPress={() => { router.push("/one-inbox" as never); }}
-              >
-                <GlassSurface tone="emerald" radius={radius.lg} style={mr.heroBento}>
-                  <IconFrame icon="inbox" tone="brand" size={38} />
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={mr.featuredTitle} numberOfLines={1}>Inbox</Text>
-                    <Text style={mr.featuredSub} numberOfLines={1}>Mail, Chat &amp; Social</Text>
-                  </View>
-                  <Icon name="chevron-right" size={16} color={colors.brand} />
-                </GlassSurface>
-              </SpringPressable>
-
+              {shortcuts.length > 0 && (
+                <View style={mr.shortcuts}>
+                  {shortcuts.map((item) => (
+                    <SpringPressable key={item.id} testID={`more-${item.id}-link`} style={mr.shortcut}
+                      scaleTo={0.98} haptic="tick" accessibilityRole="button" accessibilityLabel={tl("nav", item.label)}
+                      onPress={() => router.push(item.route as never)}>
+                      <GlassSurface tone="inset" radius={radius.lg} style={mr.shortcutBody}>
+                        <IconFrame icon={item.icon} tone={colorFor(item.id)} size={30} />
+                        <Text style={[mr.featuredTitle, { flex: 1 }]}>{tl("nav", item.label)}</Text>
+                      </GlassSurface>
+                    </SpringPressable>
+                  ))}
+                </View>
+              )}
               <View style={mr.splitRow}>
                 <SpringPressable
                   testID="more-ask-link"
@@ -308,13 +304,9 @@ const mr = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingTop: space.sm + 2,
   },
-  heroBento: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-  },
+  shortcuts: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  shortcut: { flexGrow: 1, flexBasis: "46%", minWidth: 124 },
+  shortcutBody: { flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.sm, minHeight: 48 },
   splitRow: {
     flexDirection: "row",
     gap: space.sm,

@@ -1,3 +1,5 @@
+import { notificationTarget } from "@/lib/notifications";
+import type { AppNotification } from "@/api/types";
 import {
   channelFor,
   describePush,
@@ -11,6 +13,7 @@ const NEW_CONTACT_EVENTS = [
   "lead.assigned",
   "lead.escalated",
   "lead.content_viewed",
+  "lead.follow_up_due",
   "sequence.step_due",
   "sequence.completed",
 ] as const;
@@ -54,7 +57,17 @@ describe("mobile push-events v2 (Wave 7 lead, sequence, and inbound chat pushes)
   });
 
   describe("routeForPush", () => {
-    it("routes all 6 lead and sequence events to /contact/:id or /contacts when id is empty", () => {
+    it("opens follow-ups and Doc comments inside the app from both inbox and push", () => {
+      const cases = [["contact", "lead.follow_up_due", "/contact"], ["lead", "lead.assigned", "/contact"],
+        ["doc", "doc.mentioned", "/doc/comments"], ["doc", "doc.commented", "/doc/comments"]];
+      for (const [entityType, type, path] of cases) {
+        expect(notificationTarget({ entityType, type, entityId: "abc" } as AppNotification, "")).toEqual({
+          kind: "route", href: { pathname: path + "/[id]", params: { id: "abc" } },
+        });
+        expect(routeForPush({ type, id: "abc" })).toBe(path + "/abc");
+      }
+    });
+    it("routes lead and sequence events to /contact/:id or /contacts when id is empty", () => {
       for (const type of NEW_CONTACT_EVENTS) {
         expect(routeForPush({ type, id: "con_abc" })).toBe("/contact/con_abc");
         expect(routeForPush({ type, id: "con with/slash" })).toBe("/contact/con%20with%2Fslash");
@@ -68,7 +81,8 @@ describe("mobile push-events v2 (Wave 7 lead, sequence, and inbound chat pushes)
   });
 
   describe("channelFor and fallbackText", () => {
-    it("maps all 7 new event types to registered notification channels", () => {
+    it("maps the new event types to registered notification channels", () => {
+      expect(channelFor("lead.follow_up_due")).toBe("tasks");
       expect(channelFor("lead.received")).toBe("approvals");
       expect(channelFor("lead.assigned")).toBe("approvals");
       expect(channelFor("lead.escalated")).toBe("approvals");
@@ -78,7 +92,7 @@ describe("mobile push-events v2 (Wave 7 lead, sequence, and inbound chat pushes)
       expect(channelFor("chat.inbound")).toBe("chat");
     });
 
-    it("returns crisp, distinct fallback text for all 7 new event types", () => {
+    it("returns distinct fallback text for all new event types", () => {
       const allNew = [...NEW_CONTACT_EVENTS, "chat.inbound"] as const;
       for (const type of allNew) {
         const text = fallbackText(type);

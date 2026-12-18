@@ -7,6 +7,7 @@ import { DocBlocks } from "@/components/doc-reader";
 import { API_BASE } from "@/config";
 import { useSession } from "@/lib/session";
 import { useWebConfig } from "@/lib/web-config";
+import { useWebEditor } from "@/lib/use-web-editor";
 import { docBlocks, docWebPath, noAccess, untitled } from "@/lib/docs";
 import { imageHeaders, openWebPath, plainProblem, useDoc, useDocComments } from "@/lib/docs-queries";
 import { colors, space } from "@/theme";
@@ -27,8 +28,10 @@ export default function DocReader() {
   const headers = useMemo(() => imageHeaders(transport), [transport]);
   const blocks = useMemo(() => docBlocks(doc.data?.content), [doc.data?.content]);
   const [pulling, setPulling] = useState(false);
-  const openWeb = () => openWebPath(docWebPath(id ?? ""));
+  const edit = useWebEditor(doc.refetch);
+  const openWeb = () => edit(() => openWebPath(docWebPath(id ?? "")));
 
+  if (!id) return <EmptyState icon="alert-circle" title="Missing doc link" body="Open the page from Docs." action={<Button label="Go to Docs" onPress={() => router.replace("/docs")} />} />;
   if (!member) return <EmptyState icon="lock" title="No access to this doc" body="Docs are for members of a workspace." />;
   if (doc.isPending) {
     return (
@@ -37,7 +40,7 @@ export default function DocReader() {
       </View>
     );
   }
-  if (doc.error && !doc.data) {
+  if (doc.error && (!doc.data || noAccess(doc.error) || (doc.error as {status?: number}).status === 404)) {
     return noAccess(doc.error)
       ? <EmptyState icon="lock" title="Can't open this doc" body="It may have been deleted, or you don't have access to it." />
       : <EmptyState icon="alert-circle" title="Couldn't open this doc" body={plainProblem(doc.error)} action={<Button label="Try again" variant="secondary" onPress={() => doc.refetch()} testID="doc-retry" />} />;
@@ -52,6 +55,9 @@ export default function DocReader() {
       <Stack.Screen options={{ title: "" }} />
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xxl * 2, gap: space.lg }}
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} tintColor={colors.subtle} />} testID="doc-reader">
+        {doc.isRefetchError && <Text accessibilityRole="alert" style={{ color: colors.muted }}>Couldn’t refresh this page. Pull down to try again.</Text>}
+        {d.parentId && d.parentId !== d.id ? <Button label="Open parent page" variant="ghost" icon="chevron-up" testID="doc-parent"
+          onPress={() => router.navigate({ pathname: "/doc/[id]", params: { id: d.parentId! } })} /> : null}
         <View style={{ gap: space.xs }}>
           <Text style={st.title} accessibilityRole="header" selectable>{untitled(d.title)}</Text>
           <Text style={{ color: colors.subtle, fontSize: 14 }}>Updated {updated}. Read only on the phone.</Text>
@@ -63,7 +69,9 @@ export default function DocReader() {
         </View>
         {blocks.length
           ? <DocBlocks blocks={blocks} base={API_BASE} headers={headers} onOpenWeb={openWeb} />
-          : <Text style={{ color: colors.subtle, fontSize: 17 }}>This page is empty.</Text>}
+          : d.text?.trim()
+            ? <Text selectable style={{ color: colors.fg, fontSize: 17, lineHeight: 25 }}>{d.text}</Text>
+            : <Text style={{ color: colors.subtle, fontSize: 17 }}>{["table", "whiteboard", "course"].includes(d.kind) ? "Open on the web to view this page." : "This page is empty."}</Text>}
       </ScrollView>
     </View>
   );

@@ -313,7 +313,7 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
   const [limit, setLimit] = useState(PAGE);
   const [showWorkSync, setShowWorkSync] = useState(() => typeof window !== "undefined" && window.location.hash === "#work-sync");
   const [removing, setRemoving] = useState<ConnectedAccountView | null>(null);
-  const [testingId, setTestingId] = useState<string | null>(null);
+  const [testing, setTesting] = useState<Record<string, boolean>>({});
   const [testResults, setTestResults] = useState<Record<string, TestResultView>>({});
   const [toolsAccount, setToolsAccount] = useState<ConnectedAccountView | null>(null);
   const [fieldsReq, setFieldsReq] = useState<ConnectRequirements | null>(null);
@@ -383,16 +383,18 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
   const more = matches.length > limit || (!catalog.complete && !q.trim() && group === "all" && catalog.total > limit);
 
   const testAccount = async (a: ConnectedAccountView) => {
-    setTestingId(a.id);
+    setTesting(prev => ({ ...prev, [a.id]: true }));
     try {
       const r = await api.post<TestResultView>(`/apps/accounts/${encodeURIComponent(a.id)}/test`, {});
       setTestResults((prev) => ({ ...prev, [a.id]: r }));
       if (r.ok) toast.success(r.message);
       else toast.error(r.message);
     } catch (e) {
-      toast.error(errorMessage(e, "Could not test this connection."));
+      const message = errorMessage(e, "Could not test this connection.");
+      setTestResults(prev => ({ ...prev, [a.id]: { ok: false, code: "unverified", message } }));
+      toast.error(message);
     } finally {
-      setTestingId(null);
+      setTesting(prev => ({ ...prev, [a.id]: false }));
     }
   };
 
@@ -455,15 +457,19 @@ function AppsGallery({ canManage }: { canManage: boolean }) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px] font-medium">{a.appName}{acctName ? <span className="text-muted">, {acctName}</span> : n ? <span className="text-muted">, account {n}</span> : null}</p>
                   <p className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
-                    <Badge tone={s.tone} dot>{s.label}</Badge>
-                    <span>{a.status === "pending" ? "Started" : "Connected"} {timeAgo(a.createdAt)}</span>
-                    {probe && <Badge tone={probe.ok ? "ok" : "bad"}>{probe.message}</Badge>}
+                    <Badge tone={probe && !probe.ok ? "bad" : s.tone} dot>
+                      {probe && !probe.ok && a.status === "active" ? "Check connection" : s.label}
+                    </Badge>
+                    <span>{a.status === "pending" ? "Started" : "Added"} {timeAgo(a.createdAt)}</span>
+                  </p>
+                  <p role="status" className={cn("break-words text-[13px]", testing[a.id] ? "text-muted" : probe?.ok ? "text-ok" : "text-bad")}>
+                    {testing[a.id] ? "Checking connection…" : probe?.message}
                   </p>
                   {a.removalStuck && <p className="mt-1 text-[13px] text-warn" data-testid="account-removal-stuck">An older sign in to this account that we couldn't remove for you. Disconnect it here.</p>}
                 </div>
                 {canManage && (
                   <div className="flex flex-wrap gap-2 max-sm:w-full">
-                    <Button variant="secondary" size="sm" loading={testingId === a.id} onClick={() => void testAccount(a)} aria-label={`Test ${a.appName}`}>
+                    <Button variant="secondary" size="sm" loading={!!testing[a.id]} onClick={() => void testAccount(a)} aria-label={`Test ${a.appName}`}>
                       Test
                     </Button>
                     {a.status === "active" && (

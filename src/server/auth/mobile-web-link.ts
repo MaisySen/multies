@@ -118,8 +118,8 @@ export function browserSafeRedirectTarget(target: string): string {
   return target;
 }
 
-/** u person, o workspace, m sign in method, c sign in time, s the phone session the code was made from. */
-interface Bound { u: string; o: string; m: string; c: number; s?: string }
+/** u person, o workspace, m sign in method, c sign in time, s the phone session the code was made from, editor bound docs/forms destination. */
+interface Bound { u: string; o: string; m: string; c: number; s?: string; editor?: string }
 
 /**
  * The phone session a code was made from is still live: there, the same person's, unexpired, not an impersonation.
@@ -163,15 +163,17 @@ export function installMobileWebLink(app: Hono<AppEnv>) {
     if (src.impersonatedBy) return c.json({ error: { code: "forbidden", message: "This is not available while viewing as someone else." } }, 403);
     const code = newWebLinkCode();
     const now = Date.now();
+    let rawNext: unknown;
+    try { rawNext = ((await c.req.json()) as { next?: unknown } | null)?.next; } catch { rawNext = undefined; }
+    const next = safeNext(rawNext);
     const bound: Bound = { u: auth.userId, o: auth.orgId, m: auth.loginMethod ?? "email", c: new Date(src.createdAt).getTime(), s: auth.sessionId };
+    if (/^\/app\/(?:docs|forms)(?:\/|\?|$)/.test(next)) bound.editor = next;
     await db.insert(verifications).values({
       id: newId("vrf"), identifier: await webLinkIdentifier(code), value: JSON.stringify(bound),
       expiresAt: new Date(now + WEB_LINK_TTL_SECONDS * 1000),
     });
     // The app may send {next}; the answer then also carries the ready made link on our own origin (same code).
-    let rawNext: unknown;
-    try { rawNext = ((await c.req.json()) as { next?: unknown } | null)?.next; } catch { rawNext = undefined; }
-    const url = `${c.var.deps.config.appUrl.replace(/\/$/, "")}/auth/mobile/web?code=${code}&next=${encodeURIComponent(safeNext(rawNext))}`;
+    const url = `${c.var.deps.config.appUrl.replace(/\/$/, "")}/auth/mobile/web?code=${code}&next=${encodeURIComponent(next)}`;
     return c.json({ code, expires_in: WEB_LINK_TTL_SECONDS, url });
   });
 
@@ -202,7 +204,30 @@ export function installMobileWebLink(app: Hono<AppEnv>) {
     // PRIV1b (P20): the app's in app browser opens the link itself (Sec-Fetch-Site: none). A link followed from
     // another site is a login CSRF attempt (someone else's code signing this browser in as them): refused.
     const site = c.req.header("sec-fetch-site");
-    if (site !== undefined && site !== "none") return refuse("cross_site");
+    if (site !== undefined && site !== "none") {
+      // Some Android browsers classify native launches as cross-site. Always
+      // burn the code and require normal browser authentication. Retain only
+      // the exact editor destination the signed-in app originally requested.
+      if (row && new Date(row.expiresAt).getTime() > Date.now()) {
+        let requested: Bound | undefined;
+        try { requested = JSON.parse(row.value); } catch { /* refuse below */ }
+        if (requested?.editor === target && /^\/app\/(?:docs|forms)(?:\/|\?|$)/.test(target)) {
+          // Reuse an already authenticated browser via normal page navigation
+          // only. Never mint, switch or refresh its session from this code.
+          if (sessionCookieKey(c.req.raw.headers)) {
+            const current = await authFor(deps).api.getSession({
+              headers: authHeaders(c.req.raw.headers, deps.config.mode === "production"),
+              query: { disableRefresh: true },
+            }).catch(() => null);
+            if (current && current.user.id === requested.u && current.session.activeOrganizationId === requested.o) {
+              return go(target);
+            }
+          }
+          return refuse("cross_site", `/login?next=${encodeURIComponent(target)}`);
+        }
+      }
+      return refuse("cross_site");
+    }
     let limited = true;
     await ipLimiter(c, async () => { limited = false; });
     if (limited) return refuse("rate_limited", "/login?error=rate_limited");

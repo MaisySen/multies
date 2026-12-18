@@ -13,6 +13,11 @@ describe("cn (clsx + tailwind-merge)", () => {
     expect(cn("text-xs text-brand-hover", "font-semibold")).toBe("text-xs text-brand-hover font-semibold");
   });
 
+  it("keeps the board outline when a column uses its top border for limit warnings", () => {
+    expect(cn("border border-t-2 border-line", "border-t-transparent")).toBe("border border-t-2 border-line border-t-transparent");
+    expect(cn("border-line border-t-transparent", "border-t-bad")).toBe("border-line border-t-bad");
+  });
+
   it("merges surface backgrounds, borders, and padding cleanly", () => {
     expect(cn("bg-surface border-line", "bg-elevated")).toBe("border-line bg-elevated");
     expect(cn("px-3 py-2", "px-6")).toBe("py-2 px-6");

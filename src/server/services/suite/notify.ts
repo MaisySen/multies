@@ -46,6 +46,7 @@ export const TYPE_CATEGORY: Record<string, Category> = {
   "lead.assigned": "assignment",
   "lead.escalated": "assignment",
   "lead.content_viewed": "mention",
+  "lead.follow_up_due": "due_soon",
   "sequence.step_due": "due_soon",
   "sequence.completed": "status",
   "chat.inbound": "chat",
@@ -55,6 +56,7 @@ export const CRM_NOTIFY_TYPES = [
   "lead.assigned",
   "lead.escalated",
   "lead.content_viewed",
+  "lead.follow_up_due",
   "sequence.step_due",
   "sequence.completed",
   "chat.inbound",
@@ -194,9 +196,9 @@ export function linkFor(n: { entityType: string; entityId: string; type: string 
     case "social_inbox": return `/app/social/inbox?item=${encodeURIComponent(n.entityId)}`; // R118
     case "social_account": return "/app/social/accounts"; // R118
     case "contact":
-    case "lead": return `/app/work/leads?contact=${encodeURIComponent(n.entityId)}`;
-    case "sequence_enrollment":
-    case "tracked_link": return "/app/work/leads";
+    case "lead": return `/app/contacts/${encodeURIComponent(n.entityId)}`;
+    case "sequence_enrollment": return "/app/leads/sequences";
+    case "tracked_link": return "/app/leads";
     case "chat_conversation": return `/app/inbox?conversation=${encodeURIComponent(n.entityId)}`;
     default: return "/app/notifications";
   }

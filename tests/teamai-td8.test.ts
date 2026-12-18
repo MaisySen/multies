@@ -266,6 +266,7 @@ describe("TD8 assistant in chat", () => {
     await t.admin.post(`/api/chat/channels/${sec.body.channel.id}/messages`, { body: "The launch password is bluefalcon" });
     await t.admin.post(`/api/chat/channels/${g.id}/messages`, { body: "The launch date is Friday" });
     await t.admin.post("/api/team-ai/memory", { text: "Launches happen at noon" });
+    expect((await t.admin.post("/api/team-ai/memory", { text: "Private reminder peridot", scope: "personal" })).status).toBe(201);
     const ask = await t.admin.post(`/api/chat/channels/${g.id}/messages`, { body: "@assistant launch?" });
     expect(ask.status).toBe(201);
     const rs = await t.runs();
@@ -273,6 +274,7 @@ describe("TD8 assistant in chat", () => {
     const prompt = t.providerCalls()[0].body;
     expect(prompt).toContain("Launches happen at noon");
     expect(prompt).not.toContain("bluefalcon");
+    expect(prompt).not.toContain("peridot");
     expect(prompt).toContain("launch date is Friday");
     const thread = await t.admin.get(`/api/chat/messages/${ask.body.message.id}/thread`);
     const reply = (thread.body.replies ?? thread.body.messages ?? []).find((x: { author: { name: string } }) => x.author.name === "Assistant");

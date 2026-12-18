@@ -6,7 +6,8 @@
  * - Universal tool discovery + execution (/tools, /execute, rate limits, member read-only guard)
  * - Reconnect predecessor replacement (?replaces / replacesAccountId)
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import * as profiles from "@/server/services/integrations/account-profiles";
 import { Client, makeTestApp } from "./helpers";
 import { mockComposioFetch, newMockState } from "@/server/services/integrations/mock";
 import { socialAccountProfiles } from "@/server/db/schema";
@@ -94,6 +95,16 @@ describe("Wave 7 Composio v3 Core Platform", () => {
     const testRes = await owner.post(`/api/apps/accounts/${ghId}/test`, {});
     expect(testRes.status).toBe(200);
     expect(testRes.body).toMatchObject({ ok: true, accountId: ghId, app: "github", toolCount: 2 });
+
+    // A provider outage must not turn into a green check via the cached catalog.
+    const probe = vi.spyOn(profiles, "readProfile");
+    try {
+      probe.mockResolvedValueOnce(null);
+      const missing = await owner.post(`/api/apps/accounts/${ghId}/test`, {});
+      expect(missing.body).toMatchObject({ ok: false, code: "unverified", toolCount: null });
+    } finally {
+      probe.mockRestore();
+    }
 
     // List tools
     const toolsRes = await owner.get(`/api/apps/accounts/${ghId}/tools?q=list`);

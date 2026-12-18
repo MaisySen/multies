@@ -5,10 +5,19 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { Deps } from "../../context";
 import { forms } from "../../db/schema";
 import { hmacSha256Hex } from "../../lib/crypto";
-import { notFound } from "../../lib/errors";
+import { HttpError, notFound } from "../../lib/errors";
+import { formClosure } from "@/shared/form-availability";
+import type { FormSettingsV2 } from "@/shared/form-engine-v2";
 import type { SuiteActor } from "../suite/common";
 
 export type FormRow = typeof forms.$inferSelect;
+
+export function requireFormOpen(settings: FormSettingsV2, count: number, now: Date) {
+  const reason = formClosure(settings, count, now.getTime());
+  if (!reason) return;
+  throw new HttpError(410, "form_closed", settings.closedMessage?.trim() ||
+    (reason === "limit" ? "This form has reached its submission limit." : "This form is closed."));
+}
 
 /** Single canonical public lookup: matching slug, enabled, and not soft-deleted. */
 export async function loadPublicFormBySlug(deps: Deps, slug: string): Promise<FormRow> {

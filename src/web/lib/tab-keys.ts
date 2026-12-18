@@ -11,3 +11,16 @@ export function nextTabKey<T>(tabs: readonly T[], current: T, key: string): T | 
   if (key === "End") return tabs[tabs.length - 1];
   return null;
 }
+
+/** Automatic activation within one group. Leave adjacent navigation links alone. */
+export function handleTabKeys(event: React.KeyboardEvent<HTMLElement>) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]:enabled'));
+  const current = tabs.find((tab) => tab.contains(event.target as Node));
+  if (!current) return;
+  const next = nextTabKey(tabs, current, event.key);
+  if (!next) return;
+  event.preventDefault();
+  next.focus();
+  if (next !== current) next.click();
+}

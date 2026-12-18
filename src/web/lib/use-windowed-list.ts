@@ -37,6 +37,8 @@ interface Options {
   scrollRef?: RefObject<HTMLElement | null>;
   overscan?: number;
   minCount?: number;
+  /** Initial measurement sample for costly rows like interactive board cards. */
+  initialRows?: number;
   /**
    * R44: one stable key per row (task ids). With keys, each row's measured height is cached by its key and the
    * spacers sum the real heights (unknown rows count as the average of the measured ones), so cards of very
@@ -117,7 +119,7 @@ function queueSettle(fn: () => void) {
   if (!settleFrame) settleFrame = requestAnimationFrame(drainSettle);
 }
 
-export function useWindowedList({ count, estimate, listRef, scrollRef, overscan = 8, minCount = WINDOW_FROM, keys, gap = 0, shells = false, settleMs = 140 }: Options): WindowedList {
+export function useWindowedList({ count, estimate, listRef, scrollRef, overscan = 8, minCount = WINDOW_FROM, initialRows = 40, keys, gap = 0, shells = false, settleMs = 140 }: Options): WindowedList {
   const windowed = count >= minCount;
   // R45: jump scroll state. `fast` draws light rows; the last offset tells a jump from a normal scroll.
   const [fast, setFast] = useState(false);
@@ -128,7 +130,8 @@ export function useWindowedList({ count, estimate, listRef, scrollRef, overscan 
   const shellsRef = useRef(shells);
   shellsRef.current = shells;
   const [rowHeight, setRowHeight] = useState(estimate);
-  const [range, setRange] = useState<[number, number]>(() => [0, Math.min(count, 40)]);
+  const [range, setRange] = useState<[number, number]>(() => [0, Math.min(count, initialRows)]);
+  const endPosition = useRef<number | null>(null);
   const hRef = useRef(rowHeight);
   hRef.current = rowHeight;
   // R44: measured heights by row key, and a version that changes when one of them does.
@@ -200,8 +203,18 @@ export function useWindowedList({ count, estimate, listRef, scrollRef, overscan 
   useEffect(() => {
     if (!windowed) return;
     let raf = 0;
-    const onScroll = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; compute(); }); };
     const sc = scroller();
+    endPosition.current = null;
+    const onScroll = (event: Event) => {
+      if (sc && sc === listRef.current && event.target === sc) {
+        if (sc.scrollTop > 0 && sc.scrollHeight - sc.clientHeight - sc.scrollTop <= 1) {
+          endPosition.current = sc.scrollTop;
+        } else if (endPosition.current !== null && sc.scrollTop < endPosition.current) {
+          endPosition.current = null;
+        }
+      }
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; compute(); });
+    };
     const target: HTMLElement | Window = sc ?? window;
     target.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
@@ -214,7 +227,7 @@ export function useWindowedList({ count, estimate, listRef, scrollRef, overscan 
       window.removeEventListener("resize", onScroll);
       if (sc) window.removeEventListener("scroll", onScroll, { capture: true });
     };
-  }, [windowed, compute, scroller]);
+  }, [windowed, compute, scroller, listRef]);
 
   // Measure the rendered rows; their average height drives the spacers. Runs after every render on purpose; the
   // half pixel guard stops it from looping.
@@ -258,6 +271,16 @@ export function useWindowedList({ count, estimate, listRef, scrollRef, overscan 
     if (avg > 0 && Math.abs(avg - hRef.current) > 0.5 && canUpdateInLayout()) setRowHeight(avg);
   });
 
+  // Keep the end visible while estimated rows are replaced and measured. A
+  // scroll event can arrive a frame after its originating layout change.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (windowed && endPosition.current !== null && list && scrollRef?.current === list) {
+      list.scrollTop = list.scrollHeight;
+      endPosition.current = list.scrollTop;
+    }
+  }, [windowed, range, fast, offsets, listRef, scrollRef]);
+
   useLayoutEffect(() => { if (windowed && canUpdateInLayout()) compute(); }, [windowed, count, rowHeight, offsets, compute, canUpdateInLayout]);
 
   const scrollToIndex = useCallback((index: number) => {
@@ -268,6 +291,7 @@ export function useWindowedList({ count, estimate, listRef, scrollRef, overscan 
       if (settle.current) clearTimeout(settle.current);
       settle.current = null; fastRef.current = false; setFast(false);
     }
+    endPosition.current = null;
     quietUntil.current = performance.now() + 250;
     const el = list.querySelector<HTMLElement>(`:scope > [data-win-row="${index}"]`);
     if (el) { el.scrollIntoView({ block: "nearest" }); return; }

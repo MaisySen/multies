@@ -20,6 +20,7 @@ import { inIds } from "../../lib/sql-chunks";
 import { adapterFor, credentialsOf } from "../channels/registry";
 import { requireChannelConsent } from "./consent";
 import { appendContactTimelineEvent } from "./timeline";
+import { scheduleContactReminder } from "./follow-up";
 import { createTrackedLink } from "./tracked-content";
 
 export { generateLeadAiDraft } from "./ai-copilot";
@@ -550,6 +551,7 @@ export async function logCallOutcome(
     .set(updates)
     .where(and(eq(contacts.orgId, input.orgId), eq(contacts.id, contact.id)));
 
+  if (input.followUpAt) await scheduleContactReminder(deps, input.orgId, contact.id, input.userId, input.followUpAt);
   await appendContactTimelineEvent(deps, {
     orgId: input.orgId,
     contactId: contact.id,

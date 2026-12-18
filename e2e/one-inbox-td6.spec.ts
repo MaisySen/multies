@@ -59,6 +59,27 @@ test.beforeAll(async ({ browser }) => {
 });
 test.afterAll(async () => { await owner?.ctx.close(); await member?.ctx.close(); });
 
+test("Enter belongs to the focused control even with an active Inbox row", async () => {
+  const page = owner.page;
+  await page.goto("/app/one-inbox");
+  await expect(rows(page)).toHaveCount(2, { timeout: 20_000 });
+  const snooze = rows(page).first().getByRole("button", { name: /Snooze .* (launch plan|pricing page)/ });
+  await snooze.press("Enter");
+  await expect(page.getByTestId("one-snooze-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(snooze).toBeFocused();
+  const keys = page.getByRole("button", { name: "Keys", exact: true });
+  await keys.press("Enter");
+  await expect(page.getByTestId("one-keys")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("one-view-inbox").press("End");
+  await expect(page.getByTestId("one-view-done")).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(page.getByTestId("one-view-inbox")).toHaveAttribute("aria-selected", "true");
+  await expect(rows(page)).toHaveCount(2);
+  await expect(page.getByTestId("one-lane-count-important")).toHaveText("2");
+});
+
 test("assigned work lands in Important with its reason; nav and badge; keyboard only triage with Undo", async () => {
   const page = owner.page;
   await page.setViewportSize({ width: 1280, height: 860 });
@@ -131,7 +152,11 @@ test("filters by source; empty, error with Retry and offline states; flag off un
   await page.goto("/app/one-inbox");
   await expect(rows(page)).toHaveCount(2, { timeout: 20_000 });
   await page.getByTestId("one-source-mail").click();
-  await expect(page.getByText("You are all caught up")).toBeVisible();
+  await expect(page.getByText("No items match this filter")).toBeVisible();
+  await expect(page.getByText("You are all caught up")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show all sources" }).click();
+  await expect(page.getByTestId("one-source-all")).toBeFocused();
+  await expect(rows(page)).toHaveCount(2);
   await page.getByTestId("one-source-task").click();
   await expect(rows(page)).toHaveCount(2);
   await page.getByTestId("one-source-all").click();

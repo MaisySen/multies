@@ -212,6 +212,7 @@ export interface LogicCondition {
 }
 
 export type LogicAction =
+  | { type: "hide_submit"; message?: string }
   | { type: "show_block"; blockId: string }
   | { type: "hide_block"; blockId: string }
   | { type: "require_block"; blockId: string }
@@ -524,6 +525,10 @@ export function validateDefinitionV2(def: FormDefinitionV2, opts: { forPublish?:
       .map((c) => c.source)
       .filter((s) => !s.startsWith("hidden:") && !s.startsWith("var:"));
     for (const act of rule.actions) {
+      if (opts.forPublish && act.type === "hide_submit" &&
+          (!rule.conditions.length || srcIds.some(id => !blockIndex.has(id)))) {
+        issues.push({ code: "invalid_submit_condition", message: "Choose a valid condition before hiding Submit.", ruleId: rule.id });
+      }
       if (act.type === "jump_to") {
         if (!blockIndex.has(act.targetBlockId)) {
           issues.push({ code: "broken_jump", message: `Rule "${rule.id}" jumps to unknown block "${act.targetBlockId}".`, ruleId: rule.id });
@@ -652,6 +657,7 @@ function evalCondition(
 }
 
 export interface EvaluatedFormGraph {
+  submissionBlock: { message: string; sourceId?: string } | null;
   visibleBlockIds: string[];
   hiddenBlockIds: string[];
   requiredBlockIds: string[];
@@ -820,6 +826,25 @@ export function evaluateFormGraph(
     }
   }
 
+  // Submission rules only apply to the final path. A skipped question must
+  // neither block submission with its old value nor match an "is empty" rule.
+  let submissionBlock: EvaluatedFormGraph["submissionBlock"] = null;
+  for (const rule of def.logic ?? []) {
+    const action = rule.actions.find(a => a.type === "hide_submit");
+    if (!action || !rule.conditions.length) continue;
+    const matches = rule.conditions.filter(c =>
+      (visibleCalcSet.has(c.source) || c.source.startsWith("hidden:") || c.source.startsWith("var:")) &&
+      evalCondition(c, answers, hidden, variables));
+    if (rule.match === "all" ? matches.length !== rule.conditions.length : !matches.length) continue;
+    const sourceId = matches.find(c => visibleCalcSet.has(c.source))?.source;
+    const message = typeof action.message === "string" ? action.message.trim().slice(0, 240) : "";
+    submissionBlock = {
+      message: message || "This form can’t be submitted with the current answers.",
+      sourceId,
+    };
+    break;
+  }
+
   // Required validation on visible input blocks
   const errors: Record<string, string> = {};
   if (opts.validateRequired) {
@@ -903,6 +928,7 @@ export function evaluateFormGraph(
   }
 
   return {
+    submissionBlock,
     visibleBlockIds,
     hiddenBlockIds,
     requiredBlockIds: [...requiredSet].filter((id) => visibleBlockIds.includes(id)),

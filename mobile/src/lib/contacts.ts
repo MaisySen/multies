@@ -5,13 +5,13 @@
  */
 
 export interface ContactView {
-  id: string; name: string; email: string; phone: string | null; title: string | null; notes: string | null; source?: string | null;
+  id: string; name: string; displayName?: string | null; email: string; phone: string | null; title: string | null; notes: string | null; source?: string | null;
   company: { id: string; name: string; domain: string | null } | null; companyId: string | null;
   messageCount?: number; firstContactAt?: string | null; lastContactAt: string | null; createdAt?: string; updatedAt?: string;
 }
 export interface ContactListResponse { contacts: ContactView[]; total: number }
 export interface ContactThread { threadId: string; subject?: string | null; lastAt?: string; [k: string]: unknown }
-export interface ContactDetailResponse { contact: ContactView; threads?: ContactThread[]; tasks?: unknown[]; deals?: unknown[] }
+export interface ContactDetailResponse { contact: ContactView; threads?: ContactThread[]; tasks?: { id: string; title: string; status: string; due?: string | null }[]; deals?: unknown[] }
 export interface CompanyDetailResponse { company: { id: string; name: string; domain: string | null; notes: string | null }; contacts: ContactView[]; deals?: unknown[] }
 export type PlaceEntity = "contact" | "company";
 export interface PlaceView { id: string; entityType: PlaceEntity | "scheduling_page"; entityId: string; address: string; lat: number | null; lon: number | null; updatedAt: string }
@@ -42,12 +42,25 @@ export function contactsQuery(q: string, limit = 100): string {
   return `?limit=${limit}${term ? `&q=${encodeURIComponent(term)}` : ""}`;
 }
 
-export const contactName = (c: Pick<ContactView, "name" | "email">) => (c.name || "").trim() || c.email;
+export const contactName = (c: Pick<ContactView, "name" | "email" | "displayName"> & { phone?: string | null }) =>
+  c.displayName?.trim() || c.name?.trim() || c.email?.trim() || c.phone?.trim() || "";
 export function contactSub(c: ContactView): string {
-  return [c.title, c.company?.name].filter(Boolean).join(", ") || c.email;
+  return [c.title, c.company?.name].filter(Boolean).join(", ") || c.email || c.phone || "";
 }
 
-/** A tel: link for a phone number as typed (keeps a leading plus and digits; null when nothing callable is left). */
+/** Keep the queue in the visible filter. Explicit selection never falls back to other leads. */
+export function dialerCandidates<T extends { id: string; phone: string | null; phoneE164?: string | null }>(
+  rows: readonly T[], selected: ReadonlySet<string> | null, prefer?: (row: T) => boolean,
+): T[] {
+  const callable = rows.filter((row) => (!selected || selected.has(row.id)) && telUrl(row.phone || row.phoneE164));
+  if (!selected && prefer) {
+    const preferred = callable.filter(prefer);
+    if (preferred.length) return preferred;
+  }
+  return callable;
+}
+
+/** Keep a leading plus and digits. Return null when nothing callable is left. */
 export function telUrl(phone: string | null | undefined): string | null {
   if (!phone) return null;
   const t = phone.trim();

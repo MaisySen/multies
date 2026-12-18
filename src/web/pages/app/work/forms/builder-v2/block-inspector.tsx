@@ -22,6 +22,7 @@ import {
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { timeAgo } from "@/web/lib/format";
+import { handleTabKeys } from "@/web/lib/tab-keys";
 import { cn } from "@/web/lib/cn";
 import { Button } from "@/web/components/ui/button";
 import { Input, Select, Textarea } from "@/web/components/ui/input";
@@ -483,6 +484,7 @@ export function BlockInspector({
         role="tablist"
         data-tab-style="underline"
         aria-label="Inspector sections"
+        onKeyDown={handleTabKeys}
         className="grid shrink-0 grid-cols-3 border-b border-line/80 bg-[var(--studio-rail)] px-2"
       >
         {tabs.map((t) => {
@@ -493,6 +495,7 @@ export function BlockInspector({
               type="button"
               role="tab"
               aria-selected={active}
+              tabIndex={active ? 0 : -1}
               onClick={() => onTabChange(t.id)}
               className={cn(
                 "relative py-2.5 text-center text-xs font-medium transition-colors",
@@ -510,7 +513,7 @@ export function BlockInspector({
 
       {/* Scrollable Inspector Body */}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        {/* TAB 1: QUESTION (Contextual settings only; title & description live on the canvas) */}
+        {/* Keep the question editable when the inspector replaces the canvas on phones. */}
         {effectiveTab === "question" && (
           <div className="space-y-5" data-testid="inspector-panel-question">
             {!selectedBlock ? (
@@ -520,14 +523,13 @@ export function BlockInspector({
             ) : (
               <>
                 <div className="space-y-3.5">
-                  <div className="rounded-xl bg-surface/85 px-3 py-2.5 ring-1 ring-line/70">
-                    <div className="text-[11px] font-medium text-subtle">
-                      {BLOCK_CATALOG_MAP[selectedBlock.type].label}
-                    </div>
-                    <div className="mt-0.5 truncate text-[13px] font-semibold text-fg">
-                      {selectedBlock.label || "Untitled question"}
-                    </div>
-                  </div>
+                  <label className="block space-y-1">
+                    <span className="text-xs font-medium text-muted">Question text</span>
+                    <Textarea rows={2} value={selectedBlock.label ?? ""} data-testid="inspector-question-text"
+                      onChange={e => patchSelectedBlock({ label: e.target.value })}
+                      className="min-h-16 bg-surface text-sm max-sm:text-base"
+                      placeholder={BLOCK_CATALOG_MAP[selectedBlock.type].label} />
+                  </label>
 
                   <label className="block space-y-1">
                     <span className="text-[11px] font-medium text-muted">Question type</span>

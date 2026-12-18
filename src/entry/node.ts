@@ -119,6 +119,14 @@ const tick = async () => {
   }
 };
 setInterval(() => void tick(), 10 * 60_000).unref();
+// Keep personal follow-ups close to the selected minute without running a
+// complete maintenance cycle. The normal queue lease also covers overlapping ticks.
+setInterval(() => {
+  if (featurePassOn(deps, "crmLeadsV2")) {
+    void import("../server/services/jobs").then(m => m.runDueJobs(deps, 20, { types: ["crm.follow_up"], budgetMs: 10_000 }))
+      .catch(err => console.error("[crm.follow_up]", err));
+  }
+}, 30_000).unref();
 setTimeout(() => void tick(), 5_000).unref();
 
 const webRoot = path.resolve("dist/web");

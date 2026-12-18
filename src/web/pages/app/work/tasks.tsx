@@ -375,7 +375,7 @@ export function TasksPage() {
         {project && <TriageWaiting projectId={project.id} triageOn={!!project.triage} view={view} />}
       </div>
       <div className="mb-2 flex shrink-0 flex-wrap items-center gap-2 [&>*]:shrink-0" aria-label={tr("tasks.filters")}>
-        <TaskQueryBox value={filters.q ?? ""} onApply={(q) => set({ q })} values={queryValues} />
+        <TaskQueryBox compact={phone} value={filters.q ?? ""} onApply={(q) => set({ q })} values={queryValues} />
         <PhoneFilters groups={[
           { key: "assignee", label: tr("common.assignee"), ariaLabel: tr("tasks.assignee_filter"), value: filters.assignee ?? "", onChange: (v) => set({ assignee: v || null }), options: [{ value: "", label: tr("tasks.anyone") }, { value: "me", label: tr("tasks.me") }, { value: "none", label: tr("tasks.nobody") }, ...(people.data ?? []).map((p) => ({ value: p.id, label: p.name }))] },
           { key: "priority", label: tr("common.priority"), value: filters.priority ?? "", onChange: (v) => set({ priority: v || null }), options: [{ value: "", label: tr("tasks.any") }, ...(["urgent", "high", "medium", "low"] as Priority[]).map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))] },

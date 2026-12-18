@@ -140,6 +140,12 @@ async function pretendUnblocked(page: Page, pretend: () => boolean) {
     if (pretend() && body?.mfa) body.mfa.blocked = false;
     await route.fulfill({ response: res, json: body });
   });
+  // While pretending to be unblocked, the real server still answers 403 mfa_required to /api/contacts, which would
+  // race an inline LoadError (role="alert") onto the Contacts page after the wall clears.
+  await page.route(/\/api\/contacts(?:\?.*)?$/, async (route) => {
+    if (pretend() && route.request().method() === "GET") return route.fulfill({ status: 200, json: { contacts: [], total: 0 } });
+    return route.continue();
+  });
 }
 
 test("a blocked owner adds a passkey on the wall and lands on the page they opened", async ({ browser }) => {

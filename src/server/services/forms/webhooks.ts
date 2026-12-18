@@ -12,7 +12,7 @@ import { assertPublicHost, checkUrlShape, UnsafeUrlError } from "../../lib/safe-
 import { isPublicHost } from "../../lib/ssrf";
 import { assertWritable, sortableId, type SuiteActor } from "../suite/common";
 import { canManageForm } from "./common";
-import { enqueue, registerJob } from "../jobs";
+import { enqueue, registerJob, runDueJobs } from "../jobs";
 import { sendSystemEmail } from "../system-mail";
 
 /** Exact 5-step retry ladder: 5m, 30m, 1h, 6h, 1d. */
@@ -167,6 +167,7 @@ export async function updateFormWebhookConfig(
 export async function enqueueFormWebhookV2(
   deps: Deps,
   input: {
+    defer?: (work: Promise<unknown>) => void;
     orgId: string;
     formId: string;
     submissionId: string;
@@ -205,7 +206,7 @@ export async function enqueueFormWebhookV2(
   });
 
   const overrideHeaders = input.headers ? sanitizeHeaders(input.headers) : undefined;
-  await enqueue(
+  const jobId = await enqueue(
     deps,
     "form.webhook_deliver",
     {
@@ -217,6 +218,12 @@ export async function enqueueFormWebhookV2(
     { orgId: input.orgId, maxAttempts: 1 },
   );
 
+  // Race safely with scheduled maintenance via the same durable job lease.
+  // Only this new event is eligible. Older retries keep their own due dates.
+  if (input.defer) {
+    input.defer(runDueJobs(deps, 1, { jobId, orgId: input.orgId, types: ["form.webhook_deliver"] })
+      .catch(err => deps.reportError?.(err, { where: "form_webhook_dispatch" })));
+  }
   return { eventId };
 }
 

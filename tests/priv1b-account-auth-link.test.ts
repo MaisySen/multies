@@ -15,6 +15,24 @@ const mint = async (c: Client, next = "/app/settings/apps/mail") => (await c.pos
 const link = (code: string, next = "/app/settings/apps/mail") => `/auth/mobile/web?code=${code}&next=${encodeURIComponent(next)}`;
 
 describe("PRIV1b (P20): mobile web link login CSRF", () => {
+  it("requires normal login on Android cross-site launches and retains only the bound editor path", async () => {
+    const t = await makeTestApp({ MOBILE_WEB_LINK: "on" });
+    const phone = new Client(t.app);
+    await phone.signup();
+    for (const path of ["/app/docs/doc_1", "/app/forms/form_2/edit?tab=results&response=fsb_3"]) {
+      const code = await mint(phone, path);
+      const res = await open(t.app, link(code, path), { "sec-fetch-site": "cross-site" });
+      expect(res.headers.get("location")).toBe("/login?next=" + encodeURIComponent(path));
+      expect(sessionCookie(res)).toBeNull();
+      expect(sessionCookie(await open(t.app, link(code, path)))).toBeNull();
+      const changed = await open(t.app, link(await mint(phone, path), "/app/docs/other"), { "sec-fetch-site": "cross-site" });
+      expect(changed.headers.get("location")).toBe("/login");
+      expect(sessionCookie(changed)).toBeNull();
+      const own = await open(t.app, link(await mint(phone, path), path), { "sec-fetch-site": "cross-site", cookie: phone.cookie });
+      expect(own.headers.get("location")).toBe(path);
+      expect(sessionCookie(own)).toBeNull();
+    }
+  });
   it("a link followed from another site is refused and its code is burned", async () => {
     const t = await makeTestApp({ MOBILE_WEB_LINK: "on" });
     const attacker = new Client(t.app);

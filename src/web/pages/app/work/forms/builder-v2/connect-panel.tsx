@@ -19,6 +19,7 @@ import {
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { timeAgo } from "@/web/lib/format";
+import { handleTabKeys } from "@/web/lib/tab-keys";
 import { cn } from "@/web/lib/cn";
 import { Button } from "@/web/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
@@ -245,7 +246,8 @@ function GuidedActionConfig({
       <span className="text-[11px] font-medium text-muted">{label}</span>
       <Select
         value={strCfg(cfg, configKey)}
-        onChange={(e) => onPatchConfig({ [configKey]: e.target.value || undefined })}
+        onChange={(e) => onPatchConfig({ [configKey]: e.target.value || undefined,
+          ...(node.type === "lead_upsert" && configKey === "nameField" ? { allowNameOnly: false } : {}) })}
         className="h-8 text-xs"
       >
         <option value="">{placeholder}</option>
@@ -311,6 +313,15 @@ function GuidedActionConfig({
         {blockSelect("Name block", "nameField", inputBlocks)}
         {blockSelect("Email block", "emailField", emailBlocks)}
         {blockSelect("Phone block", "phoneField", inputBlocks)}
+        <label className="flex min-h-11 items-start gap-2 text-xs sm:col-span-2">
+          <input type="checkbox" className="mt-0.5 size-4 shrink-0"
+            disabled={!inputBlocks.some(b => b.id === cfg.nameField && b.type === "text")}
+            checked={cfg.allowNameOnly === true && inputBlocks.some(b => b.id === cfg.nameField && b.type === "text")}
+            onChange={e => onPatchConfig({ allowNameOnly: e.target.checked })} />
+          <span>Create contacts without a phone or email
+            <span className="mt-1 block text-muted">Choose a short text question for Name. Each name-only response creates a separate contact and skips automatic outreach.</span>
+          </span>
+        </label>
         <label className="space-y-1">
           <span className="text-[11px] text-muted">Lead note / source</span>
           <Input
@@ -774,7 +785,7 @@ export function ConnectPanel({
       {/* Sub-navigation underline strip */}
       <div
         className="mb-6 flex flex-wrap items-center gap-6 border-b border-line"
-        role="tablist"
+        role="tablist" onKeyDown={handleTabKeys}
         data-tab-style="underline"
         aria-label="Connect sections"
       >
@@ -792,6 +803,7 @@ export function ConnectPanel({
               type="button"
               role="tab"
               aria-selected={active}
+              tabIndex={active ? 0 : -1}
               onClick={() => setSubTab(t.id)}
               className={cn(
                 "relative flex items-center gap-2 pb-3 text-sm font-medium transition-colors",

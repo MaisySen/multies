@@ -20,6 +20,7 @@ import { newId } from "../../lib/crypto";
 import { badRequest, conflict, notFound } from "../../lib/errors";
 import { inIds } from "../../lib/sql-chunks";
 import { appendContactTimelineEvent } from "./timeline";
+import { scheduleContactReminder } from "./follow-up";
 
 export type CustomFieldEntityType = "contact" | "deal";
 export type CustomFieldType = "text" | "number" | "date" | "select" | "boolean";
@@ -669,6 +670,7 @@ export async function setContactFollowUp(
     })
     .where(and(eq(contacts.orgId, orgId), eq(contacts.id, contactId)));
 
+  await scheduleContactReminder(deps, orgId, contactId, input.actorId, parsedDate);
   const trimmedNote = input.note?.trim() ?? "";
   await appendContactTimelineEvent(deps, {
     orgId,
@@ -759,6 +761,7 @@ export async function logContactActivity(
     })
     .where(and(eq(contacts.orgId, orgId), eq(contacts.id, contactId)));
 
+  if (input.followUpAt !== undefined) await scheduleContactReminder(deps, orgId, contactId, input.actorId, nextFollowUp);
   const event = await appendContactTimelineEvent(deps, {
     orgId,
     contactId,

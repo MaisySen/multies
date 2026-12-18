@@ -43,6 +43,8 @@ function conflictGroup(base: string): { group: string; clears?: string[] } | nul
     const rest = b.slice(7);
     if (BORDER_WIDTHS.has(rest)) return { group: "border-w" };
     if (/^[trblxy](?:-\d+)?$/.test(rest)) return { group: `border-side-${rest[0]}` };
+    // A single edge's color must not remove the other three edges' base color.
+    if (/^[trblxy]-/.test(rest)) return { group: `border-color-${rest[0]}` };
     if (rest === "solid" || rest === "dashed" || rest === "dotted" || rest === "double" || rest === "none") return { group: "border-style" };
     return { group: "border-color" };
   }

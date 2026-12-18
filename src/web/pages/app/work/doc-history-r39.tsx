@@ -102,7 +102,7 @@ export function DocHistoryPanel({ docId, open, onClose, currentText, beforeChang
 
   useEffect(() => {
     const d = ref.current; if (!d) return;
-    if (open && !d.open) { d.showModal(); setPhoneDetail(false); void beforeChange().then(() => qc.invalidateQueries({ queryKey: ["doc-versions", docId] })); }
+    if (open && !d.open) { d.showModal(); setPhoneDetail(false); void beforeChange().then(() => qc.invalidateQueries({ queryKey: ["doc-versions", docId] })).catch(showError); }
     if (!open && d.open) d.close();
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (open && !selected && versions.length) setSelected(versions[0].id); }, [open, versions, selected]);
@@ -170,7 +170,7 @@ export function DocHistoryPanel({ docId, open, onClose, currentText, beforeChang
               <h2 id="doc-history-title" className="text-[22px] font-semibold tracking-tight">{tr("docs.page_history")}</h2>
               <p className="text-[13px] text-muted max-sm:hidden">{tr("docs.a_version_is_kept_for_each_editing_session_and_b")}</p>
             </div>
-            <Button variant="secondary" size="sm" onClick={() => void saveVersion()} data-testid="doc-version-save"><IconBookmark className="h-4 w-4" /><span className="max-sm:hidden">{tr("docs.save_version")}</span></Button>
+            <Button variant="secondary" size="sm" aria-label={tr("docs.save_version")} className="max-sm:size-11" onClick={() => void saveVersion()} data-testid="doc-version-save"><IconBookmark className="h-4 w-4" /><span className="max-sm:hidden">{tr("docs.save_version")}</span></Button>
             <button type="button" onClick={onClose} aria-label={tr("docs.close_page_history")} className="grid place-items-center rounded-full p-1.5 text-subtle transition-colors hover:bg-hover hover:text-fg max-sm:h-11 max-sm:w-11"><IconClose className="h-4 w-4" /></button>
           </header>
           <div className="flex min-h-0 flex-1">

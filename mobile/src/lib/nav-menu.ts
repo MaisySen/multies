@@ -219,6 +219,23 @@ export function cleanHidden(raw: unknown): string[] {
 }
 export const visibleSections = (m: NavMenu, hidden: readonly string[]) => m.sections.filter((s) => !canHide(s.id) || !hidden.includes(s.id));
 
+/** Resolve shortcuts from the visible server menu, including older menus with Inbox under Mail. */
+export function moreShortcuts(sections: readonly MenuSection[], flags?: Record<string, unknown>) {
+  const visible = new Set(sections.flatMap((s) => s.pages.map((p) => p.to)));
+  if (flags?.inboxTd6 === true && sections.some((s) => s.id === "mail")) visible.add("/app/one-inbox");
+  if (flags?.inboxTd6 === false) visible.delete("/app/one-inbox");
+  const shortcuts = [
+    { id: "inbox", to: "/app/one-inbox", label: "Inbox", icon: "inbox" },
+    { id: "docs", to: "/app/docs", label: "Docs", icon: "doc" },
+    { id: "forms", to: "/app/forms", label: "Forms", icon: "list" },
+    { id: "contacts", to: "/app/contacts", label: "Contacts", icon: "users" },
+  ] as const;
+  return shortcuts.flatMap((s) => {
+    const route = visible.has(s.to) && nativeRoute(s.to);
+    return route ? [{ ...s, route }] : [];
+  });
+}
+
 /** Drops pages the server marked "shown once used" when the workspace does not use them (Sites before a site exists). */
 export function withUsed(m: NavMenu, used: Record<string, boolean>): NavMenu {
   const sections = m.sections.map((s) => ({ ...s, pages: s.pages.filter((p) => !p.whenUsed || used[p.whenUsed] === true) })).filter((s) => s.pages.length > 0);

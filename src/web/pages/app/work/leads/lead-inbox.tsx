@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -346,7 +346,7 @@ export function LeadInboxPage() {
   const myUserId = me.data?.user?.id ?? "";
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [tab, setTab] = useState<InboxTab>("all");
+  const [tab, setTab] = useState<InboxTab>(() => searchParams.get("review") ? "dedupe" : "all");
   const [viewMode, setViewMode] = useState<ViewMode>("split");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SortOption>("newest");
@@ -372,6 +372,16 @@ export function LeadInboxPage() {
 
   // Quick Add Lead modal state
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const draft = location.state?.addLead;
+    if (!draft || typeof draft.name !== "string" || typeof draft.phone !== "string") return;
+    setNewName(draft.name);
+    setNewPhone(draft.phone);
+    setQuickAddOpen(true);
+    void navigate(location.pathname + location.search, { replace: true, state: null });
+  }, [location, navigate]);
   const [newName, setNewName] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
   const [newPhone, setNewPhone] = useState("");
@@ -1357,7 +1367,7 @@ export function LeadInboxPage() {
       >
         {/* Main Content */}
         {tab === "dedupe" ? (
-          <DedupeReviewCard />
+          <DedupeReviewCard reviewContactId={searchParams.get("review")} />
         ) : viewMode === "table" ? (
           /* Table View using Multies tableStyles */
           <div data-testid="lead-inbox-table">

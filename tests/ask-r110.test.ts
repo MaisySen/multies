@@ -139,6 +139,29 @@ describe("asking (member, admin, guest, key, revoked access)", () => {
     expect((await ask(c, "pelican pricing")).body.message.status).toBe("answered");
   });
 
+  it("stops a selected request and hides past answers when even an uncited note becomes private", async () => {
+    const { client } = await teammate();
+    const first = await note("Osprey arrival dates");
+    const second = await note("Osprey private extension");
+    const find = () => client.post("/api/ask/records", { query: "Osprey" });
+    const picks = (await find()).body.items as { id: string }[];
+    expect(picks.map((p) => p.id).sort()).toEqual([first, second].sort());
+    const records = [first, second].map((id) => ({ type: "notes", id }));
+    const send = () => client.post("/api/ask", { mode: "selected", records, question: "Compare records" });
+    const result = await send();
+    expect(result.status).toBe(200);
+    expect(result.body.message.sources).toMatchObject([{ cited: true }, { cited: false }]);
+    expect(prompts).toHaveLength(1);
+    await ctx.deps.db.run(sql`update crm_entries set private = 1 where id = ${second}`);
+    expect((await find()).body.items).toMatchObject([{ id: first }]);
+    expect((await send()).status).toBe(404);
+    expect(prompts).toHaveLength(1);
+    const again = await client.get(`/api/ask/threads/${result.body.thread.id}`);
+    expect(again.body.messages[0]).toMatchObject({ status: "restricted", sources: [] });
+    expect(again.body.messages[0].answer).not.toContain("Found it");
+    expect((await client.post(`/api/ask/messages/${result.body.message.id}/doc`)).status).toBe(403);
+  });
+
   it("hides a saved answer once access to a cited item is removed", async () => {
     const member = await teammate();
     const n = await note("Pelican contact prefers calls");
