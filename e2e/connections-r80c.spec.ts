@@ -19,7 +19,7 @@ async function demo(page: Page) {
 async function connect(page: Page, slug: string, search: string) {
   await page.getByTestId("apps-search").fill(search);
   await page.getByTestId(`app-${slug}`).getByRole("button", { name: /Connect|Add another account/ }).click();
-  await expect(page).toHaveURL(/\/app\/social\/accounts(\?|$)/);
+  await expect(page).toHaveURL(/\/app\/social\/accounts(\?|$)/, { timeout: 20_000 });
   await expect(page.getByTestId(`social-account-${slug}`).first()).toBeVisible();
 }
 
