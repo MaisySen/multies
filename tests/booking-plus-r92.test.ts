@@ -225,6 +225,11 @@ describe("R92 time polls", () => {
     expect((await pub(t, "PUT", `/api/pub/booking/polls/${token}/votes/${v1.body.voteId}`, { editToken: "nope", name: "Bea", answers: { [o1]: "yes" } })).status).toBe(404);
     const edited = await pub(t, "PUT", `/api/pub/booking/polls/${token}/votes/${v1.body.voteId}`, { editToken: v1.body.editToken, name: "Bea", answers: { [o1]: "yes", [o2]: "yes" } });
     expect(edited.body.poll.best).toBe(o2);
+    const listed = await t.owner.get("/api/booking/polls");
+    expect(listed.status).toBe(200);
+    expect(listed.body.polls).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: created.body.poll.id, options: 3, votes: 2 }),
+    ]));
     const detail = await t.owner.get(`/api/booking/polls/${created.body.poll.id}`);
     expect(detail.body.poll.votes[0].email).toBe("bea@x.io");
     const mate = await member(t);

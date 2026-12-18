@@ -139,10 +139,11 @@ test("resources: a member books but cannot add or change resources", async ({ br
 test("time poll: guests answer without an account, the host picks the winner and a meeting is made", async ({ page, browser }) => {
   test.setTimeout(120_000);
   await demo(page);
-  const a = nextWeekday(10, 2), b = nextWeekday(14, 2), c = nextWeekday(10, 3);
+  const a = nextWeekday(10, 2), b = nextWeekday(14, 2), c = nextWeekday(16, 2);
   const r = await page.request.post("/api/booking/polls", { data: { title: "Planning lunch", durationMin: 60, timezone: tz, options: [a, b, c].map((d) => d.toISOString()) } });
   expect(r.status(), await r.text()).toBe(201);
   const poll = (await r.json()).poll as { id: string; token?: string; url?: string; options: { id: string }[] };
+  expect(poll.options).toHaveLength(3);
   const url = poll.url ?? `/book/poll/${poll.token}`;
   // A guest answers on a phone, logged out.
   const guest = await anon(browser, 390);
@@ -169,12 +170,34 @@ test("time poll: guests answer without an account, the host picks the winner and
   // The host sees the answer and picks the best time.
   await page.goto("/app/scheduling?tab=polls");
   await expect(page.getByTestId("polls-tab")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: /Planning lunch.*3 times.*1 answer/ })).toBeVisible();
   await page.getByText("Planning lunch").first().click();
   const detail = page.getByTestId("poll-detail");
   await expect(detail).toContainText("Kim Guest", { timeout: 15_000 });
   await detail.getByRole("button", { name: "Pick" }).first().click();
   await page.getByRole("button", { name: /^Pick this time/ }).click();
   await expect(detail.getByRole("button", { name: "Pick" })).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("publishes an existing draft from the UI and exposes its public page", async ({ page }) => {
+  await demo(page);
+  const start = nextWeekday(18, 3), end = nextWeekday(20, 3);
+  const created = await page.request.post("/api/booking/events", { data: {
+    title: "Draft to publish", startsAt: start.toISOString(), endsAt: end.toISOString(), timezone: tz, status: "draft",
+  } });
+  expect(created.status()).toBe(201);
+  const { event } = await created.json();
+  const publicApi = `/api/pub/booking/events/${event.slug}`;
+  expect((await page.request.get(publicApi)).status()).toBe(404);
+  await page.goto("/app/booking?tab=events");
+  await expect(page).toHaveURL(/\/app\/scheduling\?tab=events/);
+  await page.getByRole("button", { name: /Draft to publish/ }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const update = page.waitForResponse((r) => r.url().endsWith(`/api/booking/events/${event.id}`) && r.request().method() === "PATCH");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  expect((await (await update).json()).event.status).toBe("published");
+  await expect(page.getByRole("link", { name: "Open the event page" })).toBeVisible();
+  expect((await page.request.get(publicApi)).status()).toBe(200);
 });
 
 test("free event: RSVP logged out gets a QR ticket, a full event offers the waitlist, the door checks people in", async ({ page, browser }) => {

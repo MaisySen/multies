@@ -84,7 +84,7 @@ export async function createPoll(deps: Deps, actor: SuiteActor, input: PollInput
 
 export async function listPolls(deps: Deps, actor: SuiteActor) {
   assertBookingPlus(deps);
-  const rows = await deps.db.select({ p: timePolls, votes: sql<number>`(select count(*) from time_poll_votes v where v.poll_id = ${timePolls.id})`, options: sql<number>`(select count(*) from time_poll_options o where o.poll_id = ${timePolls.id})` })
+  const rows = await deps.db.select({ p: timePolls, votes: sql<number>`(select count(*) from time_poll_votes v where v.poll_id = ${timePolls}.${sql.identifier(timePolls.id.name)})`, options: sql<number>`(select count(*) from time_poll_options o where o.poll_id = ${timePolls}.${sql.identifier(timePolls.id.name)})` })
     .from(timePolls).where(eq(timePolls.orgId, actor.orgId)).orderBy(desc(timePolls.createdAt)).limit(100).all();
   return rows.map(({ p, votes, options }) => ({ id: p.id, title: p.title, status: p.status, votes: Number(votes), options: Number(options), createdAt: p.createdAt.toISOString(), mine: p.createdBy === actor.userId, url: `${publicContentBase(deps.config)}/book/poll/${p.token}` }));
 }
