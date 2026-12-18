@@ -142,7 +142,7 @@ test("dense boards and libraries keep the last record reachable and combine sear
   const searches: string[] = [];
   page.on("request", (req) => {
     const url = new URL(req.url());
-    if (/^\/api\/(contacts|docs)$/.test(url.pathname) && url.searchParams.has("q")) searches.push(url.searchParams.get("q")!);
+    if (/^\/api\/(contacts|crm\/contacts|docs)$/.test(url.pathname) && url.searchParams.has("q")) searches.push(url.searchParams.get("q")!);
   });
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
