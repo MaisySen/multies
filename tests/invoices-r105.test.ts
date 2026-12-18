@@ -56,6 +56,26 @@ describe("R105 invoices API", () => {
     expect((await t.c.post(`/api/invoices/docs/${c3.id}/issue`)).body.doc.number).toBe("INV-0003"); // the voided 0002 is not reused
   });
 
+  it("recalculates old sales drafts when GST is changed without rewriting issued documents", async () => {
+    const t = await setup(); await ready(t);
+    const make = async (kind: string) => (await t.c.post("/api/invoices/docs", { kind, buyerName: "Test buyer", lines: [line("Work", 10000)] })).body.doc;
+    const first = await make("invoice");
+    const draft = await make("invoice");
+    const quote = await make("quote");
+    const bill = await make("bill");
+    expect((await t.c.post(`/api/invoices/docs/${first.id}/issue`)).body.doc.totalCents).toBe(11000);
+    expect((await t.c.put("/api/invoices/settings", { gstRegistered: false, abn: null })).body.settings.ready).toBe(true);
+    expect((await t.c.get(`/api/invoices/docs/${draft.id}`)).body.doc).toMatchObject({
+      title: "Invoice", gstRegistered: false, gstCents: 0, totalCents: 10000, problems: [],
+      lines: [expect.objectContaining({ gstCents: 0, totalCents: 10000 })],
+    });
+    expect((await t.c.get("/api/invoices/docs?kind=invoice&state=draft")).body.items).toContainEqual(expect.objectContaining({ id: draft.id, gstCents: 0, totalCents: 10000 }));
+    expect((await t.c.get(`/api/invoices/docs/${quote.id}`)).body.doc).toMatchObject({ gstRegistered: false, totalCents: 10000 });
+    expect((await t.c.get(`/api/invoices/docs/${bill.id}`)).body.doc).toMatchObject({ gstRegistered: true, totalCents: 11000 });
+    expect((await t.c.post(`/api/invoices/docs/${draft.id}/issue`)).body.doc).toMatchObject({ title: "Invoice", status: "issued", gstRegistered: false, gstCents: 0, totalCents: 10000 });
+    expect((await t.c.get(`/api/invoices/docs/${first.id}`)).body.doc).toMatchObject({ title: "Tax invoice", gstRegistered: true, gstCents: 1000, totalCents: 11000 });
+  });
+
   it("needs the buyer's name or ABN at A$1,000 or more", async () => {
     const t = await setup(); await ready(t);
     const d = (await t.c.post("/api/invoices/docs", { kind: "invoice", lines: [line("Big job", 90910)] })).body.doc; // 909.10 + GST 90.91 = 1,000.01
@@ -93,7 +113,13 @@ describe("R105 invoices API", () => {
     expect(inv).toMatchObject({ kind: "invoice", status: "draft", totalCents: 275000, reference: "QU-0001" });
     expect(inv.lines).toHaveLength(1);
     expect((await t.c.post(`/api/invoices/docs/${q.id}/convert`)).body.doc.id).toBe(inv.id);
-    expect((await t.c.get(`/api/invoices/docs/${q.id}`)).body.doc).toMatchObject({ status: "accepted", convertedId: inv.id });
+    expect((await t.c.get(`/api/invoices/docs/${q.id}`)).body.doc).toMatchObject({
+      status: "issued", state: "issued", sentAt: null, answeredAt: null, convertedId: inv.id, related: [],
+    });
+    const token = new URL(iq.viewUrl).pathname.split("/").at(-1);
+    const buyer = new Client(t.app);
+    expect((await buyer.post(`/api/invoice-view/${token}/answer`, { answer: "accepted" })).body.status).toBe("accepted");
+    expect((await t.c.get(`/api/invoices/docs/${q.id}`)).body.doc).toMatchObject({ status: "accepted", convertedId: inv.id, related: [] });
   });
 
   it("makes adjustment notes against issued invoices and reduces what is owing", async () => {

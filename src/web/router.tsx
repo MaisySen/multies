@@ -14,6 +14,11 @@ function Moved({ to }: { to: string }) {
   return <Navigate to={movedTarget(to, loc.search, loc.hash)} replace />;
 }
 
+function MovedInvoice() {
+  const { id } = useParams();
+  return <Moved to={id ? `/app/contacts/invoices/${encodeURIComponent(id)}` : "/app/contacts/invoices"} />;
+}
+
 /**
  * R121 (NAV_P2_R121): an old Mail setup address (Mailboxes, Domains, Deliverability) opens its new home in Settings,
  * Mail setup, with the id, query and hash kept. With the switch off the old page shows, unchanged.
@@ -484,6 +489,8 @@ export const router = createBrowserRouter([
       { path: "contacts/assets/labels", element: page(<AssetLabelsPage />) }, // R126
       { path: "contacts/assets/:id", element: page(<AssetPage />) }, // R126: where an asset QR label lands (signed in members only)
       { path: "contacts/portals/:id", element: page(<PortalPage />) }, // R120
+      { path: "invoices", element: <MovedInvoice /> },
+      { path: "invoices/:id", element: <MovedInvoice /> },
       { path: "contacts/invoices", element: page(<InvoicesPage />) }, // R105
       { path: "contacts/invoices/:id", element: page(<InvoiceDocPage />) }, // R105
       { path: "contacts/:id", element: page(<ContactPage />) },
