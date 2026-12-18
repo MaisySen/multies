@@ -64,7 +64,7 @@ export function fakeAiFetch(real: typeof fetch): typeof fetch {
       return Response.json(FAKE_MODEL_LISTS[url.hostname] ?? { data: [] });
     }
     if (String(init?.body ?? "").includes('"model":"missing-model"')) return failure(404, "model not found");
-    const content = JSON.stringify(FAKE_SUMMARY);
+    const content = String(init?.body ?? "").includes("return just its requested deliverable") ? FAKE_SUMMARY.summary : JSON.stringify(FAKE_SUMMARY);
     if (url.hostname === "api.anthropic.com") return Response.json({ content: [{ type: "text", text: content }] });
     return Response.json({ choices: [{ message: { content } }] });
   }) as typeof fetch;

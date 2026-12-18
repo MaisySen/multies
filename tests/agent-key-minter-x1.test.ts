@@ -30,7 +30,7 @@ const wsKey = async (c: W["admin"]["c"]) => (await c.post("/api/developer/keys",
 async function setup() {
   const w = await privacyWorld();
   expect((await w.owner.patch(`/api/team/members/${w.pat.id}`, { role: "admin" })).status).toBe(200);
-  const made = await w.pat.c.post("/api/agents", { name: "Pat helper", localPart: `pathelper${w.n}`, mailboxIds: [w.boxes.team], allowedRecipients: null });
+  const made = await w.pat.c.post("/api/agents", { createKey: true, name: "Pat helper", localPart: `pathelper${w.n}`, mailboxIds: [w.boxes.team], allowedRecipients: null });
   expect(made.status).toBe(201);
   const id = made.body.agent.id as string;
   const own = made.body.apiKey.secret as string;

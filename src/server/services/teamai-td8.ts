@@ -28,7 +28,7 @@ import { listProposalsForRunIds } from "./ai/tools/apply-proposal";
 import { publishChat } from "../realtime/publish";
 import {
   TEAMAI_CAPS as CAP, FINISHED_RUN_STATUSES, REASON_TEXT, ROUTINE_OUTPUTS, ROUTINE_TRIGGERS, citedNumbers, cleanText, dayStart, extractMentionedAgentTarget, mentionsAssistant, nextRunAt, normalizeKnobs, questionOf,
-  FREE_LIMIT_REPLY, freeWindowStart, validateKnobValues, type InstructionSet, type MemoryEntry, type Routine, type RoutineOutput, type RoutineTrigger, type RunEntry, type RunKind, type RunStatus, type TeamAiState,
+  FREE_LIMIT_REPLY, freeWindowStart, validateKnobValues, type InstructionSet, type MemoryEntry, type Routine, type RoutineOutput, type RoutineTrigger, type RunEntry, type RunKind, type RunStatus, type TeamAiState, type TryRunEntry,
 } from "@/shared/teamai-td8";
 import { featureOn, flagOrgCond, passWorkspaces } from "./console/flags";
 
@@ -405,13 +405,14 @@ export async function deleteSkillEval(deps: Deps, a: A, skillId: string, evalId:
   return { ok: true };
 }
 
-export async function tryInstruction(deps: Deps, a: A, id: string): Promise<RunEntry> {
+export async function tryInstruction(deps: Deps, a: A, id: string): Promise<TryRunEntry> {
   const r = await insRow(deps, a, id);
   const runId = await enqueue(deps, a.orgId, { kind: "try", label: r.name, eventKey: `try:${a.userId}:${deps.now().getTime()}:${newId("k")}`, output: "draft",
     input: { instructionId: r.id }, actorId: a.userId!, actorName: a.name || a.email, routineId: null });
   if (!runId) throw new HttpError(409, "limit_reached", "Daily limit reached, try again tomorrow.");
-  await processRun(deps, runId);
-  return getRun(deps, a, runId);
+  const preview = await processRun(deps, runId);
+  const run = await getRun(deps, a, runId);
+  return preview ? { ...run, preview } : run;
 }
 
 // ---------------------------------------------------------------- routines
@@ -822,6 +823,14 @@ export async function onChatPosted(deps: Deps, a: A, channel: { id: string; kind
   } catch (err) { deps.reportError?.(err, { where: "teamai.on_chat_posted" }); }
 }
 
+/** Last guard for Try it: a plan, tool transcript or interrupted run must not appear as a finished draft. */
+function isUnfinishedPreview(text: string, instructions: string): boolean {
+  return /^\s*(?:#{1,6}\s*)?(?:my\s+plan|planned\s+steps|tool\s+calls|thinking|analysis)\s*[:\r\n]/i.test(text)
+    || /^\s*(?:```[\w-]*\s*\n\s*)?(?:query_tasks|list_triage|search_(?:mail|docs|workspace)|query_deals)\s*\(/i.test(text)
+    || /(?:let['’]s\s+wait\s+for\s+(?:the\s+)?(?:tool|response|results)|<\/?(?:think|analysis|tool_call)>)/i.test(text)
+    || (/\b(?:one|single|1)[ -]+sentence\b/i.test(instructions) && /^\s*#{1,6}\s+step\s+\d+\b/im.test(text));
+}
+
 // ---------------------------------------------------------------- running
 
 class RunStop extends Error { constructor(public reason: string, public status: "skipped" | "failed" = "failed") { super(reason); } }
@@ -991,7 +1000,7 @@ export async function sharedSources(deps: Deps, asker: A, question: string, chan
   return found.slice(0, CAP.sourcesMax);
 }
 
-export async function processRun(deps: Deps, runId: string): Promise<void> {
+export async function processRun(deps: Deps, runId: string): Promise<TryRunEntry["preview"]> {
   const now = deps.now().getTime();
   const claimed = await deps.db.all<RunRow>(sql`update teamai_runs set status = 'running', started_at = ${now} where id = ${runId} and status = 'queued' returning *`);
   const r = claimed[0];
@@ -1175,7 +1184,9 @@ export async function processRun(deps: Deps, runId: string): Promise<void> {
     const item = await itemFor(deps, r.org_id, input);
     const notes = await sharedInstructions(deps, r.org_id);
     const skillTools = ins.allowed_tools ? parseJson<string[]>(ins.allowed_tools, ["read"]) : ["read"];
-    const effectiveTools = effectiveToolNames(r.kind === "routine" ? routineAllowedTools : skillTools, channelId, skillTools);
+    const preview = r.kind === "try";
+    // A preview does not propose or perform actions. It can use only the skill’s permitted reads.
+    const effectiveTools = effectiveToolNames(preview ? ["read"] : routineAllowedTools, channelId, skillTools);
     // A raw trigger (for example a form response) has no audience proof.
     if (channelId && (item || (await audience(deps, r.org_id, channelId))?.guests)) reviewMode = "review_queue";
     const itemHeading = isExternalForm
@@ -1185,7 +1196,9 @@ export async function processRun(deps: Deps, runId: string): Promise<void> {
       ? [`${itemHeading}:\n<source n="1" type="trigger_item"${detectPromptInjection(item).flagged ? ' flagged="contains-ai-instructions"' : ""}>\n${fenceSourceBody(item)}\n</source>`]
       : [];
 
-    const taskPrompt = `Execute routine/skill "${ins.name}". ${item ? "Review the trigger item and use workspace read tools if additional context is needed." : "Use workspace read tools (query_tasks, list_triage, search_mail, search_docs, query_deals) to gather live, accurate workspace information before writing the summary."}`;
+    const taskPrompt = preview
+      ? "Run the active instruction and return just its requested deliverable. Follow its format and length. Use workspace read tools only when that instruction needs workspace facts. Do not return reasoning, a plan of steps, tool syntax, or a promise to continue."
+      : `Execute routine/skill "${ins.name}". ${item ? "Review the trigger item and use workspace read tools if additional context is needed." : "Use workspace read tools (query_tasks, list_triage, search_mail, search_docs, query_deals) to gather live, accurate workspace information before writing the summary."}`;
 
     try {
       const agentRes = await runWorkspaceAgent({
@@ -1204,11 +1217,23 @@ export async function processRun(deps: Deps, runId: string): Promise<void> {
         routerOpts: { meter: "teamai" },
       });
 
-      const withFallback = agentRes.routing.fallback?.message && !agentRes.answer.includes(agentRes.routing.fallback.message)
-        ? `${agentRes.answer}\n\n${agentRes.routing.fallback.message}`
+      if (preview && (agentRes.status !== "answered" || isUnfinishedPreview(agentRes.answer, ins.body))) {
+        throw new RunStop("preview_incomplete");
+      }
+      // The router generates this note from the provider's public name and a classified reason.
+      const fallbackMessage = agentRes.routing.fallback?.message;
+      const separator = "\n\n";
+      const previewResult = preview && fallbackMessage ? {
+        draft: cleanText(agentRes.answer, CAP.draftChars - separator.length - fallbackMessage.length, true).trimEnd(),
+        fallbackMessage,
+      } : undefined;
+      const withFallback = fallbackMessage && !agentRes.answer.includes(fallbackMessage)
+        ? `${agentRes.answer}${separator}${fallbackMessage}`
         : agentRes.answer;
-      const finalText = cleanText(withFallback, CAP.draftChars, true);
-      if (!finalText) throw new RunStop("empty");
+      const finalText = previewResult
+        ? `${previewResult.draft}${separator}${previewResult.fallbackMessage}`
+        : cleanText(withFallback, CAP.draftChars, true);
+      if (!(previewResult?.draft ?? finalText)) throw new RunStop("empty");
 
       if (agentRes.routing.fallback) {
         // Count against free slot when BYOK fell back to built-in Workers AI.
@@ -1248,6 +1273,7 @@ export async function processRun(deps: Deps, runId: string): Promise<void> {
         })),
         reviewStatus,
       });
+      return previewResult;
     } catch (err) {
       if (!key) await giveBackFreeSlot(deps, r);
       if (err instanceof HttpError) {

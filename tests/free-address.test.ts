@@ -178,9 +178,15 @@ describe("free addresses", () => {
     const ctx = await makeTestApp(FREE);
     const c = new Client(ctx.app);
     await verifiedUser(ctx, c);
+    expect((await c.get("/api/agents/inbox-options")).body).toEqual({ domains: [], sharedDomain: "free.test" });
+    expect(await ctx.db.select().from(domains).where(eq(domains.name, "free.test")).get()).toBeUndefined();
     const made = await c.post("/api/agents", { name: "Support bot" });
     expect(made.status).toBe(201);
     expect(made.body.agent.address).toMatch(/@free\.test$/);
+    expect(made.body.apiKey).toBeNull();
+    expect((await c.get(`/api/agents/${made.body.agent.id}/keys`)).body.keys).toEqual([]);
+    const audit = (await c.get(`/api/agents/${made.body.agent.id}/audit`)).body.entries;
+    expect(audit.some((row: { action: string }) => row.action === "agent.key_created")).toBe(false);
     const shared = (await ctx.db.select().from(domains).where(eq(domains.name, "free.test")).get())!;
     expect(shared.status).toBe("verified");
   });

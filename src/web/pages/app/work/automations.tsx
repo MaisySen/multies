@@ -1,5 +1,6 @@
+import { useAutomationRules, type Rule, type Trigger } from "../automations/rules-api";
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { IconPlus, IconTrash, IconZap } from "@/web/components/ui/icon";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
@@ -15,9 +16,6 @@ import { R24_ACTION_LABEL, R24_TRIGGER_LABEL, R24RuleFields, RecipesTab } from "
 import { tr, useLang } from "@/web/i18n";
 import "@/web/i18n/w3/en-work";
 
-type Trigger = "email_received" | "status_changed" | "due_soon" | "task_created" | "assignee_changed" | "due_passed" | "meeting_ended" | "chat_message_posted";
-interface Rule { id: string; name: string; trigger: Trigger; conditions: Record<string, unknown>; action: string; actionConfig: Record<string, unknown>; enabled: boolean; runCount: number; lastRunAt: string | null; lastError: string | null }
-interface Recipe extends Omit<Rule, "id" | "enabled" | "runCount" | "lastRunAt" | "lastError"> { key: string }
 
 const TRIGGER: Record<Trigger, string> = { email_received: "When an email arrives", status_changed: "When a task changes status", due_soon: "Before a task is due", ...(R24_TRIGGER_LABEL as Record<Exclude<Trigger, "email_received" | "status_changed" | "due_soon">, string>) };
 const NEWER_ACTIONS = ["post_to_channel", "assign_task", "set_status", "add_label", "set_priority", "create_subtask_checklist"];
@@ -49,7 +47,7 @@ export function AutomationsPage({ embedded }: { embedded?: boolean } = {}) {
   useLang();
   const qc = useQueryClient();
   const names = usePeopleNames();
-  const q = useQuery({ queryKey: ["automations"], queryFn: () => api.get<{ automations: Rule[]; recipes: Recipe[]; usage: { used: number; limit: number } }>("/automations") });
+  const q = useAutomationRules();
   const [editing, setEditing] = useState<Partial<Rule> | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Rule | null>(null);
   const [tab, setTab] = useState<"rules" | "recipes">("rules");
@@ -78,7 +76,7 @@ export function AutomationsPage({ embedded }: { embedded?: boolean } = {}) {
                     <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEditing(r)}>
                       <div className="text-[14px] font-medium">{r.name}</div>
                       <p className="mt-0.5 text-[13px] text-muted">{describe(r, names)}</p>
-                      <p className="mt-1 text-[12px] text-subtle">Ran {r.runCount} {r.runCount === 1 ? "time" : "times"}{r.lastRunAt && `, last ${timeAgo(r.lastRunAt)}`}{r.lastError && <span className="text-bad"> · {r.lastError}</span>}</p>
+                      <p className="mt-1 text-[12px] text-subtle">{r.runCount ? `Ran ${r.runCount} ${r.runCount === 1 ? "time" : "times"}` : r.enabled ? "Waiting for a matching event" : "Never run"}{r.lastRunAt && `, last ${timeAgo(r.lastRunAt)}`}{r.lastError && <span className="text-bad"> · {r.lastError}</span>}</p>
                     </button>
                     <button type="button" onClick={() => setConfirmDelete(r)} className="rounded p-1 text-subtle hover:text-bad" aria-label={`Delete ${r.name}`}><IconTrash className="h-4 w-4" /></button>
                   </div>

@@ -109,7 +109,7 @@ describe("time tracking", () => {
 
   it("refuses agent inbox key on time endpoints with insufficient_scope, while a workspace key's timer runs under its maker", async () => {
     const t = await task("Draft SPF record");
-    const { apiKey } = (await c.post("/api/agents", { name: "Ops bot", localPart: "ops" })).body;
+    const { apiKey } = (await c.post("/api/agents", { createKey: true, name: "Ops bot", localPart: "ops" })).body;
     const wsKey = (await c.post("/api/developer/keys", { name: "Suite", scope: "full" })).body.secret;
     // MPLAT-19: agent inbox keys only hold mail:read mail:send.
     const r = await api(apiKey.secret, "POST", "/time/start", { taskId: t.ref });
@@ -262,7 +262,7 @@ describe("meetings", () => {
 
   it("sends an agent's invite through the approval queue", async () => {
     await setup();
-    const { agent, apiKey } = (await c.post("/api/agents", { name: "Scheduler", localPart: "scheduler", allowedRecipients: null })).body; // AIS1: the guest is outside the default list
+    const { agent, apiKey } = (await c.post("/api/agents", { createKey: true, name: "Scheduler", localPart: "scheduler", allowedRecipients: null })).body; // AIS1: the guest is outside the default list
     const mcpAgent = await mcpFor(apiKey.secret);
     const denied = await mcpAgent.callTool({ name: "schedule_meeting", arguments: { title: "Intro call", invitees: ["jordan@lumen.dev"], sendInvites: true } });
     expect(denied.isError).toBe(true);

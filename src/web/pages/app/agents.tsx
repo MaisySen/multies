@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconAgent, IconArrowLeft, IconCheck, IconChevronRight, IconKey, IconPause, IconPlay, IconPlus, IconShieldCheck, IconTrash, IconTrendingUp, IconZap } from "@/web/components/ui/icon";
 import { toast } from "sonner";
 import { api, ApiError } from "@/web/lib/api";
-import { useDomains, useOpenableMailboxes, useMe, useOrg } from "@/web/lib/queries";
+import { useOpenableMailboxes, useMe, useOrg } from "@/web/lib/queries";
 import { showError } from "@/web/lib/show-error";
 import { Badge, Card, CopyButton, EmptyState, PageHeader, Skeleton, Switch } from "@/web/components/ui/misc";
 import { describeTrigger, type AgentTriggerView } from "./agent-triggers";
@@ -54,7 +54,7 @@ export function AgentsPage() {
         : agents.isError ? <Card><LoadError onRetry={() => void agents.refetch()} /></Card>
         : !agents.data.length ? (
           <Card><EmptyState icon={<IconAgent />} title="Give an agent its own inbox"
-            body={<>Create one here, or with one API call. Your agent gets an address, a key that only works for that inbox, and mail as clean JSON. <Link className="text-brand-hover underline underline-offset-2" to="/agents">See the quickstart</Link>.</>}
+            body={<>Create an inbox here, then create a scoped key when you’re ready to connect your agent. <Link className="text-brand-hover underline underline-offset-2" to="/agents">See the quickstart</Link>.</>}
             action={canManage ? <Button onClick={() => setOpen(true)}><IconPlus className="h-4 w-4" />New agent inbox</Button> : undefined} /></Card>
         ) : (
           <Card className="divide-y divide-line overflow-hidden">
@@ -87,40 +87,50 @@ export function AgentsPage() {
 function NewAgentDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const domains = useDomains();
+  const options = useQuery({ queryKey: ["agents", "inbox-options"], enabled: open, staleTime: 0,
+    queryFn: () => api.get<{ domains: { id: string; name: string; status: string }[]; sharedDomain: string | null }>("/agents/inbox-options") });
   const [name, setName] = useState("");
   const [localPart, setLocalPart] = useState("");
   const [domainId, setDomainId] = useState("");
   const [mode, setMode] = useState<AgentInfo["approvalMode"]>("always");
-  const [made, setMade] = useState<{ agent: AgentInfo; secret: string } | null>(null);
+  const [made, setMade] = useState<AgentInfo | null>(null);
   const create = useMutation({
-    mutationFn: () => api.post<{ agent: AgentInfo; apiKey: { secret: string } | null }>("/agents", {
-      name: name.trim(), approvalMode: mode, ...(localPart.trim() ? { localPart: localPart.trim().toLowerCase() } : {}), ...(domainId ? { domainId } : {}),
+    mutationFn: () => api.post<{ agent: AgentInfo }>("/agents", {
+      name: name.trim(), approvalMode: mode, createKey: false, ...(localPart.trim() ? { localPart: localPart.trim().toLowerCase() } : {}), ...(domainId ? { domainId } : {}),
     }),
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["agents"] }); qc.invalidateQueries({ queryKey: ["billing"] }); setMade({ agent: r.agent, secret: r.apiKey?.secret ?? "" }); setName(""); setLocalPart(""); },
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["agents"] }); qc.invalidateQueries({ queryKey: ["billing"] }); setMade(r.agent); setName(""); setLocalPart(""); setDomainId(""); setMode("always"); },
     onError: (e) => { if (!(e instanceof ApiError) || e.code === "plan_limit") showError(e); },
   });
   const close = () => { onClose(); setMade(null); create.reset(); };
-  const domain = domains.data?.find((d) => d.id === domainId) ?? domains.data?.find((d) => d.status === "verified") ?? domains.data?.[0];
+  const domains = options.data?.domains ?? [];
+  const domain = domains.find((d) => d.id === domainId) ?? domains[0];
+  const shared = options.data?.sharedDomain;
+  const addressDomain = domain?.name ?? shared;
+  const canCreate = !!name.trim() && !!addressDomain && !options.isPending && !options.isError;
+  const openAgent = () => { const id = made?.id; close(); if (id) navigate(`/app/agents/${id}`); };
   return (
-    <>
-      <Dialog open={open && !made} onClose={close} title="New agent inbox" description="The agent gets its own address and a key that only works for this inbox."
-        footer={<><Button variant="secondary" onClick={close}>Cancel</Button><Button loading={create.isPending} disabled={!name.trim()} onClick={() => create.mutate()}>Create inbox</Button></>}>
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (name.trim() && !create.isPending) create.mutate(); }}>
+      <Dialog open={open} onClose={close} title={made ? `${made.address} is ready` : "New agent inbox"}
+        description={made ? "No key was created. Open the agent and choose Create key when you’re ready to connect it."
+          : "Create the inbox now. If you want to connect an agent later, create a key separately."}
+        footer={made
+          ? <><Button variant="secondary" onClick={close}>Done</Button><Button onClick={openAgent}>Open agent</Button></>
+          : <><Button variant="secondary" onClick={close}>Cancel</Button><Button loading={create.isPending} disabled={!canCreate} onClick={() => create.mutate()}>Create inbox</Button></>}>
+        {!made && <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (canCreate && !create.isPending) create.mutate(); }}>
           <Field label="Agent name" hint="For example: Invoice bot" error={create.error instanceof ApiError && create.error.code !== "plan_limit" ? create.error.message : undefined}>
             {(p) => <Input {...p} autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />}
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Address" hint={`Leave empty to use the name${domain ? ` @${domain.name}` : ""}`}>
+            <Field label="Address" hint={addressDomain ? (shared ? `Leave empty for an address generated on ${shared}.` : `Leave empty to use the name on ${addressDomain}.`) : undefined}>
               {(p) => <Input {...p} value={localPart} maxLength={64} placeholder="invoices" onChange={(e) => setLocalPart(e.target.value)} />}
             </Field>
-            <Field label="Domain">
-              {(p) => <Select {...p} value={domainId} onChange={(e) => setDomainId(e.target.value)}>
-                <option value="">{domain ? domain.name : "Your first domain"}</option>
-                {domains.data?.filter((d) => d.id !== domain?.id).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            <Field label="Domain" hint={shared ? "Multies hosts this address for you." : undefined}>
+              {(p) => <Select {...p} value={domain?.id ?? ""} disabled={!domains.length || options.isError} onChange={(e) => setDomainId(e.target.value)}>
+                {!domains.length && <option value="">{options.isError ? "Domains unavailable" : options.isPending ? "Loading domains…" : shared ?? "No domain available"}</option>}
+                {domains.map((d) => <option key={d.id} value={d.id}>{d.name}{d.status !== "verified" ? " (not verified)" : ""}</option>)}
               </Select>}
             </Field>
           </div>
+          {options.isError ? <LoadErrorInline onRetry={() => void options.refetch()} /> : !options.isPending && !addressDomain ? <p className="text-sm text-muted">Add a workspace domain to create an agent inbox.</p> : null}
           <Field label="Before it sends" hint="It starts at 100 messages a day and writes only to your own verified domains (or just to you until one is verified). Change any of this later under Guardrails.">
             {(p) => <Select {...p} value={mode} onChange={(e) => setMode(e.target.value as AgentInfo["approvalMode"])}>
               <option value="always">A person approves every message</option>
@@ -128,13 +138,8 @@ function NewAgentDialog({ open, onClose }: { open: boolean; onClose: () => void 
               <option value="never">Send without approval</option>
             </Select>}
           </Field>
-        </form>
+        </form>}
       </Dialog>
-      <Dialog open={!!made} onClose={close} title={made ? `${made.agent.address} is ready` : ""} description="Copy the agent key now. It is shown once and works only for this inbox."
-        footer={<><Button variant="secondary" onClick={() => { const id = made?.agent.id; close(); if (id) navigate(`/app/agents/${id}`); }}>Open agent</Button><Button onClick={close}><IconCheck className="h-4 w-4" />Done</Button></>}>
-        {made && <ConnectSnippets secret={made.secret} agentId={made.agent.id} />}
-      </Dialog>
-    </>
   );
 }
 
@@ -390,7 +395,7 @@ function Keys({ agentId }: { agentId: string }) {
         )) : <p className="text-sm text-muted">No keys. Create one to connect the agent.</p>}
         <Button size="sm" variant="secondary" className="mt-3" loading={create.isPending} onClick={() => create.mutate()}><IconPlus className="h-4 w-4" />Create key</Button>
       </div>
-      <Dialog open={!!secret} onClose={() => setSecret(null)} title="Copy the agent key" description="It is shown once." footer={<Button onClick={() => setSecret(null)}><IconCheck className="h-4 w-4" />Done</Button>}>
+      <Dialog open={!!secret} onClose={() => { setSecret(null); create.reset(); }} title="Copy the agent key" description="It is shown once." footer={<Button onClick={() => { setSecret(null); create.reset(); }}><IconCheck className="h-4 w-4" />Done</Button>}>
         {secret && <ConnectSnippets secret={secret} agentId={agentId} />}
       </Dialog>
     </Card>

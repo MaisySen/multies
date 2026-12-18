@@ -190,7 +190,7 @@ describe("bulk task changes", () => {
     expect((await row(ts[0].id)).priority).toBe("urgent");
 
     // An agent key acts inside its workspace too.
-    const created = (await c.post("/api/agents", { name: "Ops bot", localPart: "ops" })).body;
+    const created = (await c.post("/api/agents", { createKey: true, name: "Ops bot", localPart: "ops" })).body;
     if (created.apiKey?.secret) {
       const ar = await api(created.apiKey.secret, "POST", "/tasks/bulk", { ids: [ts[1].id], patch: { assignee: `agent:${created.agent.id}` } });
       expect(ar.status).toBe(200);

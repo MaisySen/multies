@@ -77,7 +77,7 @@ describe("suite over the REST API", () => {
 
 describe("suite over MCP", () => {
   it("refuses task and doc MCP tools for an agent inbox key, while a tasks+docs workspace key completes them (MPLAT-19)", async () => {
-    const { agent, apiKey } = (await c.post("/api/agents", { name: "Ops bot", localPart: "ops" })).body;
+    const { agent, apiKey } = (await c.post("/api/agents", { createKey: true, name: "Ops bot", localPart: "ops" })).body;
     const created = (await c.post("/api/tasks", { title: "Chase the Bondi invoice", assignee: `agent:${agent.id}`, priority: "high" })).body.task;
     // MPLAT-19: agent inbox key is restricted to mail:read mail:send and gets insufficient_scope on task/doc tools.
     const agentMcp = await connect(apiKey.secret);

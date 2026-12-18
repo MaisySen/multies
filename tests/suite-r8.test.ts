@@ -217,7 +217,7 @@ describe("guests", () => {
 
   it("sends an agent's invite through the approval queue", async () => {
     const p = await project();
-    const { apiKey } = (await c.post("/api/agents", { name: "Client bot", localPart: "clients" })).body;
+    const { apiKey } = (await c.post("/api/agents", { createKey: true, name: "Client bot", localPart: "clients" })).body;
     if (!apiKey) return; // agent inboxes need a verified domain on some plans; covered by the e2e
     const r = await api(apiKey, "POST", `/projects/${p.id}/guests`, { email: "client@example.com" });
     expect([201, 403, 422]).toContain(r.status);

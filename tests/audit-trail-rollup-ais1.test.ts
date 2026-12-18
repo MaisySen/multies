@@ -22,7 +22,7 @@ describe("AIS1: the read rollup and the caller", () => {
       else ctx.dns.records.txt = { ...ctx.dns.records.txt, [r.fqdn]: [r.value] };
     }
     expect((await c.post(`/api/domains/${domainId}/verify`)).body.domain.status).toBe("verified");
-    const made = await c.post("/api/agents", { name: "Reader", localPart: "reader" });
+    const made = await c.post("/api/agents", { createKey: true, name: "Reader", localPart: "reader" });
     expect(made.status).toBe(201);
     const agentId = made.body.agent.id as string;
     const keyA = made.body.apiKey.secret as string;

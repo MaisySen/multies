@@ -269,7 +269,7 @@ describe("PRIV1a route walk: someone else's personal mailbox", () => {
     keys.admin = (await w.admin.c.post("/api/developer/keys", { name: "walk", scope: "full" })).body.secret;
     // PRIV1b: an agent key walks too (an agent on the team mailbox). A member or delegate can't make a key at all
     // (developer keys need an admin), so a read share has no MCP surface to walk.
-    const agent = await w.admin.c.post("/api/agents", { name: "Walk bot", localPart: `walkbot${w.n}`, approvalMode: "never", mailboxIds: [w.boxes.team] });
+    const agent = await w.admin.c.post("/api/agents", { createKey: true, name: "Walk bot", localPart: `walkbot${w.n}`, approvalMode: "never", mailboxIds: [w.boxes.team] });
     expect(agent.status).toBe(201);
     keys.agent = agent.body.apiKey.secret as string;
     // MCP: each key calls every tool with arguments that pass its input schema (PRIV1b, F24: filled by `sample`, with
