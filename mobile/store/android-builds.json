@@ -1,6 +1,14 @@
 {
   "note": "Android bundles are built locally (gradle), so EAS has no record of their runtime. Add a row for every bundle uploaded to Play, with the runtime read from the build (npx expo-updates fingerprint:generate --platform android at the build commit, or the fingerprint in the bundle). scripts/ota-publish.js refuses when Play has a live version code that is missing here. RELEASING.md.",
   "builds": {
+    "21": {
+      "version": "1.13.0",
+      "runtimeVersion": "0011657aa0b6a30a2b3730594a3bdcc0236ec3d8",
+      "channel": "production",
+      "commit": "10480589685bb77d5a3a27c1db01338ad38d0a72",
+      "uploaded": "2026-12-16",
+      "track": "internal"
+    },
     "16": {
       "version": "1.10.0",
       "runtimeVersion": "5c9046a2b2722bcdb48711f629fb4a38c335e78e",

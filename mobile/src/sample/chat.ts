@@ -20,7 +20,7 @@ const PEOPLE: ChatPerson[] = [
 ];
 const member = (userId: string) => {
   const p = PEOPLE.find((x) => x.id === `member:${userId}`)!;
-  return { id: p.id, name: p.name, email: p.email };
+  return { id: p.id, name: p.name, email: p.email ?? "" };
 };
 
 export interface SampleChat {
@@ -232,7 +232,7 @@ export function chatRoute(chat: SampleChat, work: SampleWork, mail: Message[], m
     if (ids.length < 2) throw new ApiError(422, "validation_error", "Pick at least one person.");
     const found = chat.channels.find((x) => x.kind === "dm" && x.members.map((m) => m.id.split(":")[1]).sort().join() === ids.join());
     if (found) return { channel: present(chat, found) };
-    const members = ids.map((id) => { const p = PEOPLE.find((x) => x.id === `member:${id}`); if (!p) throw new ApiError(422, "bad_member", "That person isn't in this workspace."); return { id: p.id, name: p.name, email: p.email }; });
+    const members = ids.map((id) => { const p = PEOPLE.find((x) => x.id === `member:${id}`); if (!p) throw new ApiError(422, "bad_member", "That person isn't in this workspace."); return { id: p.id, name: p.name, email: p.email ?? "" }; });
     const ch = { id: `dm_s${++chat.seq}`, kind: "dm" as const, name: members.filter((m) => m.id !== `member:${ME}`).map((m) => m.name).join(", "), topic: null, private: true, projectId: null, guestAccess: false, archived: false, members, createdAt: now, joined: true };
     chat.channels.push(ch);
     return { channel: present(chat, ch) };

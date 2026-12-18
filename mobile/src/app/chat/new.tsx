@@ -20,7 +20,7 @@ function NewDirectMessage() {
   if (people.error) return <EmptyState icon="alert-circle" title={tr("m.chat.couldn_t_load_your_team")} body={people.error.message} action={<Button label={tr("m.chat.try_again")} variant="secondary" onPress={() => people.refetch()} />} />;
   // A DM is between people, so agents are left out here; mention them in a channel instead.
   const f = filter.trim().toLowerCase();
-  const list = people.data.filter((p) => p.type === "member" && (!f || p.name.toLowerCase().includes(f) || p.email.toLowerCase().includes(f)));
+  const list = people.data.filter((p) => p.type === "member" && !p.isAgent && !p.paused && (!f || (p.name ?? "").toLowerCase().includes(f) || (p.email ?? "").toLowerCase().includes(f)));
   const toggle = (id: string) => setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
   const go = () => start.mutate(picked.map((id) => id.replace(/^member:/, "")), {
     onSuccess: ({ channel }) => router.replace({ pathname: "/chat/[id]", params: { id: channel.id } }),

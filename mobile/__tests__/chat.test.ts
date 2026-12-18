@@ -41,9 +41,17 @@ describe("chat markup", () => {
     expect(mentionQuery("@")).toBe("");
     expect(mentionQuery("me@example")).toBeNull();
     expect(insertMention("hey @jo", "Josh Tran")).toBe("hey @Josh Tran ");
-    const people = [{ id: "member:u1", type: "member" as const, name: "Josh Tran", email: "josh@x.au" }, { id: "member:u2", type: "member" as const, name: "Priya Shah", email: "p@x.au" }];
+    const people = [
+      { id: "member:u1", type: "member" as const, name: "Josh Tran", email: "josh@x.au" },
+      { id: "member:u2", type: "member" as const, name: "Priya Shah", email: "p@x.au" },
+      { id: "agent:a1", type: "agent" as const, name: "Maisy", email: null, isAgent: true },
+      { id: "member:u3", type: "member" as const, name: "AI Helper", email: null, isAgent: true },
+      { id: "agent:a2", type: "agent" as const, name: "Paused Bot", email: null, isAgent: true, paused: true },
+    ];
     expect(filterPeople(people, "tr").map((p) => p.name)).toEqual(["Josh Tran"]);
-    expect(filterPeople(people, "")).toHaveLength(2);
+    expect(filterPeople(people, "mai").map((p) => p.name)).toEqual(["Maisy"]);
+    expect(filterPeople(people, "p").map((p) => p.name)).toEqual(["Priya Shah"]);
+    expect(filterPeople(people, "")).toHaveLength(4);
   });
 
   it("lists channels by name, then DMs newest first, without archived ones", () => {
