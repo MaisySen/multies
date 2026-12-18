@@ -20,7 +20,7 @@ import type { SuiteActor } from "./suite/common";
 import { createTask, updateTask } from "./suite/tasks";
 import { DEAL_STAGES, updateDeal, type DealStage } from "./suite/contacts";
 import { createDoc } from "./suite/docs";
-import { openableR98, retrieveR98, retrieveRefsR98, type RetrievedR98, type SourceRef } from "./search-r98";
+import { ASK_SOURCE_TYPES, openableR98, retrieveR98, retrieveRefsR98, type RetrievedR98, type SourceRef } from "./search-r98";
 import { parseStructuredTaskQuery, retrieveStructuredTasks } from "./ask-task-filter";
 import type { SearchType, SearchViewer } from "./search";
 import { aiAllowed, assertAiAllowed } from "./ai-trust-td1";
@@ -201,7 +201,7 @@ export interface MessageOut {
   coverage?: AskCoverage | null;
   about?: { type: SearchType; id: string; title: string; url: string } | null;
   routing?: WorkspaceRoutingMeta | null;
-  mode?: "local" | "message";
+  mode?: "local" | "message" | "selected";
   toolTraces?: ToolTraceEntry[];
 }
 
@@ -291,7 +291,7 @@ export async function present(deps: Deps, actor: SuiteActor, rows: MsgRow[]): Pr
     });
     const proposals = lost ? [] : proposalsByMessage.get(r.id) ?? [];
     const meta = parseJson<{
-      mode?: "local" | "message"; coverage?: AskCoverage; about?: boolean; filter?: string | null;
+      mode?: "local" | "message" | "selected"; coverage?: AskCoverage; about?: boolean; filter?: string | null;
       routing?: WorkspaceRoutingMeta | null; toolTraces?: ToolTraceEntry[];
     }>(r.meta ?? "", {});
     const out: MessageOut = {
@@ -350,15 +350,47 @@ async function loadWorkspaceAndPersonalMemory(deps: Deps, orgId: string, userId:
   return composeMemoryContext(deps, orgId, userId, 6_000);
 }
 
+const SELECTION_MAX = 6;
+
+/** Search is local. Only metadata leaves this endpoint. On submission, re-read
+ * every record by id with the current viewer's access and AI withholding rules. */
+export async function pickAskRecords(deps: Deps, actor: SuiteActor, raw: unknown) {
+  assertPerson(actor);
+  if (await excluded(deps, actor.orgId)) throw new HttpError(403, "ask_unavailable", EXCLUDED_MESSAGE);
+  await assertAiAllowed(deps, actor.orgId);
+  const q = typeof raw === "string" ? raw.trim().slice(0, 200) : "";
+  if (q.length < 3) return { items: [] };
+  const found = await retrieveR98(deps, { kind: "actor", actor }, q, { limit: 12, forAi: true });
+  return { items: found.map(({ type, id, title, subtitle }) => ({
+    type, id, title: scrubSensitiveEgress(title), subtitle: scrubSensitiveEgress(subtitle ?? ""),
+  })) };
+}
+
+async function selectedRecords(deps: Deps, v: SearchViewer, raw: unknown) {
+  const invalid = () => new HttpError(422, "invalid_selection", "Choose between one and six different records.");
+  if (!Array.isArray(raw) || !raw.length || raw.length > SELECTION_MAX) throw invalid();
+  const refs = raw.map((item): SourceRef => {
+    if (!item || typeof item.type !== "string" || !ASK_SOURCE_TYPES.includes(item.type)
+      || typeof item.id !== "string" || !item.id.trim() || item.id.length > 200) throw invalid();
+    return { type: item.type, id: item.id };
+  });
+  if (new Set(refs.map((r) => r.type + ":" + r.id)).size !== refs.length) throw invalid();
+  const found = await retrieveRefsR98(deps, v, refs);
+  if (refs.some((r, i) => found[i]?.type !== r.type || found[i]?.id !== r.id)) {
+    throw new HttpError(404, "selection_unavailable", "A selected record is no longer available. Review your selection before sending.");
+  }
+  return found;
+}
+
 export async function askQuestion(
   deps: Deps,
   actor: SuiteActor,
-  input: { question?: unknown; mode?: unknown; threadId?: unknown; about?: unknown; skillId?: unknown; stream?: unknown; memoryConsent?: unknown },
+  input: { question?: unknown; mode?: unknown; records?: unknown; threadId?: unknown; about?: unknown; skillId?: unknown; stream?: unknown; memoryConsent?: unknown },
   onEvent?: (ev: AgentLoopStreamEvent) => void,
 ): Promise<AskResult> {
   const userId = assertPerson(actor);
   const raw = String(input.question ?? "").trim();
-  const question = input.mode === "message" ? raw : raw.replace(/\s+/g, " ");
+  const question = input.mode === "message" || input.mode === "selected" ? raw : raw.replace(/\s+/g, " ");
   if (question.length < 3) throw new HttpError(422, "validation_failed", "Type a question of at least 3 characters.");
   if (question.length > ASK_QUESTION_MAX) throw new HttpError(422, "validation_failed", `Keep the question under ${ASK_QUESTION_MAX} characters.`);
   if (await excluded(deps, actor.orgId)) throw new HttpError(403, "ask_unavailable", EXCLUDED_MESSAGE);
@@ -370,13 +402,17 @@ export async function askQuestion(
   const memoryConsent = thread ? thread.memory_consent !== 0 : (typeof input.memoryConsent === "boolean" ? input.memoryConsent : true);
   const resolvedSkillId = typeof input.skillId === "string" && input.skillId ? input.skillId : thread?.skill_id ?? null;
 
-  if (input.mode !== undefined && (typeof input.mode !== "string" || !["local", "message", "workspace"].includes(input.mode))) {
+  if (input.mode !== undefined && (typeof input.mode !== "string" || !["local", "message", "workspace", "selected"].includes(input.mode))) {
     throw new HttpError(422, "validation_failed", "Choose a supported answer mode.");
   }
   const messageOnly = input.mode === "message";
-  const direct = messageOnly || (input.mode !== "local" && (resolvedSkillId || input.about)) ? null : localTaskQuery(question);
+  const selectedOnly = input.mode === "selected";
+  if ((input.records !== undefined && !selectedOnly) || (selectedOnly && (input.about || input.skillId))) {
+    throw new HttpError(422, "invalid_selection", "Use selected records on their own.");
+  }
+  const direct = messageOnly || selectedOnly || (input.mode !== "local" && (resolvedSkillId || input.about)) ? null : localTaskQuery(question);
   const local = input.mode === "local" || !!direct;
-  const isolated = local || messageOnly;
+  const isolated = local || messageOnly || selectedOnly;
   let skill: { id: string; name: string; body: string; allowedTools: string[] } | null = null;
   if (resolvedSkillId && !isolated) {
     const [ins] = await deps.db.all<{ id: string; name: string; body: string; allowed_tools: string | null }>(
@@ -388,6 +424,7 @@ export async function askQuestion(
   }
 
   const v: SearchViewer = { kind: "actor", actor };
+  const selected = selectedOnly ? await selectedRecords(deps, v, input.records) : [];
   const { history, previous } = thread && memoryConsent && !isolated
     ? await loadMultiTurnHistory(deps, v, thread.id)
     : { history: [], previous: undefined };
@@ -399,7 +436,7 @@ export async function askQuestion(
   const about = !isolated && td1 && input.about ? await resolveAbout(deps, actor, input.about) : null;
 
   const byok = local ? null : await keyFor(deps, actor.orgId);
-  const useAgenticMode = !local && (messageOnly || !!byok || (!!deps.ai && !deps.askAi));
+  const useAgenticMode = !local && (messageOnly || selectedOnly || !!byok || (!!deps.ai && !deps.askAi));
 
   const t = now(deps);
   const tid = thread?.id ?? newId();
@@ -472,9 +509,9 @@ export async function askQuestion(
   } else {
     // Full Workspace Agent mode: BYOK-first or Workers AI STRONG_CHAT_MODEL multi-step tool loop.
     const [got, memoryNotes] = await Promise.all([
-      messageOnly ? { sources: [], coverage: { matched: 0, read: 0, trimmed: 0, meaning: "words" as const, about: false } }
+      isolated ? { sources: selected, coverage: { matched: selected.length, read: selected.length, trimmed: 0, meaning: "words" as const, about: false } }
         : td1 ? retrieveTd1(deps, v, actor.orgId, question, about, carried) : retrieveForWithFilter(deps, v, question, carried).then((r) => ({ sources: r.sources, coverage: { matched: r.sources.length, read: r.sources.length, trimmed: 0, meaning: "words" as const, about: !!about, filter: r.filterLabel } })),
-      messageOnly || !memoryConsent ? Promise.resolve([]) : loadWorkspaceAndPersonalMemory(deps, actor.orgId, userId),
+      isolated || !memoryConsent ? Promise.resolve([]) : loadWorkspaceAndPersonalMemory(deps, actor.orgId, userId),
     ]);
 
     const preCtx: ToolContext = {
@@ -491,18 +528,18 @@ export async function askQuestion(
 
     try {
       const result = await runWorkspaceAgent({
-        deps, actor, messageOnly,
+        deps, actor, messageOnly, selectedOnly,
         question: about ? `(Focus on ${about.title}) ${question}` : question,
         history,
         preRetrievedBlocks: preBlocks,
         preCollectedSources: preCtx.collectedSources,
         memoryNotes,
         skill,
-        allowedTools: skill?.allowedTools ?? ["read", "propose"],
+        allowedTools: isolated ? [] : skill?.allowedTools ?? ["read", "propose"],
         agentIdentity: skill ? `skill:${skill.id}` : "workspace_ai",
         threadId: tid,
         messageId: mid,
-        routerOpts: { meter: "ask", allowAskAiHook: messageOnly && !!deps.askAi && !deps.ai },
+        routerOpts: { meter: "ask", allowAskAiHook: isolated && !!deps.askAi && !deps.ai },
         // Only expose the completed answer, sources and cards after the
         // final access check in present(). Tool progress is safe to stream.
         onEvent: onEvent ? (event) => {
@@ -552,7 +589,7 @@ export async function askQuestion(
 
   const meta = JSON.stringify({
     ...(isolated || !memoryConsent ? { isolated: true } : {}),
-    ...(isolated ? { mode: local ? "local" : "message" } : {}),
+    ...(isolated ? { mode: local ? "local" : selectedOnly ? "selected" : "message" } : {}),
     ...(coverageMeta ? { coverage: coverageMeta, about: !!about } : filterLabel ? { filter: filterLabel } : {}),
     ...(routingMeta ? { routing: routingMeta } : {}),
     ...(toolTraces.length ? { toolTraces } : {}),
@@ -757,6 +794,7 @@ export async function askState(deps: Deps, actor: SuiteActor) {
   const routing = await workspaceAiRoutingStatus(deps, actor.orgId);
   return {
     available: routing.allowed,
+    selectionMax: SELECTION_MAX,
     lookupOnly: !routing.source && !deps.askAi && !deps.ai,
     routing,
     usage: await askUsage(deps, actor.orgId),

@@ -50,7 +50,7 @@ export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
     onError: (e) => toast.error(errorMessage(e)),
   });
   const [text, setText] = useState("");
-  const [scope, setScope] = useState<"workspace" | "personal">(s.isAdmin ? "workspace" : "personal");
+  const [scope, setScope] = useState<"workspace" | "personal">("personal");
   const [filterScope, setFilterScope] = useState<"all" | "workspace" | "personal">("all");
   const [expiresAt, setExpiresAt] = useState("");
   const minExpiryDate = localToday();
@@ -59,6 +59,35 @@ export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
   const refresh = async () => {
     await Promise.all(["memory", "memory-rollups"].map((key) => qc.invalidateQueries({ queryKey: ["team-ai", key] })));
   };
+
+  const downloadNotes = useMutation({
+    mutationFn: async () => {
+      // Re-check access and expiry at click time. Never export the cached list or rollups.
+      const { memory } = await api.get<{ memory: MemoryEntry[] }>("/team-ai/memory");
+      const now = Date.now();
+      const notes = memory
+        .filter((m) => m.scope === "personal" && m.mine && m.status === "active"
+          && (!m.expiresAt || Date.parse(m.expiresAt) > now))
+        .map(({ text, createdAt, updatedAt, expiresAt }) => ({
+          text, createdAt, updatedAt, expiresAt: expiresAt ?? null,
+        }));
+      if (!notes.length) {
+        toast.info("You have no active personal notes to download.");
+        return;
+      }
+      const blob = new Blob([JSON.stringify({ version: 1, notes }, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "maisy-personal-memory.json";
+      document.body.append(link);
+      try { link.click(); } finally {
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
 
   const add = useMutation({
     mutationFn: () => {
@@ -71,6 +100,7 @@ export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
     },
     onSuccess: async (m) => {
       setText("");
+      setScope("personal");
       setExpiresAt("");
       document.querySelector<HTMLElement>("[data-testid='memory-input']")?.focus();
       await refresh();
@@ -115,7 +145,7 @@ export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
         >
           <Field
             label={scope === "personal" ? "Personal memory (visible only to you)" : s.isAdmin ? "Workspace memory note" : "Suggest a workspace memory note"}
-            hint="Short facts Workspace AI keeps in mind during answers and routines."
+            hint={scope === "personal" ? "Maisy can use this note in your workspace chats when memory is on." : "Active notes can guide answers and routines for your team."}
           >
             {(x) => (
               <Textarea
@@ -125,7 +155,7 @@ export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
                 maxLength={TEAMAI_CAPS.memoryChars}
                 rows={2}
                 data-testid="memory-input"
-                placeholder="Release freezes happen every Thursday at 17:00 AEST."
+                placeholder={scope === "personal" ? "Start my updates with the next decision." : "Release freezes happen every Thursday at 17:00 AEST."}
               />
             )}
           </Field>
@@ -156,6 +186,12 @@ export function WorkspaceAiMemoryTab({ s }: { s: TeamAiState }) {
             {f === "all" ? "All memory" : f === "workspace" ? "Workspace" : "Personal"}
           </Button>
         ))}
+        <Button
+          type="button" size="sm" variant="ghost" className="ml-auto max-sm:min-h-11"
+          loading={downloadNotes.isPending} onClick={() => downloadNotes.mutate()} data-testid="download-memory"
+        >
+          Download my personal notes
+        </Button>
       </div>
 
       <Card className="p-4" data-testid="memory-rollups-card">

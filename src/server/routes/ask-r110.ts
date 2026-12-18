@@ -8,7 +8,7 @@ import type { AppEnv } from "../context";
 import { requireAuth } from "../middleware";
 import { HttpError } from "../lib/errors";
 import {
-  askQuestion, askState, decideCard, deletePrompt, deleteThread, getThread, listPrompts, listThreads,
+  askQuestion, askState, pickAskRecords, decideCard, deletePrompt, deleteThread, getThread, listPrompts, listThreads,
   savePrompt, saveToDoc, updateThreadSettings,
 } from "../services/ask-r110";
 import { decideProposal } from "../services/ai/tools/apply-proposal";
@@ -27,6 +27,7 @@ export function askRoutes() {
       if (!flagOnNow(c, "askTd1")) throw new HttpError(404, "not_found", "Page not found.");
       return c.json(await meaningSearch(c.var.deps, c.var.auth, c.req.query("q")));
     })
+    .post("/records", async (c) => c.json(await pickAskRecords(c.var.deps, c.var.auth, (await body(c)).query)))
     .post("/", async (c) => c.json(await askQuestion(c.var.deps, c.var.auth, await body(c))))
     .post("/stream", async (c) => {
       const input = await body(c);

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
 // Use normal members, a real project and the same streaming endpoint as the app.
 for (const width of [1280, 390]) {
@@ -68,6 +69,9 @@ for (const width of [1280, 390]) {
     });
     if (before.lookupOnly) {
       await expect(textOnly).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Selected records", exact: true }),
+      ).toHaveCount(0);
       await expect(lookup).toHaveAttribute("aria-pressed", "true");
     } else {
       await textOnly.click();
@@ -81,6 +85,47 @@ for (const width of [1280, 390]) {
       await expect(result.last()).toContainText("Text only");
       await expect(result.last().getByTestId("ask-source")).toHaveCount(0);
       await expect(result.last().getByTestId("ask-proposals")).toHaveCount(0);
+      await page
+        .getByRole("button", { name: "Selected records", exact: true })
+        .click();
+      const dialog = page.getByRole("dialog", { name: "Choose records" });
+      const search = dialog.getByRole("searchbox", { name: "Find records" });
+      for (const title of ["Label boxes", "Pack apples"]) {
+        await search.fill(title);
+        await search.press("Enter");
+        await dialog.getByRole("checkbox", { name: new RegExp(title) }).check();
+      }
+      await expect(dialog.getByTestId("accept-records")).toContainText(
+        "Use 2 records",
+      );
+      if (process.env.SHOTS_DIR)
+        await page.screenshot({
+          path: process.env.SHOTS_DIR + "/picker-" + width + ".png",
+        });
+      await dialog.getByTestId("accept-records").click();
+      await expect(page.getByTestId("pick-records")).toContainText(
+        "Label boxes",
+      );
+      await box.fill("Compare these records.");
+      await page.getByTestId("ask-submit").click();
+      await expect(result).toHaveCount(3);
+      await expect(result.last()).toContainText("Records sent to the model");
+      await expect(result.last().getByTestId("ask-source")).toHaveCount(2);
+      await expect(result.last().getByTestId("ask-proposals")).toHaveCount(0);
+      await expect(page.getByTestId("pick-records")).toHaveText(
+        "Choose records",
+      );
+      await page.getByTestId("pick-records").click();
+      await expect(dialog.getByTestId("accept-records")).toBeDisabled();
+      await dialog.getByRole("button", { name: "Select all 2" }).click();
+      await expect(dialog.getByTestId("accept-records")).toContainText("Use 2 records");
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await box.fill("Try again");
+      await expect(page.getByTestId("ask-submit")).toBeDisabled();
+      await expect(page.getByTestId("chat-memory-consent")).toHaveCount(0);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
     }
     const link = result
       .first()
@@ -93,5 +138,40 @@ for (const width of [1280, 390]) {
     await expect(
       page.getByText("Label boxes", { exact: true }).first(),
     ).toBeVisible();
+
+    await page.goto("/app/ai?tab=memory");
+    const scope = page.getByLabel("Memory scope");
+    await expect(scope).toHaveValue("personal");
+    const note = page.getByTestId("memory-input");
+    const save = page.getByTestId("memory-add");
+    const list = page.getByTestId("memory-list");
+    await scope.selectOption("workspace");
+    await note.fill("The team reviews releases on Fridays.");
+    await save.click();
+    await expect(list).toContainText("The team reviews releases");
+    await expect(scope).toHaveValue("personal");
+    const text = "Keep my briefings to three lines.";
+    await note.fill(text);
+    await save.click();
+    await expect(list).toContainText(text);
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByTestId("download-memory").click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("maisy-personal-memory.json");
+    expect(JSON.parse(await readFile(await download.path(), "utf8"))).toEqual({
+      version: 1,
+      notes: [
+        {
+          text,
+          createdAt: expect.any(String),
+          updatedAt: expect.any(String),
+          expiresAt: null,
+        },
+      ],
+    });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
   });
 }

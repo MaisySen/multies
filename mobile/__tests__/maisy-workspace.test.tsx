@@ -17,12 +17,13 @@ jest.mock("@/lib/session", () => ({
   useSession: () => ({ mode: "live", me: { organization: { id: "test" } }, transport: mockTransport }),
 }));
 
-async function setup() {
+async function setup(withLookup = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const thread = { id: "thread", title: "Workshop" };
   const rows: Record<string, unknown> = {
     "/ask/state": {
       available: true,
+      selectionMax: 6,
       routing: { source: "built_in" },
       usage: { used: 3, left: 12, cap: 15, reached: false },
     },
@@ -54,13 +55,22 @@ async function setup() {
             },
           ],
         },
+        ...(withLookup ? [{
+          id: "lookup", mode: "local", question: "Find Blueberry", status: "answered", answer: "One match",
+          sources: [{ n: 1, type: "tasks", id: "task2", title: "Blueberry delivery", url: "/app/tasks?task=task2" }],
+          cards: [],
+        }] : []),
       ],
     },
   };
   mockTransport.request
     .mockReset()
     .mockImplementation(async (method: string, path: string) =>
-      method === "GET" ? rows[path] : { thread, message: { status: "answered" } },
+      method === "GET"
+        ? rows[path]
+        : path === "/ask/records"
+          ? { items: [{ type: "tasks", id: "task1", title: "Blueberry shipment", subtitle: "Orchard" }] }
+          : { thread, message: { status: "answered" } },
     );
   await render(
     <QueryClientProvider client={client}>
@@ -86,6 +96,45 @@ test("renders the server quota and object receipt, and asks before a high-impact
   });
   await waitFor(() =>
     expect(mockTransport.request).toHaveBeenCalledWith("POST", "/ask/proposals/pending/apply", { confirmed: true }),
+  );
+});
+
+test("sends only selected record references and clears them after one turn", async () => {
+  await setup();
+  await fireEvent.press(screen.getByTestId("ask-mode-selected"));
+  await fireEvent.changeText(await screen.findByTestId("ask-record-search"), "Blueberry");
+  await fireEvent.press(screen.getByTestId("ask-record-find"));
+  await fireEvent.press(await screen.findByTestId("ask-record-tasks:task1"));
+  await fireEvent.press(screen.getByTestId("ask-record-accept"));
+  await fireEvent.changeText(screen.getByTestId("ask-input"), "When is this due?");
+  await fireEvent.press(screen.getByTestId("ask-send"));
+  await waitFor(() =>
+    expect(mockTransport.request).toHaveBeenCalledWith("POST", "/ask", {
+      mode: "selected",
+      question: "When is this due?",
+      threadId: "thread",
+      records: [{ type: "tasks", id: "task1" }],
+    }),
+  );
+  await screen.findByText("Choose records");
+  expect(mockTransport.request.mock.calls.filter((c) => c[1] === "/ask")).toHaveLength(1);
+});
+
+test("reuses a lookup only on request and never auto-sends it", async () => {
+  await setup(true);
+  await fireEvent.press(screen.getByTestId("ask-mode-selected"));
+  const option = await screen.findByTestId("ask-record-tasks:task2");
+  expect(option.props.accessibilityState.checked).toBe(false);
+  await fireEvent.press(screen.getByTestId("ask-record-reuse"));
+  await fireEvent.press(screen.getByTestId("ask-record-accept"));
+  expect(mockTransport.request.mock.calls.some((c) => c[0] === "POST")).toBe(false);
+  await fireEvent.changeText(screen.getByTestId("ask-input"), "What is the status?");
+  await fireEvent.press(screen.getByTestId("ask-send"));
+  await waitFor(() =>
+    expect(mockTransport.request).toHaveBeenCalledWith("POST", "/ask", {
+      mode: "selected", question: "What is the status?", threadId: "thread",
+      records: [{ type: "tasks", id: "task2" }],
+    }),
   );
 });
 

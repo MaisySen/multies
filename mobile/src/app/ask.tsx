@@ -16,7 +16,8 @@ import { tr } from "@/i18n";
 import { tick } from "@/lib/haptics";
 import { openWeb } from "@/lib/web-open";
 import { colors, font, radius, space } from "@/theme";
-import { askSourceNativeRoute, cleanQuestion, proposalStatusLabel, type AskMessage, type AskMode } from "@/lib/mpar4";
+import { askSourceNativeRoute, cleanQuestion, proposalStatusLabel, type AskMessage, type AskMode, type AskRecord } from "@/lib/mpar4";
+import { AskRecordPicker } from "@/components/ask-record-picker";
 import { useAskActions, useAskState, useAskThread, useAskThreads } from "@/lib/mpar4-queries";
 
 export default function AskScreen() {
@@ -27,6 +28,8 @@ export default function AskScreen() {
   const threads = useAskThreads();
   const [threadId, setThreadId] = useState<string | null>(null);
   const [freshChat, setFreshChat] = useState(false);
+  const [records, setRecords] = useState<AskRecord[]>([]);
+  const [picking, setPicking] = useState(false);
   const [selectedMode, setMode] = useState<AskMode>("workspace");
   const mode = state.data?.lookupOnly ? "local" : selectedMode;
   const [question, setQuestion] = useState("");
@@ -45,6 +48,7 @@ export default function AskScreen() {
         <Pressable
           onPress={() => {
             tick();
+            setRecords([]);
             setFreshChat(true);
             setThreadId(null);
             setStatusNotice(null);
@@ -104,8 +108,9 @@ export default function AskScreen() {
   const cap = s.usage?.cap ?? s.usage?.limit;
   const left = s.usage?.left ?? s.usage?.remaining;
   const blocked = mode !== "local" && s.routing?.source !== "own_key" && !!s.usage?.reached;
+  const missing = mode === "selected" && (!s.selectionMax || !records.length);
   const send = async (textOverride?: string) => {
-    if (actions.ask.isPending || offline || blocked) return;
+    if (actions.ask.isPending || offline || blocked || missing) return;
     const res = cleanQuestion(textOverride ?? question);
     if (!res.ok) {
       setFormError(res.error);
@@ -116,13 +121,17 @@ export default function AskScreen() {
     setOptimisticQuestion(res.text);
     if (!textOverride) setQuestion("");
     try {
-      const reply = await actions.ask.mutateAsync({ question: res.text, threadId: activeThreadId, mode });
+      const reply = await actions.ask.mutateAsync({
+        question: res.text, threadId: activeThreadId, mode,
+        ...(mode === "selected" ? { records: records.map(({type,id}) => ({type,id})) } : {}),
+      });
       if (reply.message?.status === "limit" || !reply.thread.id) {
         setFormError(reply.message?.answer || "Daily limit reached. Try Local lookup.");
         setQuestion(res.text);
         return;
       }
       setFreshChat(false);
+      setRecords([]);
       setThreadId(reply.thread.id);
     } catch (e) {
       setFormError(e instanceof Error ? e.message : "Could not send question.");
@@ -139,8 +148,9 @@ export default function AskScreen() {
   };
 
   const messages: AskMessage[] = activeThread.data?.messages ?? [];
+  const previous = messages[messages.length - 1];
   const modeOptions = [
-    ["workspace", "Workspace"], ["local", "Local lookup"], ["message", "Text only"],
+    ["workspace", "Workspace"], ["local", "Local lookup"], ["selected", "Selected records"], ["message", "Text only"],
   ] as const;
   const prompts = [...(s.prompts?.builtIn ?? []), ...(s.prompts?.mine ?? [])].slice(0, 6);
 
@@ -167,6 +177,7 @@ export default function AskScreen() {
                   onPress={() => {
                     tick();
                     setFreshChat(false);
+                    setRecords([]);
                     setThreadId(t.id);
                   }}
                   testID={`ask-thread-${t.id}`}
@@ -207,16 +218,16 @@ export default function AskScreen() {
             <View style={st.questionBubble}>
               <Text style={[font.headline, { color: colors.brandHover }]}>{m.question}</Text>
             </View>
-            {m.mode && <Text style={font.tiny}>{m.mode === "local" ? "Local lookup · No model" : "Text only"}</Text>}
+            {m.mode && <Text style={font.tiny}>{m.mode === "local" ? "Local lookup · No model" : m.mode === "selected" ? "Selected records" : "Text only"}</Text>}
             <Text style={font.body} testID={`ask-answer-${m.id}`}>
               {m.answer}
             </Text>
 
-            {m.sources.some(s => s.cited !== false) ? (
+            {m.sources.some(src => m.mode === "selected" || src.cited !== false) ? (
               <View style={st.sourcesWrap}>
-                {m.sources.filter(s => s.cited !== false).map((src) => (
+                {m.sources.filter(src => m.mode === "selected" || src.cited !== false).map((src) => (
                   <Pressable key={`${src.type}_${src.id}`} onPress={() => openSource(src.url)} style={st.sourceChip} testID={`ask-source-${src.id}`}>
-                    <Text style={[font.tiny, { color: colors.brand, fontWeight: "600" }]}>{`[${src.n}] ${src.title}`}</Text>
+                    <Text style={[font.tiny, { color: colors.brand, fontWeight: "600" }]}>{`[${src.n}] ${src.title}${m.mode === "selected" ? src.cited ? " · Cited" : " · Uncited" : ""}`}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -368,25 +379,36 @@ export default function AskScreen() {
 
       <View style={[st.composer, { paddingBottom: Math.max(space.md, insets.bottom) }]}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-          {modeOptions.filter(([id]) => !s.lookupOnly || id === "local").map(([id, label]) => (
+          {modeOptions.filter(([id]) => (!s.lookupOnly || id === "local") && (id !== "selected" || !!s.selectionMax)).map(([id, label]) => (
             <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: mode === id }}
               testID={`ask-mode-${id}`} disabled={actions.ask.isPending}
               style={[st.chip, { minHeight: 44, justifyContent: "center" }, mode === id && st.chipActive]}
-              onPress={() => { setMode(id); setFormError(null); }}>
+              onPress={() => { if (id !== mode) setRecords([]); setMode(id); setFormError(null); if (id === "selected") setPicking(true); }}>
               <Text style={[st.chipText, mode === id && { color: colors.brand }]}>{label}</Text>
             </Pressable>
           ))}
         </View>
+        {mode === "selected" && !!s.selectionMax && <>
+          <Pressable accessibilityRole="button" testID="ask-record-edit" disabled={actions.ask.isPending}
+            style={{ minHeight: 44, justifyContent: "center" }} onPress={() => setPicking(true)}>
+            <Text style={{ color: colors.brand }} numberOfLines={1}>{records.length ? `Edit (${records.length}) · ${records.map(r => r.title).join(", ")}` : "Choose records"}</Text>
+          </Pressable>
+          {picking && <AskRecordPicker initial={records} limit={s.selectionMax} close={() => setPicking(false)}
+            recent={previous?.status !== "restricted" && (previous?.mode === "local" || previous?.mode === "selected")
+              ? previous.sources : undefined}
+            save={items=>{setRecords(items);setPicking(false);}}/>}
+        </>}
         {blocked && <Text style={font.small}>Daily limit reached. Local lookup is still available.</Text>}
         {mode !== "workspace" && <Text style={font.tiny}>{mode === "local"
           ? "Search Multies without a model. Results stay in history."
+          : mode === "selected" ? "Only the selected excerpts and this message. Clears after sending."
           : "Only this message goes to the model. Saved in history."}</Text>}
         {formError ? <Text style={{ color: colors.bad, fontSize: 13 }}>{formError}</Text> : null}
         <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
           <TextInput
             value={question}
             onChangeText={setQuestion}
-            placeholder={mode === "local" ? "Try My overdue tasks" : mode === "message" ? "Paste text and instructions" : tr("m.mpar4.ask_placeholder")}
+            placeholder={mode === "local" ? "Try My overdue tasks" : mode === "selected" ? "Ask about these records" : mode === "message" ? "Paste text and instructions" : tr("m.mpar4.ask_placeholder")}
             placeholderTextColor={colors.subtle}
             accessibilityLabel={tr("m.mpar4.ask_placeholder")}
             style={st.input}
@@ -398,7 +420,7 @@ export default function AskScreen() {
             label={tr("m.mpar4.ask_send")}
             onPress={() => void send()}
             loading={actions.ask.isPending}
-            disabled={offline || blocked}
+            disabled={offline || blocked || missing}
             testID="ask-send"
             style={{ minHeight: 44, paddingHorizontal: space.md }}
           />

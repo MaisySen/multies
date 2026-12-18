@@ -6,7 +6,8 @@
 
 // ---------------------------------------------------------------- Ask Workspace AI
 
-export type AskMode = "workspace" | "local" | "message";
+export type AskMode = "workspace" | "local" | "message" | "selected";
+export type AskRecord = { type: string; id: string; title: string; subtitle?: string };
 
 export interface AskPrompt {
   id: string;
@@ -81,6 +82,7 @@ export interface AskThreadSummary {
 export interface AskState {
   available: boolean;
   lookupOnly?: boolean;
+  selectionMax?: number;
   reason?: string;
   aiOff?: boolean;
   canEnable?: boolean;

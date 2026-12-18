@@ -114,10 +114,11 @@ export function useAskActions() {
   };
   return {
     ask: useMutation({
-      mutationFn: (b: { mode?: AskMode; question: string; threadId?: string | null; skillId?: string | null }) =>
+      mutationFn: (b: { mode?: AskMode; records?: {type: string; id: string}[]; question: string; threadId?: string | null; skillId?: string | null }) =>
         transport.request<{ thread: AskThreadSummary; message: AskMessage; usage?: AskState["usage"] }>("POST", "/ask", {
           question: b.question,
           ...(b.mode ? { mode: b.mode } : {}),
+          ...(b.mode === "selected" ? { records: b.records } : {}),
           ...(b.threadId ? { threadId: b.threadId } : {}),
           ...(b.skillId ? { skillId: b.skillId } : {}),
         }),

@@ -6,6 +6,7 @@
  * - Audited Action Preview Cards (ai_action_proposals) with diff view, Triage badge, High-impact confirm, and Receipt
  */
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useMaisyRecords } from "@/web/components/maisy-records";
 import { MaisyScope, type MaisyMode } from "@/web/components/maisy-scope";
 import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -306,13 +307,13 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
   });
 
   const local = m.mode === "local";
-  const listed = m.sources.filter((s) => s.cited);
+  const listed = m.mode === "selected" ? m.sources : m.sources.filter((s) => s.cited);
   const proposals = m.proposals ?? [];
   const traces = m.toolTraces ?? [];
 
   return (
     <Card className="space-y-3 p-4 sm:p-5" data-testid="ask-answer" data-status={m.status}>
-      {m.mode && <Badge tone="neutral">{m.mode === "local" ? "Local lookup · No model" : "Text only"}</Badge>}
+      {m.mode && <Badge tone="neutral">{m.mode === "local" ? "Local lookup · No model" : m.mode === "selected" ? "Selected records" : "Text only"}</Badge>}
       {m.routing && (
         <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-subtle">
           <Badge tone={m.routing.source === "own_key" ? "brand" : "neutral"}>
@@ -366,7 +367,7 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
 
       {(m.status === "answered" || m.status === "partial") && listed.length > 0 && (
         <div>
-          <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{m.mode === "local" ? "Matching records" : "Cited sources"}</h2>
+          <h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{m.mode === "local" ? "Matching records" : m.mode === "selected" ? "Records sent to the model" : "Cited sources"}</h2>
           {listed.some((s) => s.flagged) && (
             <p role="note" data-testid="ask-injection-warning" className="mt-1.5 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-[12.5px] text-fg">
               One or more retrieved items contained instruction text. They were fenced and treated strictly as data.
@@ -382,6 +383,7 @@ function MessageCard({ m, onSaved }: { m: WorkspaceAskMessage; onSaved: (docId: 
                     <span className="block truncate">{s.title}</span>
                     {local && s.subtitle && <span className="block truncate text-xs font-normal text-muted">{s.subtitle}</span>}
                   </span>
+                  {m.mode === "selected" && <Badge tone={s.cited ? "brand" : "neutral"}>{s.cited ? "Cited" : "Uncited"}</Badge>}
                   {s.isImported && <Badge tone="neutral">{s.sourceSystem || "Imported"}</Badge>}
                   {s.at && <span className="hidden text-[11.5px] text-subtle sm:inline">{formatWhen(s.at)}</span>}
                   {s.flagged && <Badge tone="warn" data-testid="ask-source-flagged">Flagged data</Badge>}
@@ -472,8 +474,10 @@ export function WorkspaceAiChatTab({
   const about = !threadId ? params.get("about") : null;
   const aboutTitle = params.get("title") ?? "this item";
 
+  const selection = useMaisyRecords();
   const [selectedMode, setMode] = useState<MaisyMode>("workspace");
   const mode = state?.lookupOnly ? "local" : selectedMode;
+  const selectionMissing = mode === "selected" && (!state?.selectionMax || !selection.records.length);
   const [hq, setHq] = useState("");
   const [question, setQuestion] = useState(() => params.get("q") ?? "");
   const [skillId, setSkillId] = useState("");
@@ -565,11 +569,13 @@ export function WorkspaceAiChatTab({
   };
 
   const openThread = (id: string) => {
+    selection.setRecords([]);
     setParams({ thread: id }, { replace: false });
     setSheet(false);
   };
 
   const startNewChat = () => {
+    selection.setRecords([]);
     setParams({}, { replace: false });
     setNotice(null);
     setStreamError(null);
@@ -579,7 +585,7 @@ export function WorkspaceAiChatTab({
 
   const submitQuestion = async (overrideQuestion?: string) => {
     const q = (overrideQuestion ?? question).trim();
-    if (q.length < 3 || streaming || abortRef.current || blockedByLimit || !state?.available) return;
+    if (q.length < 3 || selectionMissing || streaming || abortRef.current || blockedByLimit || !state?.available) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       setOfflineQueued(q);
       setStreamError(null);
@@ -598,6 +604,7 @@ export function WorkspaceAiChatTab({
 
     const reqBody = {
       question: q, mode,
+      records: mode === "selected" ? selection.refs : undefined,
       threadId: threadId ?? undefined,
       about: mode === "workspace" ? about ?? undefined : undefined,
       skillId: mode === "workspace" ? skillId || undefined : undefined,
@@ -614,6 +621,7 @@ export function WorkspaceAiChatTab({
         setNotice({ kind: "limit" });
         return;
       }
+      if (mode === "selected") selection.setRecords([]);
       submitted.current = true;
       setQuestion("");
       if (payload.thread.id !== threadId) {
@@ -733,7 +741,7 @@ export function WorkspaceAiChatTab({
 
   useEffect(() => {
     const q = typedQ?.trim();
-    if (!q || q.length < 3 || threadId || !state?.available || blockedByLimit || streaming) return;
+    if (mode === "selected" || !q || q.length < 3 || threadId || !state?.available || blockedByLimit || streaming) return;
     if (autoAskedRef.current === q) return;
     autoAskedRef.current = q;
     const next = new URLSearchParams(params);
@@ -876,6 +884,7 @@ export function WorkspaceAiChatTab({
                 <h2 className="text-[15px] font-semibold text-fg">What would you like to do?</h2>
                 <p className="text-[13.5px] text-muted">
                   {mode === "local" ? "Find records by keyword or ask for a task count, such as “How many open tasks are due today?”"
+                    : mode === "selected" ? "Choose records to compare, summarise or check for differences. Maisy uses only their excerpts."
                     : mode === "message" ? "Paste text to rewrite, translate or summarise. Include any details Maisy needs in this message."
                     : "Ask about tasks, mail, docs or contacts you can open. Maisy shows proposed changes for your approval."}
                 </p>
@@ -910,7 +919,7 @@ export function WorkspaceAiChatTab({
                 <div className="flex items-center justify-between gap-2">
                   <p className="flex items-center gap-2 text-xs font-medium text-muted">
                     <IconClock className="h-3.5 w-3.5 animate-pulse" aria-hidden />
-                    <span>{mode === "local" ? "Searching Multies…" : mode === "message" ? "Working with this message…" : "Working with workspace tools…"}</span>
+                    <span>{mode === "local" ? "Searching Multies…" : mode === "selected" ? "Reading selected excerpts…" : mode === "message" ? "Working with this message…" : "Working with workspace tools…"}</span>
                   </p>
                   <Button size="sm" variant="ghost" onClick={() => abortRef.current?.abort()} data-testid="ask-stop">
                     Stop
@@ -964,7 +973,7 @@ export function WorkspaceAiChatTab({
         )}
 
         <Card className="space-y-2.5 p-3 sm:p-4">
-          <MaisyScope lookupOnly={state?.lookupOnly} mode={mode} onChange={setMode} disabled={streaming || !!offlineQueued} />
+          <MaisyScope previous={messages.at(-1)} selection={selection} selectionMax={state?.selectionMax} lookupOnly={state?.lookupOnly} mode={mode} onChange={setMode} disabled={streaming || !!offlineQueued} />
           {mode === "workspace" && about && (
             <div className="flex items-center gap-2" data-testid="ask-about">
               <Badge>About</Badge>
@@ -983,7 +992,7 @@ export function WorkspaceAiChatTab({
             maxLength={1000}
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder={mode === "local" ? "Find records or ask how many tasks are due today" : mode === "message" ? "Paste your text and instructions" : threadId ? "Ask a follow-up question or request a Triage task proposal..." : "Example: How many high or urgent overdue tickets are open in Acme, or summarize our release blockers"}
+            placeholder={mode === "local" ? "Find records or ask how many tasks are due today" : mode === "selected" ? "Compare these records or ask about a detail" : mode === "message" ? "Paste your text and instructions" : threadId ? "Ask a follow-up question or request a Triage task proposal..." : "Example: How many high or urgent overdue tickets are open in Acme, or summarize our release blockers"}
             data-testid="ask-box"
           />
           <div className="flex flex-wrap items-center gap-2">
@@ -1000,7 +1009,7 @@ export function WorkspaceAiChatTab({
             )}
             <Button
               onClick={() => void submitQuestion()}
-              disabled={question.trim().length < 3 || streaming || blockedByLimit || !state?.available}
+              disabled={question.trim().length < 3 || selectionMissing || streaming || blockedByLimit || !state?.available}
               data-testid="ask-submit"
             >
               <IconSend className="h-4 w-4" aria-hidden />

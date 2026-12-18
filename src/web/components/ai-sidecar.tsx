@@ -14,6 +14,7 @@ import { AI_KEY_FIX_PATH } from "@/shared/ai-connect-ai2";
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
 import { Badge, Card, CopyButton, Skeleton } from "@/web/components/ui/misc";
 import { Button } from "@/web/components/ui/button";
+import { useMaisyRecords } from "./maisy-records";
 import { MaisyScope, type MaisyMode } from "./maisy-scope";
 import { ConfirmDialog } from "@/web/components/ui/confirm";
 import { Select, Textarea } from "@/web/components/ui/input";
@@ -295,6 +296,7 @@ export function AiSidecar({
   const [threadId, setThreadId] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
   const [scopeIgnored, setScopeIgnored] = useState(false);
+  const selection = useMaisyRecords();
   const [selectedMode, setMode] = useState<MaisyMode>("workspace");
   const [customScope, setCustomScope] = useState<{ about: string; title: string } | null>(null);
   const [streaming, setStreaming] = useState(false);
@@ -322,6 +324,7 @@ export function AiSidecar({
   });
 
   const mode = askState.data?.lookupOnly ? "local" : selectedMode;
+  const selectionMissing = mode === "selected" && (!askState.data?.selectionMax || !selection.records.length);
   const thread = useQuery({
     queryKey: ["ask-thread", threadId],
     enabled: open && !!threadId,
@@ -407,7 +410,7 @@ export function AiSidecar({
 
   const submitQuestion = async (override?: string, aboutOverride?: string) => {
     const q = (override ?? question).trim();
-    if (q.length < 3 || abortRef.current || streaming || !askState.data?.available) return;
+    if (q.length < 3 || selectionMissing || abortRef.current || streaming || !askState.data?.available) return;
     if (mode !== "local" && askState.data?.usage?.reached && askState.data?.routing?.source !== "own_key") return;
 
     const ctrl = new AbortController();
@@ -420,6 +423,7 @@ export function AiSidecar({
 
     const reqBody = {
       question: q, mode,
+      records: mode === "selected" ? selection.refs : undefined,
       threadId: threadId ?? undefined,
       about: mode === "workspace" ? aboutOverride ?? activeScope?.about ?? undefined : undefined,
       memoryConsent: true,
@@ -510,6 +514,7 @@ export function AiSidecar({
           return;
         }
         setQuestion("");
+        if (mode === "selected") selection.setRecords([]);
         if (finalPayload.usage) qc.setQueryData(["ask-state"], (s: WorkspaceAskState | undefined) => (s ? { ...s, usage: finalPayload!.usage } : s));
         setThreadId(finalPayload.thread.id);
         await qc.invalidateQueries({ queryKey: ["ask-thread", finalPayload.thread.id] });
@@ -534,7 +539,7 @@ export function AiSidecar({
     }
     if (d.prompt) {
       setQuestion(d.prompt);
-      if (d.autoSubmit && !streaming) {
+      if (mode === "workspace" && d.autoSubmit && !streaming) {
         void submitQuestion(d.prompt, d.about);
       }
     }
@@ -549,6 +554,7 @@ export function AiSidecar({
   };
 
   const resetThread = () => {
+    selection.setRecords([]);
     abortRef.current?.abort();
     setThreadId(null);
     setStreamText("");
@@ -563,7 +569,7 @@ export function AiSidecar({
   const aiOff = !!s?.aiOff;
   const blocked = mode !== "local" && !!s?.usage?.reached && s?.routing?.source !== "own_key";
   const suggestions = mode === "local" ? ["My overdue tasks", "Open tasks", "Tasks due this week"]
-    : mode === "message" ? [] : quickSuggestionsFor(loc.pathname, !!activeScope);
+    : mode !== "workspace" ? [] : quickSuggestionsFor(loc.pathname, !!activeScope);
   const headerIconBtnCls =
     "grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg max-sm:h-11 max-sm:w-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand";
 
@@ -662,6 +668,7 @@ export function AiSidecar({
             <div className="space-y-3">
               <p className="text-[13px] text-muted">
                 {mode === "local" ? "Find a record by keyword or check a live task count."
+                  : mode === "selected" ? "Choose the records to compare, then ask Maisy a question."
                   : mode === "message" ? "Paste text to rewrite, summarise or translate."
                   : "Ask questions or propose tasks across Docs, Tasks, Mail, Chat, Meetings, and CRM without leaving this page."}
               </p>
@@ -703,7 +710,7 @@ export function AiSidecar({
                 ))}
                 {m.answer && (
                   <div className="flex items-center justify-between border-t border-line pt-2 text-[11px] text-subtle">
-                    <span>{m.mode === "local" ? "Local lookup · No model" : m.mode === "message" ? "Text only" : `${m.sources.filter(s => s.cited).length} cited`}</span>
+                    <span>{m.mode === "local" ? "Local lookup · No model" : m.mode === "selected" ? `Selected records · ${m.sources.filter(s => s.cited).length} of ${m.sources.length} cited` : m.mode === "message" ? "Text only" : `${m.sources.filter(s => s.cited).length} cited`}</span>
                     <CopyButton value={m.answer} label="Copy" />
                   </div>
                 )}
@@ -742,7 +749,7 @@ export function AiSidecar({
         </div>
 
         <footer className="shrink-0 border-t border-line p-3">
-          <MaisyScope lookupOnly={s?.lookupOnly} mode={mode} onChange={setMode} disabled={streaming} />
+          <MaisyScope previous={messages.at(-1)} selection={selection} selectionMax={s?.selectionMax} lookupOnly={s?.lookupOnly} mode={mode} onChange={setMode} disabled={streaming} />
           {blocked && (
             <p className="mb-2 text-[12px] text-warn">
               Daily built-in AI limit reached. <Link to={AI_KEY_FIX_PATH} onClick={() => onOpenChange(false)} className="font-semibold underline">Connect your key</Link> for unlimited use.
@@ -756,7 +763,7 @@ export function AiSidecar({
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={onInputKey}
               disabled={aiOff || blocked || streaming}
-              placeholder={mode === "local" ? "Search Multies or try My overdue tasks" : mode === "message" ? "Paste text and instructions" : activeScope ? `Ask about ${activeScope.title}...` : "Ask anything across your workspace..."}
+              placeholder={mode === "local" ? "Search Multies or try My overdue tasks" : mode === "selected" ? "Ask about selected records" : mode === "message" ? "Paste text and instructions" : activeScope ? `Ask about ${activeScope.title}...` : "Ask anything across your workspace..."}
               aria-label="Ask Workspace AI"
               data-testid="ai-sidecar-input"
               className="min-h-[44px] flex-1 resize-none text-[13px]"
@@ -764,7 +771,7 @@ export function AiSidecar({
             <Button
               size="sm"
               onClick={() => void submitQuestion()}
-              disabled={aiOff || blocked || streaming || question.trim().length < 3}
+              disabled={aiOff || blocked || selectionMissing || streaming || question.trim().length < 3}
               loading={streaming}
               aria-label="Send to Workspace AI"
               data-testid="ai-sidecar-send"

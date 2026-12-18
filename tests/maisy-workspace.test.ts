@@ -244,6 +244,80 @@ it("keeps local answers isolated, verifies counts, forgets deleted notes and lin
   await ask("What about Quillpond?", { threadId: c.thread.id });
   expect(prompts.at(-1)).not.toContain("BlueMint42");
   expect(prompts.at(-1)).toContain("PREFERRED_PHRASING_ABRICOT");
+  const normal = await ask("Remember the previous turn is GrayWater931");
+  const beforePicker = prompts.length;
+  const picks = await user.post("/api/ask/records", { query: "Quillpond" });
+  expect(picks.status).toBe(200);
+  expect(state.selectionMax).toBe(6);
+  const firstPick = picks.body.items.find((x: { title: string }) =>
+    x.title.endsWith("morning"),
+  );
+  expect(firstPick).toBeTruthy();
+  expect(firstPick).not.toHaveProperty("body");
+  const doc = await user.post("/api/docs", {
+    title: "Selected notes",
+    text: "MercuryFoliage259",
+    projectId: p.body.project.id,
+  });
+  const records = [
+    { type: firstPick.type, id: firstPick.id, title: "ForgedTitle101" },
+    { type: "docs", id: doc.body.doc.id },
+  ];
+  const q = {
+    question: "How many open tasks are there?",
+    threadId: normal.thread.id,
+    mode: "selected",
+  };
+  for (const invalid of [
+    [],
+    [records[0], records[0]],
+    [{ type: "invalid", id: "m" }],
+    Array.from({ length: 7 }, (_, i) => ({ type: "docs", id: "x" + i })),
+  ]) {
+    expect(
+      (await user.post("/api/ask", { ...q, records: invalid })).status,
+    ).toBe(422);
+  }
+  expect(
+    (await user.post("/api/ask", { ...q, records, mode: "workspace" })).status,
+  ).toBe(422);
+  expect(
+    (
+      await user.post("/api/ask", {
+        ...q,
+        records: [records[0], { type: "docs", id: "not_visible" }],
+      })
+    ).status,
+  ).toBe(404);
+  expect(prompts).toHaveLength(beforePicker);
+  answer = "Only the morning item is evidence here [1].";
+  const scoped = await ask(q.question, { ...q, records });
+  expect(scoped.message).toMatchObject({
+    mode: "selected",
+    status: "answered",
+    sources: [{ cited: true }, { cited: false }],
+  });
+  expect(scoped.message.proposals ?? []).toHaveLength(0);
+  expect(prompts).toHaveLength(beforePicker + 1);
+  const sent = prompts.at(-1)!;
+  expect(sent).toContain("Quillpond morning");
+  expect(sent).toContain("MercuryFoliage259");
+  expect(sent).not.toMatch(
+    /Quillpond afternoon|PREFERRED_PHRASING_ABRICOT|GrayWater931|ForgedTitle101|query_tasks|search_workspace|propose_task/,
+  );
+  answer = "No supporting reference";
+  const unsupported = await ask("Summarize the selected records", {
+    mode: "selected",
+    records,
+  });
+  expect(unsupported.message.status).toBe("partial");
+  await ask("Continue in the regular conversation.", {
+    threadId: normal.thread.id,
+  });
+  expect(prompts.at(-1)).not.toContain(
+    "Only the morning item is evidence here",
+  );
+  expect(prompts.at(-1)).toContain("GrayWater931");
   const del = await user.del("/api/team-ai/memory/" + pref.body.id);
   expect(del.status).toBe(200);
   const memory = async () =>
