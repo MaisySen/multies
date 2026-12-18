@@ -6,6 +6,7 @@
 import { fakeAskAi, fakeAskAllowed } from "../server/services/ask-fake"; // R110
 import { MemoryToolFileStore } from "../server/services/tools/p2-bindings";
 import { isKnownPage } from "../shared/known-routes";
+import { bookingNoscript } from "../shared/booking-html";
 import { movedPath } from "../shared/moved-path"; // R121
 import { canonicalUrl, metaFor, OG_IMAGE, SITE_URL } from "../web/components/seo-meta";
 import { jsonLdForPath } from "../shared/json-ld";
@@ -157,6 +158,8 @@ function withNodePageMeta(html: string, p: string): string {
     ].join("\n  ");
     out = out.replace("</head>", `  ${extras}\n  </head>`);
   }
+  const bookingFallback = bookingNoscript(p);
+  if (bookingFallback) out = out.replace('<div id="root"></div>', (root) => root + bookingFallback);
   return out;
 }
 
@@ -222,6 +225,10 @@ if (existsSync(webRoot)) {
   app.get("*", (c) => {
     if (c.req.path.startsWith("/api/")) return c.notFound();
     const meta = metaFor(c.req.path);
+    if (bookingNoscript(c.req.path)) {
+      c.header("x-robots-tag", "noindex");
+      c.header("cache-control", "private, no-store");
+    }
     if (!meta.noindex) {
       c.header("vary", "Accept");
       c.header("link", '</llms.txt>; rel="alternate"; type="text/plain", </api/v1/openapi.json>; rel="service-desc", </.well-known/mcp/server-card.json>; rel="service-meta"');
