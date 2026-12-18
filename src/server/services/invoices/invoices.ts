@@ -10,6 +10,7 @@ import { flagOrgCond, passWorkspaces } from "../console/flags"; // OPS1 security
 import { containsAny, containsText } from "../../lib/like-search";
 import type { Deps } from "../../context";
 import { contacts, invoiceDocs, invoiceItems, invoiceLines, invoicePayments, invoiceRepeats, invoiceSettings, invoiceSuppliers } from "../../db/schema";
+import { inIds } from "../../lib/sql-chunks";
 import { HttpError, notFound } from "../../lib/errors";
 import { randomToken } from "../../lib/crypto";
 import { sortableId, type SuiteActor } from "../suite/common";
@@ -134,7 +135,7 @@ async function writeLines(deps: Deps, d: Pick<Doc, "id" | "orgId" | "priceMode" 
       quantityMilli: l.quantityMilli, unitCents: l.unitCents, gstFree: !!l.gstFree, netCents: t.lines[i].netCents, gstCents: t.lines[i].gstCents, totalCents: t.lines[i].totalCents }));
     for (let i = 0; i < rows.length; i += 20) await deps.db.insert(invoiceLines).values(rows.slice(i, i + 20));
   }
-  await deps.db.update(invoiceDocs).set({ subtotalCents: t.subtotalCents, gstCents: t.gstCents, totalCents: t.totalCents, updatedAt: deps.now() }).where(eq(invoiceDocs.id, d.id));
+  await deps.db.update(invoiceDocs).set({ gstRegistered: d.gstRegistered, subtotalCents: t.subtotalCents, gstCents: t.gstCents, totalCents: t.totalCents, updatedAt: deps.now() }).where(eq(invoiceDocs.id, d.id));
 }
 async function buyerFromContact(deps: Deps, orgId: string, contactId: string) {
   const c = await deps.db.select({ name: contacts.name, email: contacts.email }).from(contacts).where(and(eq(contacts.id, contactId), eq(contacts.orgId, orgId))).get();
@@ -177,8 +178,12 @@ export async function updateDoc(deps: Deps, a: Actor, id: string, input: DocInpu
   if (patch.buyerAbn) patch.buyerAbn = cleanAbn(patch.buyerAbn as string);
   await deps.db.update(invoiceDocs).set({ ...patch, updatedAt: deps.now() }).where(eq(invoiceDocs.id, id));
   const after = await docRow(deps, a.orgId, id);
-  if (lines) await writeLines(deps, after, lines);
-  else if (input.priceMode && input.priceMode !== d.priceMode) await writeLines(deps, after, await linesOf(deps, id));
+  const gstRegistered = followsCurrentGst(after) ? (await getSettings(deps, a.orgId)).gstRegistered : after.gstRegistered;
+  const amounts = { ...after, gstRegistered };
+  if (lines) await writeLines(deps, amounts, lines);
+  else if (gstRegistered !== after.gstRegistered || (input.priceMode && input.priceMode !== d.priceMode)) {
+    await writeLines(deps, amounts, await linesOf(deps, id));
+  }
   return docDetail(deps, a, id);
 }
 
@@ -196,6 +201,17 @@ async function linesOf(deps: Deps, docId: string): Promise<LineIn[]> {
   return rows.map((l) => ({ description: l.description, quantityMilli: l.quantityMilli, unitCents: l.unitCents, gstFree: l.gstFree, itemId: l.itemId }));
 }
 
+/** Only sales drafts follow the current workspace registration. Issued records, bills and adjustments keep their recorded treatment. */
+function followsCurrentGst(d: Doc) {
+  return d.status === "draft" && (d.kind === "invoice" || d.kind === "quote");
+}
+
+function projectDraftGst(d: Doc, lines: LineInput[], s: Pick<Settings, "gstRegistered">) {
+  if (!followsCurrentGst(d) || d.gstRegistered === s.gstRegistered) return null;
+  const { subtotalCents, gstCents, totalCents, lines: amounts } = docTotals(lines, d.priceMode, s.gstRegistered);
+  return { doc: { ...d, gstRegistered: s.gstRegistered, subtotalCents, gstCents, totalCents }, amounts };
+}
+
 function problemsOf(d: Doc, s: Settings, lines: LineInput[], sourceNumber: string | null) {
   return atoProblems({ kind: d.kind, gstRegistered: d.gstRegistered, supplierName: s.businessName, supplierAbn: s.abn, issueDate: d.issueDate, buyerName: d.buyerName,
     buyerAbn: d.buyerAbn, totalCents: d.totalCents, lines, sourceNumber });
@@ -210,12 +226,14 @@ export async function issueDoc(deps: Deps, a: Actor, id: string) {
   const dueDate = d.dueDate ?? (d.kind === "credit_note" ? null : addDays(issueDate, d.kind === "quote" ? 30 : s.termsDays));
   const src = d.sourceId ? await docRow(deps, a.orgId, d.sourceId) : null;
   const lines = await linesOf(deps, id);
-  const problems = problemsOf({ ...d, issueDate }, s, lines, src?.number ?? null);
+  const tax = projectDraftGst(d, lines, s);
+  const problems = problemsOf({ ...(tax?.doc ?? d), issueDate }, s, lines, src?.number ?? null);
   if (problems.length) throw new HttpError(422, "not_ready", problems.map((p) => ATO_PROBLEM_TEXT[p]).join(" "));
   if (d.kind === "credit_note" && src) {
     const owing = src.totalCents - src.paidCents - src.creditedCents;
     if (d.totalCents > owing + src.paidCents) throw new HttpError(422, "credit_too_big", "An adjustment note cannot be more than the invoice.");
   }
+  if (tax) await writeLines(deps, tax.doc, lines);
   const seq = await takeNumber(deps, a.orgId, d.kind);
   const prefix = d.kind === "invoice" ? s.prefixInvoice : d.kind === "quote" ? s.prefixQuote : d.kind === "credit_note" ? s.prefixCredit : null;
   await deps.db.update(invoiceDocs).set({ status: "issued", seq, number: docNumber(d.kind, seq, prefix), issueDate, dueDate,
@@ -237,7 +255,7 @@ export async function voidDoc(deps: Deps, a: Actor, id: string, reason: string) 
   return docDetail(deps, a, id);
 }
 
-/** A quote becomes a draft invoice with the same lines; the quote is marked accepted and points at it. */
+/** A quote can produce an invoice draft. Only a quote answer changes the quote's response. */
 export async function convertQuote(deps: Deps, a: Actor, id: string) {
   const q = await docRow(deps, a.orgId, id);
   if (q.kind !== "quote") throw new HttpError(409, "not_quote", "Only quotes convert to invoices.");
@@ -246,7 +264,7 @@ export async function convertQuote(deps: Deps, a: Actor, id: string) {
   const inv = await createDoc(deps, a, "invoice", { contactId: q.contactId, dealId: q.dealId, buyerName: q.buyerName, buyerEmail: q.buyerEmail, buyerAbn: q.buyerAbn,
     buyerAddress: q.buyerAddress, currency: q.currency, priceMode: q.priceMode, reference: q.number ?? q.reference, notes: q.notes, terms: q.terms, lines: await linesOf(deps, id) });
   await deps.db.update(invoiceDocs).set({ sourceId: id }).where(eq(invoiceDocs.id, inv.id));
-  await deps.db.update(invoiceDocs).set({ convertedId: inv.id, status: q.status === "draft" ? "draft" : "accepted", answeredAt: q.answeredAt ?? deps.now(), updatedAt: deps.now() }).where(eq(invoiceDocs.id, id));
+  await deps.db.update(invoiceDocs).set({ convertedId: inv.id, updatedAt: deps.now() }).where(eq(invoiceDocs.id, id));
   return docDetail(deps, a, inv.id);
 }
 
@@ -276,7 +294,7 @@ export async function deletePayment(deps: Deps, a: Actor, id: string, paymentId:
 // ---------- reading ----------
 export function presentDoc(d: Doc, t: string) {
   const { viewToken: _v, ...rest } = d;
-  return { ...rest, owingCents: Math.max(0, d.totalCents - d.paidCents - d.creditedCents), state: d.kind === "quote" ? d.status : payState({ issued: d.status !== "draft", voided: d.status === "void",
+  return { ...rest, owingCents: Math.max(0, d.totalCents - d.paidCents - d.creditedCents), state: d.kind === "quote" || d.kind === "credit_note" ? d.status : payState({ issued: d.status !== "draft", voided: d.status === "void",
     totalCents: d.totalCents, paidCents: d.paidCents, creditedCents: d.creditedCents, dueDate: d.dueDate }, t), title: docTitle(d.kind, d.gstRegistered) };
 }
 export type PresentedDoc = ReturnType<typeof presentDoc>;
@@ -299,7 +317,24 @@ export async function listDocs(deps: Deps, orgId: string, q: { kind: DocKind; st
       coalesce(sum(case when status = 'issued' and due_date < ${t} then max(0, total_cents - paid_cents - credited_cents) else 0 end), 0) as overdue,
       count(*) as n
     from invoice_docs where org_id = ${orgId} and kind = ${q.kind}`);
-  return { items: rows.slice(0, limit).map((d) => presentDoc(d, t)), more: rows.length > limit, totals: { openCents: sums?.open ?? 0, overdueCents: sums?.overdue ?? 0, count: sums?.n ?? 0 } };
+  const page = rows.slice(0, limit);
+  const drafts = page.filter(followsCurrentGst);
+  const projected = new Map<string, Doc>();
+  if (drafts.length) {
+    const s = await getSettings(deps, orgId);
+    const stale = drafts.filter((d) => d.gstRegistered !== s.gstRegistered);
+    if (stale.length) {
+      const lines = await deps.db.select({ docId: invoiceLines.docId, description: invoiceLines.description, quantityMilli: invoiceLines.quantityMilli, unitCents: invoiceLines.unitCents, gstFree: invoiceLines.gstFree })
+        .from(invoiceLines).where(and(eq(invoiceLines.orgId, orgId), inIds(invoiceLines.docId, stale.map((d) => d.id)))).all();
+      const byDoc = new Map<string, LineInput[]>();
+      for (const l of lines) {
+        if (!byDoc.has(l.docId)) byDoc.set(l.docId, []);
+        byDoc.get(l.docId)!.push(l);
+      }
+      for (const d of stale) projected.set(d.id, projectDraftGst(d, byDoc.get(d.id) ?? [], s)!.doc);
+    }
+  }
+  return { items: page.map((d) => presentDoc(projected.get(d.id) ?? d, t)), more: rows.length > limit, totals: { openCents: sums?.open ?? 0, overdueCents: sums?.overdue ?? 0, count: sums?.n ?? 0 } };
 }
 
 export async function docDetail(deps: Deps, a: Actor, id: string) {
@@ -309,13 +344,15 @@ export async function docDetail(deps: Deps, a: Actor, id: string) {
     deps.db.select().from(invoicePayments).where(eq(invoicePayments.docId, id)).orderBy(asc(invoicePayments.paidOn)).all(),
     getSettings(deps, a.orgId),
     deps.db.select({ id: invoiceDocs.id, number: invoiceDocs.number, totalCents: invoiceDocs.totalCents, status: invoiceDocs.status }).from(invoiceDocs)
-      .where(and(eq(invoiceDocs.orgId, a.orgId), eq(invoiceDocs.sourceId, id))).all(),
+      .where(and(eq(invoiceDocs.orgId, a.orgId), eq(invoiceDocs.sourceId, id), eq(invoiceDocs.kind, "credit_note"))).all(),
     d.repeatId ? deps.db.select().from(invoiceRepeats).where(eq(invoiceRepeats.id, d.repeatId)).get() : deps.db.select().from(invoiceRepeats).where(and(eq(invoiceRepeats.orgId, a.orgId), eq(invoiceRepeats.sourceId, id))).get(),
   ]);
   const src = d.sourceId ? await deps.db.select({ id: invoiceDocs.id, number: invoiceDocs.number, kind: invoiceDocs.kind }).from(invoiceDocs).where(eq(invoiceDocs.id, d.sourceId)).get() : null;
-  const problems = d.status === "draft" ? problemsOf({ ...d, issueDate: d.issueDate ?? today(deps) }, s, lines, src?.number ?? null) : []; // no date yet means today at issue
+  const tax = projectDraftGst(d, lines, s);
+  const shown = tax?.doc ?? d;
+  const problems = d.status === "draft" ? problemsOf({ ...shown, issueDate: d.issueDate ?? today(deps) }, s, lines, src?.number ?? null) : []; // no date yet means today at issue
   const viewUrl = d.viewToken ? `${deps.config.appUrl.replace(/\/$/, "")}/i/${d.viewToken}` : null;
-  return { ...presentDoc(d, today(deps)), viewUrl, lines, payments, source: src, related: credits, repeat: repeat ?? null,
+  return { ...presentDoc(shown, today(deps)), viewUrl, lines: tax ? lines.map((l, i) => ({ ...l, ...tax.amounts[i] })) : lines, payments, source: src, related: credits, repeat: repeat ?? null,
     problems: problems.map((p) => ({ code: p, text: ATO_PROBLEM_TEXT[p] })), canManage: isAdmin(a) };
 }
 

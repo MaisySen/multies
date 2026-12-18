@@ -28,7 +28,7 @@ export const hi: Bundle = {
   "invoices.kind.bill": "बिल",
   "invoices.state.draft": "ड्राफ्ट",
   "invoices.state.unpaid": "अदत्त",
-  "invoices.state.issued": "भेजा गया",
+  "invoices.state.issued": "जारी किया गया",
   "invoices.state.part_paid": "आंशिक भुगतान",
   "invoices.state.paid": "भुगतान हो गया",
   "invoices.state.overdue": "अतिदेय",
