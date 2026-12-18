@@ -99,7 +99,11 @@ test("touch Chat can tap Edit and Send, and a solo workspace explains its empty 
     const dm = page.getByRole("dialog", { name: "New direct message" });
     await expect(dm.getByRole("link", { name: "Open Team settings" })).toHaveAttribute("href", "/app/settings/team");
     await expect(dm.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
-    await dm.getByRole("button", { name: "Close" }).tap();
+    await dm.getByRole("button", { name: "Message yourself" }).tap();
+    await expect(page.getByRole("heading", { name: "Just you" })).toBeVisible();
+    await page.getByTestId("chat-composer").fill("Private note to myself");
+    await page.getByTestId("chat-send").tap();
+    await expect(page.getByTestId("chat-message").filter({ hasText: "Private note to myself" })).toBeVisible();
 
     await page.goto(`/app/chat/${id}`);
     await expect(page.getByTestId("topbar-ai-sidecar-mobile")).toBeVisible();

@@ -185,6 +185,36 @@ export async function listChannels(deps: Deps, a: SuiteActor, opts: { includeArc
   return out.sort((x, y) => (x.kind !== y.kind ? (x.kind === "channel" ? -1 : 1) : x.kind === "dm" ? (y.lastMessageAt ?? "").localeCompare(x.lastMessageAt ?? "") : x.name.localeCompare(y.name)));
 }
 
+/** Recent threads with visible replies, excluding conversations the viewer cannot read. */
+export async function recentThreads(deps: Deps, a: SuiteActor) {
+  const viewer = isKey(a) ? null : a.userId;
+  const memberChannels = deps.db.select({ id: chatMembers.channelId }).from(chatMembers)
+    .where(and(eq(chatMembers.orgId, a.orgId), viewer ? eq(chatMembers.userId, viewer) : sql`0`));
+  const allowedChannels = deps.db.select({ id: chatChannels.id }).from(chatChannels)
+    .where(and(eq(chatChannels.orgId, a.orgId), isNull(chatChannels.deletedAt), or(
+      and(eq(chatChannels.kind, "channel"), eq(chatChannels.isPrivate, false)),
+      inArray(chatChannels.id, memberChannels),
+    )));
+  const replies = deps.db.select({
+    rootId: chatMessages.parentId,
+    newest: sql<number>`max(${chatMessages.createdAt})`.as("latest_visible_reply"),
+  }).from(chatMessages).where(and(
+    eq(chatMessages.orgId, a.orgId), inArray(chatMessages.channelId, allowedChannels),
+    isNotNull(chatMessages.parentId), isNull(chatMessages.deletedAt), notBlockedBy(chatMessages.authorId, viewer),
+  )).groupBy(chatMessages.parentId).as("thread_replies");
+  const roots = await deps.db.select({ id: chatMessages.id, channelId: chatMessages.channelId, body: chatMessages.body, deletedAt: chatMessages.deletedAt, mentions: chatMessages.mentions })
+    .from(chatMessages).innerJoin(replies, eq(chatMessages.id, replies.rootId))
+    .where(and(eq(chatMessages.orgId, a.orgId), inArray(chatMessages.channelId, allowedChannels),
+      isNull(chatMessages.parentId), notBlockedBy(chatMessages.authorId, viewer)))
+    .orderBy(desc(replies.newest), desc(chatMessages.id)).limit(25);
+  return roots.map((root) => ({
+    id: root.id,
+    channelId: root.channelId,
+    preview: root.deletedAt ? null : plainText(root.body, JSON.parse(root.mentions))
+      .replace(/<#(?:project|contact|deal|meeting|form|invoice):[^>]+>/g, "Linked item").slice(0, 100),
+  }));
+}
+
 export async function getChannel(deps: Deps, a: SuiteActor, id: string) {
   const c = await visibleChannel(deps, a, id);
   const viewer = isKey(a) ? null : a.userId;

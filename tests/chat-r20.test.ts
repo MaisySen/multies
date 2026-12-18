@@ -82,6 +82,23 @@ describe("chat reactions", () => {
     expect(t.replies[0].reactions).toMatchObject([{ emoji: "\u{1F440}", count: 1 }]);
   });
 
+  it("lists recent threads without disclosing private conversations or empty/deleted replies", async () => {
+    const mate = await teammate();
+    const g = await general();
+    const dm = (await c.post("/api/chat/dms", { userIds: [(await teammate("tia@acme.io", "Tia Third")).id] })).body.channel;
+    const pub = await post(g.id, "Public thread");
+    const hidden = await post(dm.id, "Private thread");
+    const blank = await post(g.id, "Empty thread");
+    await post(g.id, "Visible reply", c, pub.id);
+    await post(dm.id, "Private reply", c, hidden.id);
+    const removed = await post(g.id, "No longer visible", c, blank.id);
+    expect((await c.del(`/api/chat/messages/${removed.id}`)).status).toBe(200);
+    expect((await c.get("/api/chat/threads")).body.threads).toMatchObject([{ id: hidden.id }, { id: pub.id }]);
+    expect((await mate.client.get("/api/chat/threads")).body.threads).toEqual([{ id: pub.id, channelId: g.id, preview: "Public thread" }]);
+    expect((await c.del(`/api/chat/messages/${pub.id}`)).status).toBe(200);
+    expect((await mate.client.get("/api/chat/threads")).body.threads).toEqual([{ id: pub.id, channelId: g.id, preview: null }]);
+  });
+
   it("validates the emoji and caps distinct emoji per message", async () => {
     const g = await general();
     const m = await post(g.id, "Vote");

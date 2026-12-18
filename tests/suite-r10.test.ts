@@ -59,8 +59,10 @@ describe("team chat", () => {
     const mate = await teammate();
     const g = await general();
     expect(g).toBeTruthy();
-    // Sam joins by reading the channel; Olive mentions Sam.
+    // Reading cannot silently rejoin someone who chose Leave; Sam explicitly subscribes.
     expect((await mate.client.post(`/api/chat/channels/${g.id}/read`, {})).status).toBe(200);
+    expect((await mate.client.get(`/api/chat/channels/${g.id}`)).body.channel.joined).toBe(false);
+    expect((await mate.client.post(`/api/chat/channels/${g.id}/join`)).status).toBe(200);
     const post = await c.post(`/api/chat/channels/${g.id}/messages`, { body: `Morning <@member:${mate.id}>, can you check the quote?` });
     expect(post.status).toBe(201);
     expect(post.body.message.mentions).toEqual([{ type: "member", id: mate.id, name: "Sam Mate" }]);
