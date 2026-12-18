@@ -45,6 +45,10 @@ function present(m: MeetingRow, origin: string, enabled: boolean, rawStatus: Mee
   return {
     id: m.id, title: m.title, room: m.room, startsAt: m.startsAt.toISOString(), durationMin: m.durationMin,
     endsAt: new Date(m.startsAt.getTime() + m.durationMin * 60_000).toISOString(), status: m.status,
+    // Chat reserves a 60-minute slot; expose the call's recorded elapsed time separately.
+    callDurationSec: m.channelId && m.status === "ended" && m.endedAt
+      ? Math.max(0, Math.round((m.endedAt.getTime() - m.startsAt.getTime()) / 1000))
+      : null,
     source: m.sourceType && m.sourceId ? { type: m.sourceType, id: m.sourceId } : null,
     invitees: JSON.parse(m.invitees) as string[], invitesSentAt: iso(m.invitesSentAt),
     joinUrl: `${origin}/app/meetings/${m.id}`, guestUrl: `${origin}/m/${m.guestToken}`, videoEnabled: enabled,

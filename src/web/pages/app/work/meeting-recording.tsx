@@ -47,12 +47,12 @@ export interface Recording {
 export interface RecordingSetup { ready: boolean; provider: string | null; providerName: string | null; code: string | null; message: string | null; canConfigure: boolean; keyProblem?: "key_refused" | "no_credit" }
 interface RecordingList { recordings: Recording[]; setup: RecordingSetup }
 
-export const SETUP_TEXT = "Add your OpenAI or Groq key in Settings > AI to record and transcribe. Multies doesn't charge for this; your provider bills your key.";
+export const SETUP_TEXT = "Add your OpenAI or Groq key in Settings > General > AI to record and transcribe. Multies doesn't charge for this; your provider bills your key.";
 /** POL1: what the meeting page says while recording is not set up (admins can act, members are told who can). */
-export const SETUP_ADMIN_TEXT = "Recording and transcripts need an AI key that can turn speech into text. Add one in Settings > AI. Multies doesn't charge for this.";
-export const SETUP_MEMBER_TEXT = "Recording isn't set up for this workspace yet. An admin can turn it on in Settings > AI.";
+export const SETUP_ADMIN_TEXT = "Recording and transcripts need an AI key that can turn speech into text. Add one in Settings > General > AI. Multies doesn't charge for this.";
+export const SETUP_MEMBER_TEXT = "Recording isn't set up for this workspace yet. An admin can turn it on in Settings > General > AI.";
 /** PAR1: the workspace AI switch is off, so nothing is transcribed (the server answers the same words). */
-export const SETUP_AI_OFF_TEXT = "AI is off for this workspace, so calls are not transcribed. An admin can turn it on in Settings > AI.";
+export const SETUP_AI_OFF_TEXT = "AI is off for this workspace, so calls are not transcribed. An admin can turn it on in Settings > General > AI on or off.";
 export const CONSENT_TEXT = "Everyone in the call sees that this is being recorded.";
 /** VID2: when a recording signal is sent again (a reliable message can sit unsent until the next one goes). */
 const RESEND_MS = [600, 1500, 3000, 6000];
@@ -63,7 +63,7 @@ export const duration = (sec: number) => {
   return h ? `${h} h ${m} min` : m ? `${m} min${s && m < 10 ? ` ${s} s` : ""}` : `${s} s`;
 };
 
-/** The setup prompt: a link to Settings > AI for owners and admins, "ask an admin" for everyone else. */
+/** The setup prompt: a link to Settings > General > AI for owners and admins, "ask an admin" for everyone else. */
 export function RecordSetupPrompt({ setup, compact }: { setup: Pick<RecordingSetup, "canConfigure" | "providerName" | "provider"> & { code?: string | null } | null; compact?: boolean }) {
   const wrong = setup?.provider && setup.provider !== "openai" && setup.provider !== "groq";
   if (setup?.code === "recording_needs_ai_on") {
@@ -72,7 +72,7 @@ export function RecordSetupPrompt({ setup, compact }: { setup: Pick<RecordingSet
         {!compact && <IconKey className="mt-0.5 h-4 w-4 shrink-0 text-muted" />}
         <div className="min-w-0 flex-1 text-[13px]">
           <p className="text-fg" data-testid="record-ai-off">{SETUP_AI_OFF_TEXT}</p>
-          {setup.canConfigure && <ButtonLink size="sm" variant="secondary" className="mt-3" to="/app/settings#ai" data-testid="record-setup-link">{tr("meetings.open_settings_ai")}</ButtonLink>}
+          {setup.canConfigure && <ButtonLink size="sm" variant="secondary" className="mt-3" to="/app/settings#ai-trust" data-testid="record-setup-link">Open workspace AI controls</ButtonLink>}
         </div>
       </div>
     );
@@ -86,7 +86,7 @@ export function RecordSetupPrompt({ setup, compact }: { setup: Pick<RecordingSet
           <>
             {wrong && <p className="mb-1 text-muted">{tr("meetings.the_ai_key_in_settings_can_t_turn_speech_into_te")}</p>}
             <p className="text-fg">{SETUP_ADMIN_TEXT}</p>
-            <ButtonLink size="sm" variant="secondary" className="mt-3" to="/app/settings#ai" data-testid="record-setup-link">{tr("meetings.open_settings_ai")}</ButtonLink>
+            <ButtonLink size="sm" variant="secondary" className="mt-3" to={AI_KEY_FIX_PATH} data-testid="record-setup-link">{tr("meetings.open_settings_ai")}</ButtonLink>
           </>
         ) : <p className="text-muted" data-testid="record-ask-admin">{SETUP_MEMBER_TEXT}</p>}
       </div>
@@ -499,7 +499,7 @@ export function RecordingLayer({ join, title, member = true }: { join: unknown; 
         </Dialog>
       )}
       {member && videoAllowed && meetingId && (
-        <VideoRecordDialog open={videoOpen} onClose={() => setVideoOpen(false)} meetingId={meetingId} title={title} transcriptReady={!!setup?.ready} aiOff={setup?.code === "recording_needs_ai_on"}
+        <VideoRecordDialog open={videoOpen} onClose={() => setVideoOpen(false)} meetingId={meetingId} title={title} transcriptReady={!!setup?.ready} aiOff={setup?.code === "recording_needs_ai_on"} canConfigureTranscript={!!setup?.canConfigure}
           canAudioOnly={!!setup?.ready} onAudioOnly={() => { setVideoOpen(false); void start(); }} onStart={startWithVideo}
           vid2={vid2 ? { layout, setLayout, quality, setQuality, hd } : undefined} phone={phone} />
       )}

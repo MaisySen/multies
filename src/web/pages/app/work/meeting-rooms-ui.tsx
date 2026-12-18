@@ -184,8 +184,8 @@ export function FixedRoomsSection() {
           <Field label="Title">
             {(p) => <Input {...p} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Daily Standup" autoFocus />}
           </Field>
-          <Field label="Custom slug (optional)">
-            {(p) => <Input {...p} value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="daily-standup" className="font-mono" />}
+          <Field label="Custom slug (optional)" hint="Leave blank to create a unique link from the title.">
+            {(p) => <Input {...p} value={slug} onChange={(e) => setSlug(e.target.value)} maxLength={60} placeholder="daily-standup" className="font-mono" />}
           </Field>
           <Field label="Team space (optional)">
             {(p) => (

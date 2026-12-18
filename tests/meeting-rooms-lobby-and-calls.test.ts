@@ -33,6 +33,19 @@ describe("fixed meeting room guestLobby enforcement, memberPath hints, and call 
     orgSlug = orgRow?.slug ?? orgId;
   });
 
+  it("creates distinct links from duplicate titles with no custom slug but rejects a duplicate custom link", async () => {
+    const title = "Daily Standup";
+    const first = await owner.post("/api/meeting-rooms", { title });
+    const second = await owner.post("/api/meeting-rooms", { title, slug: " " });
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(first.body.room.slug).toBe("daily-standup");
+    expect(second.body.room.slug).toMatch(/^daily-standup-[a-z0-9]+$/);
+    const guest = new Client(ctx.app);
+    expect((await guest.get(`/api/public/rooms/${orgSlug}/${second.body.room.slug}`)).status).toBe(200);
+    expect((await owner.post("/api/meeting-rooms", { title, slug: "daily-standup" })).status).toBe(409);
+  });
+
   it("blocks direct public join when guestLobby is enabled and admits only after host approval", async () => {
     const made = await owner.post("/api/meeting-rooms", { title: "Client Desk", slug: "client-desk", guestLobby: true });
     expect(made.status).toBe(201);

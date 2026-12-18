@@ -21,7 +21,7 @@ import {
 
 const RoomCreateBody = z.object({
   title: z.string().trim().min(1).max(120),
-  slug: z.string().trim().min(1).max(60).optional(),
+  slug: z.string().trim().max(60).optional(),
   description: z.string().max(500).optional(),
   unitId: z.string().max(64).nullable().optional(),
   guestLobby: z.boolean().optional(),
