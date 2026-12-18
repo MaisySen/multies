@@ -85,14 +85,14 @@ export interface BlockCatalogEntry {
 export const BLOCK_CATALOG_MAP: Record<FormBlockType, Omit<BlockCatalogEntry, "type">> = {
   // Questions
   text: {
-    label: "Short answer",
+    label: "Short text",
     hint: "Single-line text input for names, titles, or quick replies.",
     category: "Questions",
     keywords: "text input short line name string",
     icon: IconText,
   },
   textarea: {
-    label: "Long answer",
+    label: "Long text",
     hint: "Multi-line paragraph box for detailed stories or notes.",
     category: "Questions",
     keywords: "paragraph textarea multiline essay notes",
@@ -192,7 +192,7 @@ export const BLOCK_CATALOG_MAP: Record<FormBlockType, Omit<BlockCatalogEntry, "t
     icon: IconCircleDot,
   },
   multiselect: {
-    label: "Multiple choice",
+    label: "Multiple choice (pick several)",
     hint: "Let respondents pick several options with score and price math.",
     category: "Choices & Scales",
     keywords: "checkboxes multi select tags options",

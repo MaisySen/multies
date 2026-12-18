@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router";
 import { api, ApiError } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { toast } from "sonner";
@@ -15,7 +16,7 @@ import { EmptyState, Skeleton, Switch } from "@/web/components/ui/misc";
 import { LoadError } from "@/web/components/load-error-t1g";
 import { timeAgo } from "@/web/lib/format";
 import {
-  ACCENT_LABELS, BRAND_ACCENTS, BRAND_FONTS, BRAND_SURFACES, CLOSED_MESSAGE_MAX, FONT_LABELS, PASSWORD_MAX, PASSWORD_MIN, parseImport,
+  ACCENT_LABELS, BRAND_ACCENTS, BRAND_FONTS, BRAND_SURFACES, CLOSED_MESSAGE_MAX, DEFAULT_BRAND, FONT_LABELS, PASSWORD_MAX, PASSWORD_MIN, parseImport,
   type FieldReach, type ImportedField, type Td7Settings,
 } from "@/shared/forms-td7";
 
@@ -28,17 +29,28 @@ const TABS: { id: Tab; label: string }[] = [{ id: "look", label: "Look" }, { id:
 /** datetime-local value in the viewer's own time zone, from an ISO time. */
 const toLocal = (iso: string | null) => { if (!iso) return ""; const d = new Date(iso); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 
-export function Td7FormDialog({ form, onClose }: { form: { id: string; name: string; url: string; fields: { id?: string; label: string }[] }; onClose: () => void }) {
-  const [tab, setTab] = useState<Tab>("look");
+export function Td7FormDialog({ form, studio = false, onClose }: { form: { id: string; name: string; url: string; fields: { id?: string; label: string }[] }; studio?: boolean; onClose: () => void }) {
+  const pro = useQuery({ queryKey: ["form-td7", form.id], queryFn: () => api.get<ProState>(`/forms/${form.id}/pro`), enabled: studio });
+  const settings = pro.data?.settings;
+  const legacyLook = !!settings && (Object.keys(DEFAULT_BRAND) as (keyof typeof DEFAULT_BRAND)[]).some((k) => settings.brand[k] !== DEFAULT_BRAND[k]);
+  const legacyAccess = !!settings && (settings.closesAt || settings.responseCap || settings.closedMessage || settings.saveResume || pro.data?.hasPassword);
+  // Studio owns modern settings. Keep already-configured classic overrides reachable so owners can review
+  // or remove them without silently changing a live form's access, cap, or branding.
+  const tabs = studio ? TABS.filter((t) => t.id === "analytics" || t.id === "saved" || (t.id === "look" && legacyLook) || (t.id === "access" && legacyAccess))
+    .map((t) => t.id === "look" ? { ...t, label: "Legacy look" } : t.id === "access" ? { ...t, label: "Legacy access" } : t) : TABS;
+  const [picked, setTab] = useState<Tab>(studio ? "analytics" : "look");
+  const tab = tabs.some((t) => t.id === picked) ? picked : tabs[0]!.id;
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const onKey = (e: React.KeyboardEvent, i: number) => {
-    const n = e.key === "ArrowRight" ? (i + 1) % TABS.length : e.key === "ArrowLeft" ? (i - 1 + TABS.length) % TABS.length : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : -1;
-    if (n < 0) return; e.preventDefault(); setTab(TABS[n].id); tabRefs.current[n]?.focus();
+    const n = e.key === "ArrowRight" ? (i + 1) % tabs.length : e.key === "ArrowLeft" ? (i + tabs.length - 1) % tabs.length : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : -1;
+    if (n < 0) return; e.preventDefault(); setTab(tabs[n]!.id); tabRefs.current[n]?.focus();
   };
   return (
-    <Dialog open onClose={onClose} title={`${form.name}: more settings`} className="max-w-2xl" footer={<Button variant="ghost" onClick={onClose}>Done</Button>}>
+    <Dialog open onClose={onClose} title={`${form.name}: ${studio ? "tracking and saved parts" : "more settings"}`} className="max-w-2xl" footer={<Button variant="ghost" onClick={onClose}>Done</Button>}>
+      {studio && <p className="mb-3 text-[13px] text-muted">Edit design and access in <Link className="font-medium text-fg underline underline-offset-2" to={`/app/forms/${form.id}/edit?tab=theme`}>Forms Studio</Link>. Response limits are under More form actions.</p>}
+      {studio && pro.isError && <LoadError onRetry={() => pro.refetch()} />}
       <div role="tablist" aria-label="Form settings" className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
-        {TABS.map((t, i) => (
+        {tabs.map((t, i) => (
           <button key={t.id} ref={(el) => { tabRefs.current[i] = el; }} role="tab" id={`td7-tab-${t.id}`} aria-selected={tab === t.id} aria-controls={`td7-panel-${t.id}`} tabIndex={tab === t.id ? 0 : -1}
             className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-[13px] font-medium ${tab === t.id ? "border-brand text-fg" : "border-transparent text-muted hover:text-fg"}`}
             onClick={() => setTab(t.id)} onKeyDown={(e) => onKey(e, i)} data-testid={`td7-tab-${t.id}`}>{t.label}</button>

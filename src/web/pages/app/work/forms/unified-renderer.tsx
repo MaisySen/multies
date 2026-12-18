@@ -98,6 +98,14 @@ export interface UnifiedFormRendererProps {
   onEditQuestion?: (id: string) => void;
 }
 
+function answerForProgress(value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.some(answerForProgress);
+  if (typeof value === "object") return Object.values(value).some(answerForProgress);
+  return true;
+}
+
 interface QueuedSubmission {
   answers: Record<string, unknown>;
   hidden: Record<string, string>;
@@ -1038,19 +1046,24 @@ function FormSession({
   );
 
   const revealQuestion = useCallback((fields: Record<string, string>) => {
-    const page = pages.findIndex((blocks) => blocks.some((b) => fields[b.id]));
-    if (page >= 0 && page !== clampedStep) {
-      setNavDir(page < clampedStep ? "backward" : "forward");
-      setStepIdx(page);
-    }
-    window.requestAnimationFrame(() => {
+    const focusQuestion = () => {
       const groups = rootRef.current?.querySelectorAll<HTMLElement>("[data-question-id]");
       const group = groups && Array.from(groups).find(el => Object.hasOwn(fields, el.dataset.questionId ?? ""));
       if (!group) return;
       const control = group.querySelector<HTMLElement>('input:not([type="hidden"],[disabled]),textarea:not([disabled]),select:not([disabled]),button:not([disabled])');
       (control ?? group).focus({ preventScroll: true });
       group.scrollIntoView({ block: "center" });
-    });
+    };
+    const page = pages.findIndex((blocks) => blocks.some((b) => fields[b.id]));
+    if (page >= 0 && page !== clampedStep) {
+      setNavDir(page < clampedStep ? "backward" : "forward");
+      setStepIdx(page);
+      window.requestAnimationFrame(focusQuestion);
+    } else {
+      // The field is already mounted. Do not let a deferred focus steal the
+      // next correction on this page.
+      focusQuestion();
+    }
   }, [clampedStep, pages]);
 
   const cancelAdvance = useCallback(() => {
@@ -1625,7 +1638,14 @@ function FormSession({
   const formDescription = effectiveDef.description ? fillRecall(effectiveDef.description, recallCtx) : "";
   const fontFamily = theme.fontFamily?.trim() || FONT_STACKS[theme.preset] || FONT_STACKS.swiss_sans;
   const radiusPx = theme.borderRadiusPx ?? 10;
-  const progressPct = pages.length > 0 ? Math.round(((clampedStep + 1) / pages.length) * 100) : 100;
+  const visibleQuestions = visibleBlocks.filter((b) => b.type !== "hidden" && isInputBlock(b.type));
+  const answeredQuestions = visibleQuestions.filter((b) => answerForProgress(answers[b.id])).length;
+  const steppedProgress = pages.length > 1;
+  const progressMax = steppedProgress ? pages.length : visibleQuestions.length;
+  const progressDone = steppedProgress ? clampedStep + 1 : answeredQuestions;
+  const progressPct = progressMax > 0 ? Math.round((progressDone / progressMax) * 100) : 0;
+  const progressLabel = steppedProgress ? `Step ${progressDone} of ${progressMax}` : `${progressDone} of ${progressMax} questions answered`;
+  const showProgress = settings.showProgressBar && !submittedResult && !isFormClosed && !isPasswordLocked && progressMax > 0;
 
   const surface = theme.surface ?? "minimal_doc";
   const backdropUrl = safeMediaUrl(theme.backdropImageUrl);
@@ -2208,20 +2228,6 @@ function FormSession({
             )}
           </div>
 
-          {/* Hidden honeypot for spam defense */}
-          <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
-            <label>
-              Website
-              <input
-                tabIndex={-1}
-                autoComplete="off"
-                value={trap}
-                onChange={(e) => setTrap(e.target.value)}
-                name="website"
-              />
-            </label>
-          </div>
-
           {!isWelcomeOnly && (
             <div className="flex flex-wrap items-center gap-3.5 pt-2">
               {submissionNotice || <button
@@ -2337,20 +2343,6 @@ function FormSession({
           )}
         </div>
 
-        {/* Hidden honeypot for spam defense */}
-        <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
-          <label>
-            Website
-            <input
-              tabIndex={-1}
-              autoComplete="off"
-              value={trap}
-              onChange={(e) => setTrap(e.target.value)}
-              name="website"
-            />
-          </label>
-        </div>
-
         {!isWelcomeOnly && (
           <div className={footerAlignClass}>
             {submissionNotice}
@@ -2417,19 +2409,20 @@ function FormSession({
 
   // Clean hairline 2px top progress bar pinned flush to top
   const renderTopEdgeProgressBar = () => {
-    if (!isTypeformLayout || !settings.showProgressBar || submittedResult || isFormClosed || pages.length <= 1) {
+    if (!isTypeformLayout || !showProgress) {
       return null;
     }
     const posClass = !embed && !previewMode ? "fixed top-0 inset-x-0 z-30" : "sticky top-0 inset-x-0 z-20";
     return (
       <div
-        className={`${posClass} h-[2px] w-full overflow-hidden`}
+        className={`${posClass} h-1 w-full overflow-hidden`}
         style={{ backgroundColor: `color-mix(in srgb, ${theme.accentColor} 18%, transparent)` }}
         role="progressbar"
         aria-label="Form progress"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={progressPct}
+        aria-valuetext={progressLabel}
       >
         <div
           className={reducedMotion ? "h-full" : "h-full transition-[width] duration-300 ease-out"}
@@ -2513,10 +2506,10 @@ function FormSession({
       <div className={surface === "minimal_doc" ? "" : "p-5 sm:p-8"}>
         {/* Top utility row: language switcher + non-typeform progress bar */}
         {(availableLocales.length > 0 ||
-          (!isTypeformLayout && settings.showProgressBar && !submittedResult && !isFormClosed && pages.length > 1)) && (
+          (!isTypeformLayout && showProgress)) && (
           <div className="mb-5 space-y-2.5">
             {availableLocales.length > 0 && <div className="flex justify-end">{renderLocaleSwitcher()}</div>}
-            {!isTypeformLayout && settings.showProgressBar && !submittedResult && !isFormClosed && pages.length > 1 && (
+            {!isTypeformLayout && showProgress && (
               <div
                 className="h-1.5 w-full overflow-hidden rounded-full bg-fill"
                 role="progressbar"
@@ -2524,6 +2517,7 @@ function FormSession({
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={progressPct}
+                aria-valuetext={progressLabel}
               >
                 <div
                   className={reducedMotion ? "h-full" : "h-full transition-[width] duration-200"}
@@ -2641,6 +2635,8 @@ function FormSession({
         />
       )}
 
+      {/* Submit still sends the trap value for every layout, including chat. */}
+      <input hidden aria-hidden="true" style={{ display: "none" }} tabIndex={-1} autoComplete="off" value={trap} onChange={(e) => setTrap(e.target.value)} name="website" />
       {renderTopEdgeProgressBar()}
 
       {isSplit ? (
@@ -2790,10 +2786,10 @@ function FormSession({
           )}
           <main className="mx-auto w-full max-w-[680px] px-5 py-10 sm:px-8 sm:py-14">
             {(availableLocales.length > 0 ||
-              (settings.showProgressBar && !submittedResult && !isFormClosed && pages.length > 1)) && (
+              (showProgress)) && (
               <div className="mb-6 space-y-2.5">
                 {availableLocales.length > 0 && <div className="flex justify-end">{renderLocaleSwitcher()}</div>}
-                {settings.showProgressBar && !submittedResult && !isFormClosed && pages.length > 1 && (
+                {showProgress && (
                   <div
                     className="h-1.5 w-full overflow-hidden rounded-full bg-fill"
                     role="progressbar"
@@ -2801,6 +2797,7 @@ function FormSession({
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={progressPct}
+                    aria-valuetext={progressLabel}
                   >
                     <div
                       className={reducedMotion ? "h-full" : "h-full transition-[width] duration-200"}

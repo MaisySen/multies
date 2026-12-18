@@ -1067,7 +1067,7 @@ export function ConnectPanel({
                 <div>
                   <h2 className="text-sm font-semibold text-fg">Post-submit actions</h2>
                   <p className="text-xs text-muted">
-                    Run CRM lead intake, quotes, e-sign contracts, client portals, tables, or emails on submit.
+                    Only enabled actions run after submission. Set the form’s default task or contact destination from Response delivery in the Forms directory.
                   </p>
                 </div>
               </div>

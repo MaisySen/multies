@@ -130,6 +130,7 @@ export function LogicDagSimulator({
   definition: FormDefinitionV2;
   onChange: (next: FormDefinitionV2) => void;
 }) {
+  const [draftRule, setDraftRule] = useState<LogicRuleV2 | null>(null);
   const [simAnswers, setSimAnswers] = useState<Record<string, unknown>>({});
   const [simHiddenRows, setSimHiddenRows] = useState<Array<{ key: string; value: string }>>(() => {
     const hiddenBlocks = definition.blocks.filter((b) => b.type === "hidden" && b.hiddenKey);
@@ -310,12 +311,41 @@ export function LogicDagSimulator({
       id: `rule_${Date.now().toString(36)}`,
       match: "all",
       conditions: [{ source: firstSource, op: "equals", value: "" }],
-      actions: [defaultAction("show_block", definition.blocks, definition.outcomes ?? [])],
+      actions: [{ type: "show_block", blockId: "" }],
     };
-    onChange({ ...definition, logic: [...(definition.logic ?? []), rule] });
+    setDraftRule(rule);
+  };
+
+  const savedRules = definition.logic ?? [];
+  const rules = draftRule ? [...savedRules, draftRule] : savedRules;
+  const draftReady = draftRule && draftRule.conditions.length > 0 && draftRule.actions.length > 0
+    && draftRule.conditions.every((condition) => {
+      if (!sourceOptions.some((option) => option.value === condition.source)) return false;
+      if (condition.op === "is_empty" || condition.op === "is_not_empty") return true;
+      if (Array.isArray(condition.value)) return condition.value.some((value) => String(value).trim() !== "");
+      return condition.value !== undefined && condition.value !== null && String(condition.value).trim() !== "";
+    })
+    && draftRule.actions.every((action) => {
+      if (action.type === "show_block" || action.type === "hide_block" || action.type === "require_block") return definition.blocks.some((block) => block.id === action.blockId);
+      if (action.type === "hide_choices") return definition.blocks.some((block) => block.id === action.blockId && action.optionIds.length && action.optionIds.every((id) => block.options?.some((option) => option.id === id)));
+      if (action.type === "jump_to") return definition.blocks.some((block) => block.id === action.targetBlockId);
+      if (action.type === "set_outcome") return definition.outcomes.some((outcome) => outcome.id === action.outcomeId);
+      if (action.type === "redirect") {
+        try { return ["https:", "http:"].includes(new URL(action.url).protocol); } catch { return false; }
+      }
+      if (action.type === "calculate") return !!action.variable.trim() && Number.isFinite(action.value);
+      return true;
+    });
+  const draftIssue = draftRule ? validateDefinitionV2({ ...definition, logic: rules }, { forPublish: false })
+    .find((issue) => issue.ruleId === draftRule.id) : undefined;
+  const saveNewRule = () => {
+    if (!draftRule || !draftReady || draftIssue) return;
+    onChange({ ...definition, logic: rules });
+    setDraftRule(null);
   };
 
   const updateRule = (ruleId: string, patch: Partial<LogicRuleV2>) => {
+    if (draftRule?.id === ruleId) { setDraftRule({ ...draftRule, ...patch }); return; }
     onChange({
       ...definition,
       logic: (definition.logic ?? []).map((r) => (r.id === ruleId ? { ...r, ...patch } : r)),
@@ -323,6 +353,7 @@ export function LogicDagSimulator({
   };
 
   const deleteRule = (ruleId: string) => {
+    if (draftRule?.id === ruleId) { setDraftRule(null); return; }
     onChange({
       ...definition,
       logic: (definition.logic ?? []).filter((r) => r.id !== ruleId),
@@ -633,19 +664,19 @@ export function LogicDagSimulator({
                 Branch visibility, jump forward, hide choices, calculate variables, or pick outcomes.
               </p>
             </div>
-            <Button size="sm" onClick={addRule} disabled={definition.blocks.length === 0} data-testid="add-logic-rule-btn">
+            <Button size="sm" onClick={addRule} disabled={definition.blocks.length === 0 || !!draftRule} data-testid="add-logic-rule-btn">
               <IconPlus className="h-3.5 w-3.5" />
               Add rule
             </Button>
           </div>
 
-          {(definition.logic ?? []).length === 0 ? (
+          {rules.length === 0 ? (
             <p className="rounded-lg border border-dashed border-line py-6 text-center text-xs text-muted">
               No logic rules yet. Add a rule to conditionally show, hide, jump, or calculate scores.
             </p>
           ) : (
             <div className="space-y-3">
-              {definition.logic.map((rule, rIdx) => (
+              {rules.map((rule, rIdx) => (
                 <div
                   key={rule.id}
                   className="space-y-2.5 rounded-xl border border-line bg-elevated/40 p-3"
@@ -653,7 +684,7 @@ export function LogicDagSimulator({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="font-semibold text-fg">Rule {rIdx + 1}</span>
+                      <span className="font-semibold text-fg">{draftRule?.id === rule.id ? "New rule · Unsaved" : `Rule ${rIdx + 1}`}</span>
                       <span className="text-muted">When</span>
                       <Select
                         aria-label="Rule match mode"
@@ -672,7 +703,7 @@ export function LogicDagSimulator({
                       onClick={() => deleteRule(rule.id)}
                     >
                       <IconTrash className="h-3.5 w-3.5" />
-                      Delete
+                      {draftRule?.id === rule.id ? "Discard" : "Delete"}
                     </Button>
                   </div>
 
@@ -791,6 +822,7 @@ export function LogicDagSimulator({
                               })
                             }
                             className="inline-flex h-7 w-7 items-center justify-center rounded text-subtle hover:text-bad"
+                            disabled={rule.conditions.length <= 1}
                             aria-label="Remove condition"
                           >
                             <IconTrash className="h-3.5 w-3.5" />
@@ -863,6 +895,7 @@ export function LogicDagSimulator({
                             onChange={(e) => updateAction(rule, aIdx, { ...act, blockId: e.target.value })}
                             className="h-8 min-w-[160px] flex-1 text-xs"
                           >
+                            <option value="">Choose a block</option>
                             {definition.blocks.map((b) => (
                               <option key={b.id} value={b.id}>
                                 {b.label || b.id}
@@ -1006,6 +1039,7 @@ export function LogicDagSimulator({
                             updateRule(rule.id, { actions: rule.actions.filter((_, i) => i !== aIdx) })
                           }
                           className="inline-flex h-7 w-7 items-center justify-center rounded text-subtle hover:text-bad"
+                          disabled={rule.actions.length <= 1}
                           aria-label="Remove action"
                         >
                           <IconTrash className="h-3.5 w-3.5" />
@@ -1029,6 +1063,10 @@ export function LogicDagSimulator({
                       Add action
                     </Button>
                   </div>
+                  {draftRule?.id === rule.id && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+                    <p className="text-xs text-muted">{draftIssue?.message ?? (draftReady ? "Ready to add to the form draft." : "Complete a condition and choose what it should do.")}</p>
+                    <Button size="sm" disabled={!draftReady || !!draftIssue} onClick={saveNewRule}>Save rule</Button>
+                  </div>}
                 </div>
               ))}
             </div>

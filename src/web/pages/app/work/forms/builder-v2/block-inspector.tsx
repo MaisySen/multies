@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import {
   checkThemeContrast,
   FORM_V2_BLOCK_TYPES,
+  isInputBlock,
   suggestAccessibleTextColor,
   type FormBlockType,
   type FormBlockV2,
@@ -518,13 +519,13 @@ export function BlockInspector({
           <div className="space-y-5" data-testid="inspector-panel-question">
             {!selectedBlock ? (
               <p className="py-8 text-center text-xs text-muted">
-                Select any question on the canvas or left outline to configure its settings.
+                Select a block on the canvas or in the outline to configure it.
               </p>
             ) : (
               <>
                 <div className="space-y-3.5">
                   <label className="block space-y-1">
-                    <span className="text-xs font-medium text-muted">Question text</span>
+                    <span className="text-xs font-medium text-muted">{isInputBlock(selectedBlock.type) ? "Question text" : "Block text"}</span>
                     <Textarea rows={2} value={selectedBlock.label ?? ""} data-testid="inspector-question-text"
                       onChange={e => patchSelectedBlock({ label: e.target.value })}
                       className="min-h-16 bg-surface text-sm max-sm:text-base"
@@ -532,14 +533,14 @@ export function BlockInspector({
                   </label>
 
                   <label className="block space-y-1">
-                    <span className="text-[11px] font-medium text-muted">Question type</span>
+                    <span className="text-[11px] font-medium text-muted">{isInputBlock(selectedBlock.type) ? "Question type" : "Block type"}</span>
                     <Select
                       value={selectedBlock.type}
                       onChange={(e) => patchSelectedBlock({ type: e.target.value as FormBlockType })}
                       className="h-8 bg-surface text-xs"
                       data-testid="inspector-block-type"
                     >
-                      {FORM_V2_BLOCK_TYPES.map((t) => (
+                      {FORM_V2_BLOCK_TYPES.filter((t) => isInputBlock(t) === isInputBlock(selectedBlock.type)).map((t) => (
                         <option key={t} value={t}>
                           {BLOCK_CATALOG_MAP[t].label}
                         </option>
@@ -547,7 +548,7 @@ export function BlockInspector({
                     </Select>
                   </label>
 
-                  <div className="flex items-center justify-between pt-0.5">
+                  {isInputBlock(selectedBlock.type) && <div className="flex items-center justify-between pt-0.5">
                     <span className="text-xs font-medium text-fg">Required</span>
                     <Switch
                       checked={Boolean(selectedBlock.required)}
@@ -555,7 +556,7 @@ export function BlockInspector({
                       label="Required field"
                       testId="inspector-required-toggle"
                     />
-                  </div>
+                  </div>}
                 </div>
 
                 {/* Granular Validations by Block Type */}

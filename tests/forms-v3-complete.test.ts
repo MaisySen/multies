@@ -476,10 +476,11 @@ describe("6. 6-Dimension Analytics, Daily Series, Favorites, Insights & Shareabl
     await ctx.owner.post(`/api/public/forms/${form.slug}/v2/funnel`, { event: "view" });
     await ctx.owner.post(`/api/public/forms/${form.slug}/v2/funnel`, { event: "start" });
 
-    // Human submission via Chrome on macOS from AU via LinkedIn
+    // Use the real browser renderer endpoint, not just the separate v2 submit integration route below.
+    // Human submission via Chrome on macOS from AU via LinkedIn.
     const humanSub = await ctx.owner.call(
       "POST",
-      `/api/public/forms/${form.slug}/v2/submit`,
+      `/api/public/forms/${form.slug}`,
       {
         answers: {
           full_name: "Liam Chen",

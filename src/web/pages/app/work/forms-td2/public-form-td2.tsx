@@ -302,8 +302,9 @@ export function PublicFormTd2({ slug, form, oneAtATime: forceOne, embed }: { slu
     if (x.type === "multiselect") {
       const picked = Array.isArray(value) ? value : [];
       return (
-        <fieldset key={x.id} className={animate} disabled={disabled} aria-invalid={err ? true : undefined} aria-describedby={errId}>
+        <fieldset key={x.id} className={animate} disabled={disabled} aria-invalid={err ? true : undefined} aria-describedby={[`${x.id}-pick-several`, errId].filter(Boolean).join(" ")}>
           <legend id={`${x.id}-label`} className="mb-1.5 text-[13px] font-medium">{label}</legend>
+          <p id={`${x.id}-pick-several`} className="mb-1.5 text-[13px] text-muted">Select all that apply.</p>
           <div className="space-y-1.5">
             {x.options?.map((o, oi) => (
               <label key={o} className="flex min-h-11 items-center gap-2 text-[14px] sm:min-h-0">
@@ -357,9 +358,7 @@ export function PublicFormTd2({ slug, form, oneAtATime: forceOne, embed }: { slu
             <form className="mt-6 space-y-5" noValidate onKeyDown={onKey} onSubmit={(e) => { e.preventDefault(); if (last) void submit(); else next(); }} data-testid="public-form" data-mode={oneAtATime ? "one" : "pages"}>
               <div data-step className="space-y-5">{screen.map(render)}</div>
               {/* A trap for bots: hidden from people and screen readers. */}
-              <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
-                <label>Website<input tabIndex={-1} autoComplete="off" value={trap} onChange={(e) => setTrap(e.target.value)} name="website" /></label>
-              </div>
+              <input hidden aria-hidden="true" style={{ display: "none" }} tabIndex={-1} autoComplete="off" value={trap} onChange={(e) => setTrap(e.target.value)} name="website" />
               {errors._ && <p role="alert" className="text-[12.5px] text-bad">{errors._}</p>}
               <div className="flex items-center gap-2 pt-1">
                 {pos > 0 && <Button type="button" variant="ghost" onClick={back} data-testid="form-back">Back</Button>}
