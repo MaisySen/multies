@@ -71,7 +71,7 @@ function sanitizeUserAnswer(raw: string, sourceCount: number): string {
  * Match tool-shaped lines/blocks, not ordinary mentions of a function in a sentence. */
 export function isToolTranscript(text: string): boolean {
   return /(?:^|\n)\s*(?:[-*]|\d+[.)])?\s*(?:`{1,3})?(?:call(?:ing|ed)?\s+)?(?:query|search|read|list|get|propose|find)_[a-z_]+\s*\(/im.test(text)
-    || /<\/?function(?:[=>\s])|^\s*(?:```(?:json)?\s*)?[\[{]\s*[{"\s]*"(?:tool|tool_calls|arguments|name)"\s*:/im.test(text)
+    || /<\/?function(?:[=>\s])|^\s*(?:```(?:json)?\s*)?[[{]\s*[{"\s]*"(?:tool|tool_calls|arguments|name)"\s*:/im.test(text)
     || /(?:let['’]?s|i(?:['’]ll| will)|we(?:['’]ll| will))\s+(?:now\s+)?wait for (?:the |a )?(?:tool |query )?(?:response|results?)\b/i.test(text);
 }
 
