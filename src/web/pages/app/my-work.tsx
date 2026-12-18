@@ -131,8 +131,8 @@ export function MyWorkPage() {
   const day = w ? (ui ? formatDateIn(new Date(`${w.date}T12:00:00Z`), ui, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }) : new Date(`${w.date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })) : null;
   const next = w ? nextMeeting(w.meetings) : null;
   const focus = w ? focusItems(w) : [];
-  const due = w?.dueToday.length ?? c?.tasks.dueToday ?? 0;
-  const overdue = w?.overdue.length ?? c?.tasks.overdue ?? 0;
+  const due = w?.taskTotals?.dueToday ?? w?.dueToday.length ?? c?.tasks.dueToday ?? 0;
+  const overdue = w?.taskTotals?.overdue ?? w?.overdue.length ?? c?.tasks.overdue ?? 0;
   const mentions = (w?.mentions.length ?? 0) + (c?.chat.mentions ?? 0);
   // R46 mobile: when every count is zero, one calm line says so instead of five tiles of zeros and a second empty card.
   const allQuiet = !!w && !!nothing && !!c && allClear({ unread: c.mail.inbox, due, overdue, mentions, approvals: w.approvals.length, meeting: !!next });

@@ -20,29 +20,20 @@ async function signUp(page: Page, name = "Gita Group") {
 test("My Work greeting groups large counts (MB-350)", async ({ page }) => {
   const { headers } = await signUp(page);
   void headers;
-  // One item due today in the My Work read so the greeting speaks; the counts carry the large totals.
+  // The overview API reports accurate totals even though each task list is capped.
+  let overdue = 0;
   await page.route("**/api/my-work**", async (route) => {
     const res = await route.fetch();
     const body = await res.json();
     body.dueToday = [{ id: "t1", title: "Send the weekly numbers", subtitle: "Task", url: "/app/tasks", at: null }];
-    await route.fulfill({ response: res, json: body });
-  });
-  await page.route("**/api/counts**", async (route) => {
-    const res = await route.fetch();
-    const body = await res.json();
-    body.tasks = { ...body.tasks, dueToday: 1500, overdue: 0 };
+    body.overdue = overdue ? [{ id: "t2", title: "Review the numbers", subtitle: "Task", url: "/app/tasks", at: null }] : [];
+    body.taskTotals = { dueToday: 1500, overdue };
     await route.fulfill({ response: res, json: body });
   });
   await page.goto("/app/my-work");
   await expect(page.getByText("1,500 due today", { exact: false }).first()).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(/\b1500 due today/)).toHaveCount(0);
-  await page.unroute("**/api/counts**");
-  await page.route("**/api/counts**", async (route) => {
-    const res = await route.fetch();
-    const body = await res.json();
-    body.tasks = { ...body.tasks, dueToday: 1500, overdue: 1204 };
-    await route.fulfill({ response: res, json: body });
-  });
+  overdue = 1204;
   await page.reload();
   await expect(page.getByText("1,204 overdue and 1,500 due today.", { exact: false })).toBeVisible({ timeout: 20_000 });
 });
