@@ -14,7 +14,7 @@ import {
   CATALOGUE, connectIntegration, createIncomingHook, deleteIncomingHook, getIncomingHook, listIncomingHooks, listIntegrations, readHookPayload, receiveIncoming, updateIncomingHook,
 } from "../services/suite/integrations";
 import {
-  bookSlot, bookingIcs, cancelByGuest, cancelByHost, getMyPage, guestBooking, listBookingsPage, publicAvailability, savePage, schedulingEnabled,
+  bookSlot, bookingIcs, cancelByGuest, cancelByHost, getMyPage, guestBooking, listBookingsPage, publicAvailability, removePage, savePage, schedulingEnabled,
 } from "../services/suite/scheduling";
 import { ShieldBody } from "./booking-plus";
 import { requireShield } from "../services/spam-shield";
@@ -30,7 +30,7 @@ export const HookCreate = z.object({ name: z.string().trim().min(1).max(80), act
 export const HookPatch = z.object({ name: z.string().trim().min(1).max(80).optional(), enabled: z.boolean().optional(), config: HookConfig.optional() });
 const Range = z.tuple([z.string().max(5), z.string().max(5)]);
 export const PageBody = z.object({
-  slug: z.string().max(40).optional(), title: z.string().max(120).optional(), description: z.string().max(1000).optional(), timezone: z.string().max(60).optional(),
+  id: z.string().max(60).optional(), slug: z.string().max(40).optional(), title: z.string().max(120).optional(), description: z.string().max(1000).optional(), timezone: z.string().max(60).optional(),
   hours: z.object({ sun: z.array(Range).max(6), mon: z.array(Range).max(6), tue: z.array(Range).max(6), wed: z.array(Range).max(6), thu: z.array(Range).max(6), fri: z.array(Range).max(6), sat: z.array(Range).max(6) }).partial().optional(),
   slotMin: z.number().int().optional(), bufferMin: z.number().int().optional(), maxDaysAhead: z.number().int().optional(), minNoticeMin: z.number().int().optional(),
   video: z.boolean().optional(), enabled: z.boolean().optional(),
@@ -103,6 +103,7 @@ export function schedulingRoutes() {
     .use("*", requireAuth)
     .get("/page", async (c) => c.json({ page: await getMyPage(c.var.deps, actor(c)) }))
     .put("/page", async (c) => c.json({ page: await savePage(c.var.deps, actor(c), await parseBody(c, PageBody)) }))
+    .delete("/page/:id", async (c) => c.json(await removePage(c.var.deps, actor(c), c.req.param("id"))))
     .get("/bookings", async (c) => {
       const q = parseQuery(c, BookingsQuery);
       // R115: one page at a time; nextCursor is set while more bookings exist (the list loads them with Load more).
@@ -116,6 +117,7 @@ export function bookRoutes() {
   const writes = publicLimit(10, (c) => `book:${c.var.ip}`);
   const reads = publicLimit(120, (c) => `bookr:${c.var.ip}`);
   return new Hono<AppEnv>()
+    .use("*", async (c, next) => { c.header("cache-control", "private, no-store"); await next(); })
     .use("*", enabledOnly)
     .get("/bookings/:id", reads, async (c) => c.json(await guestBooking(c.var.deps, c.req.param("id"), c.req.query("t") ?? "")))
     .get("/bookings/:id/ics", reads, async (c) => new Response(await bookingIcs(c.var.deps, c.req.param("id"), c.req.query("t") ?? ""), {

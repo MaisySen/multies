@@ -308,7 +308,7 @@ describe("scheduling", () => {
     expect((await guest().post("/api/book/olive", { startsAt: "2026-10-25T22:00:00.000Z", name: "A", email: "bad" })).status).toBe(422);
     expect((await guest().get("/api/book/nobody")).status).toBe(404);
     await c.put("/api/scheduling/page", { enabled: false });
-    expect((await guest().get("/api/book/olive")).status).toBe(404);
+    expect((await guest().get("/api/book/olive")).status).toBe(409);
     await c.put("/api/scheduling/page", { enabled: true });
     await book("2026-11-01T22:00:00.000Z");
 
