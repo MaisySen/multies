@@ -24,3 +24,12 @@ export function leadMembershipSql(orgId: string) {
     )
   ))`;
 }
+
+/** Pipeline classification only. Actual response metrics use firstResponseAt. */
+export function contactedLeadSql() {
+  return sql`(
+    ${contacts.firstResponseAt} is not null
+    or upper(trim(coalesce(${contacts.leadState}, ''))) in ('CONTACTED', 'ENGAGED')
+    or lower(trim(coalesce(${contacts.leadStatus}, ''))) = 'contacted'
+  )`;
+}

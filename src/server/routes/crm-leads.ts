@@ -65,7 +65,7 @@ import {
 } from "../db/schema";
 import { HttpError, badRequest, notFound } from "../lib/errors";
 import { containsAny } from "../lib/like-search";
-import { inChunks, inIds, notInIds } from "../lib/sql-chunks";
+import { inChunks, inIds } from "../lib/sql-chunks";
 import { parseBody, requireAuth } from "../middleware";
 import { flagOnForOwner, flagOnNow } from "../services/console/flag-gate";
 import {
@@ -89,7 +89,7 @@ import {
   resolveDedupeReview,
 } from "../services/crm/dedupe";
 import { ingestLead } from "../services/crm/intake";
-import { leadMembershipSql } from "../services/crm/lead-membership";
+import { contactedLeadSql, leadMembershipSql } from "../services/crm/lead-membership";
 import {
   assignContactGroup,
   bulkLeadAction,
@@ -419,15 +419,14 @@ async function queryFilteredLeads(
     eq(contacts.orgId, orgId),
     isNull(contacts.deletedAt),
     leadMembershipSql(orgId),
+    sql`coalesce(${contacts.leadState}, '') <> 'ARCHIVED'`,
   ];
 
   if (query.contactId) conds.push(eq(contacts.id, query.contactId));
 
   const tab = query.tab?.trim() || "all";
   if (tab === "uncontacted") {
-    conds.push(isNull(contacts.firstResponseAt));
-    const notContacted = notInIds(contacts.leadState, ["CONTACTED", "ENGAGED"]);
-    if (notContacted) conds.push(notContacted);
+    conds.push(sql`not ${contactedLeadSql()}`);
   } else if (tab === "follow_ups") {
     conds.push(isNotNull(contacts.followUpAt));
   } else if (tab === "recently_viewed") {
@@ -496,13 +495,9 @@ async function queryFilteredLeads(
 
   const contactedStatus = query.contactedStatus?.trim();
   if (contactedStatus === "contacted") {
-    conds.push(
-      or(isNotNull(contacts.firstResponseAt), inIds(contacts.leadState, ["CONTACTED", "ENGAGED"]))!,
-    );
+    conds.push(contactedLeadSql());
   } else if (contactedStatus === "uncontacted") {
-    conds.push(isNull(contacts.firstResponseAt));
-    const notContacted = notInIds(contacts.leadState, ["CONTACTED", "ENGAGED"]);
-    if (notContacted) conds.push(notContacted);
+    conds.push(sql`not ${contactedLeadSql()}`);
   }
 
   const dateFrom = parseQueryDate(query.dateFrom);
