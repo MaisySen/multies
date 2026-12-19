@@ -36,35 +36,40 @@ export function MailboxesPage() {
   const isAdmin = isWorkspaceAdminRole(me.data?.organization?.role);
   const [creating, setCreatingState] = useState(params.get("add") === "1");
   const setCreating = (v: boolean) => { setCreatingState(v); if (!v && params.has("add")) setParams((p) => { const n = new URLSearchParams(p); n.delete("add"); return n; }, { replace: true }); };
+  const hasDomains = !!domains.data?.length;
   const noDomains = domains.data?.length === 0;
   const usage = org.data?.usage;
   const limits = org.data?.plan.limits;
   return (
     <>
       <PageHeader title="Mailboxes" description="Inboxes for people, and aliases that forward role addresses wherever they need to go."
-        actions={!noDomains && isAdmin && <Button size="sm" onClick={() => setCreating(true)}><IconPlus className="h-4 w-4" />{tab === "aliases" ? "New alias" : "New mailbox"}</Button>} />
+        actions={hasDomains && isAdmin && <Button size="sm" onClick={() => setCreating(true)}><IconPlus className="h-4 w-4" />{tab === "aliases" ? "New alias" : "New mailbox"}</Button>} />
       <div role="tablist" aria-label="Address type" className="mb-5 inline-flex rounded-lg bg-fill p-0.5">
         {(["mailboxes", "aliases"] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setParams(t === "aliases" ? { tab: t } : {})}
             className={cn("rounded-md px-3 py-1.5 text-[13px] font-medium capitalize transition-colors max-sm:min-h-11", tab === t ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg")}>
-            {t}{" "}{usage && limits && <span className="ml-1 text-subtle tabular-nums">{usage[t]}/{limits[t].toLocaleString(LOCALE)}</span>}
+            {t}{" "}{t === "aliases" && noDomains
+              ? <span className="ml-1 normal-case text-subtle">Needs a domain</span>
+              : usage && limits && (t !== "aliases" || hasDomains) && <span className="ml-1 text-subtle tabular-nums">{usage[t]}/{limits[t].toLocaleString(LOCALE)}</span>}
           </button>
         ))}
       </div>
-      {noDomains && free.data?.enabled && tab === "mailboxes" ? (
+      {domains.isError && !domains.data ? <Card><LoadError onRetry={() => domains.refetch()} /></Card>
+        : !domains.data ? <ListSkeleton />
+        : noDomains && free.data?.enabled && tab === "mailboxes" ? (
         <div className="space-y-4">
           <FreeAddressCard />
           {free.data.addresses.length > 0 && <MailboxList domains={[]} freeDomain={free.data.domain} onCreate={() => setCreating(true)} />}
           <p className="text-sm text-muted">Have your own domain? <Link to={appHref("/app/domains")} className="font-medium text-brand hover:underline">Add it</Link> for mailboxes and aliases on it.</p>
         </div>
       ) : noDomains ? (
-        <Card><EmptyState icon={<IconMention />} title="Add a domain first" body="Mailboxes and aliases live on your own domain. Add one and we'll walk you through DNS." action={<ButtonLink to={appHref("/app/domains")}>Go to domains <IconArrowRight className="h-4 w-4" /></ButtonLink>} /></Card>
+        <Card><EmptyState icon={<IconMention />} title="Add a domain first" body={tab === "aliases" ? "Forwarding aliases require your own domain. A free Multies address can't have aliases." : "Add your own domain and we'll walk you through DNS."} action={<ButtonLink to={appHref("/app/domains")}>Go to domains <IconArrowRight className="h-4 w-4" /></ButtonLink>} /></Card>
       ) : tab === "mailboxes" ? (
         <MailboxList domains={domains.data ?? []} freeDomain={free.data?.enabled ? free.data.domain : undefined} onCreate={() => setCreating(true)} />
       ) : (
         <AliasList domains={domains.data ?? []} onCreate={() => setCreating(true)} />
       )}
-      {isAdmin && (tab === "mailboxes"
+      {isAdmin && hasDomains && (tab === "mailboxes"
         ? <CreateMailboxDialog open={creating} onClose={() => setCreating(false)} domains={domains.data ?? []} />
         : <CreateAliasDialog open={creating} onClose={() => setCreating(false)} domains={domains.data ?? []} />)}
     </>

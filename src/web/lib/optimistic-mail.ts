@@ -38,6 +38,7 @@ export function applyMailAction(data: MailListData | undefined, ids: string[], a
     if (action === "unsnooze") return m;
     if (action === "snooze") return folder === "inbox" && !searching ? null : m;
     if (dest === "gone") return null;
+    if (searching && dest === "trash") return null;
     if (searching) return dest === "elsewhere" ? m : { ...m, folder: dest as MessageListItem["folder"] };
     // A move to the folder already on screen keeps it (e.g. "Move to inbox" while in Inbox).
     if (dest !== "elsewhere" && dest === folder) return m;

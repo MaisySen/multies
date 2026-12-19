@@ -4,13 +4,13 @@ import type { AppEnv } from "../context";
 import { parseBody, parseQuery, requireAdmin, requireAuth } from "../middleware";
 import {
   agentAudit, approveSend, createAgent, createAgentKey, deleteAgent, getAgent, listAgentKeys, listAgents, listApprovals, listThreads, readThread,
-  rejectSend, revokeAgentKey, scopeFor, updateAgent,
+  rejectSend, revokeAgentKey, scopeFor, sharedInboxScope, updateAgent,
 } from "../services/agents";
 import { agentTrackRecord } from "../services/agents/autonomy";
 import { ThreadViewQuery } from "./thread-state";
 
 // R52: query schemas built once per isolate, not on every request (zod schema construction is real CPU on a warm request).
-const Q_AGENTS_1 = z.object({ mailboxId: z.string().optional(), folder: z.enum(["inbox", "sent", "archive", "spam"]).optional(), before: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) });
+const Q_AGENTS_1 = z.object({ shared: z.literal("1").optional(), mailboxId: z.string().optional(), folder: z.enum(["inbox", "sent", "archive", "spam"]).optional(), before: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) });
 const Q_AGENTS_2 = z.object({ status: z.enum(["pending", "sent", "rejected", "failed", "expired"]).optional(), agentId: z.string().optional() });
 
 const ApprovalMode = z.enum(["always", "external", "never"]);
@@ -30,13 +30,15 @@ export function agentRoutes() {
       }));
       return c.json(await createAgent(c.var.deps, c.var.auth, input), 201);
     })
-    // The shared inbox: threads across every mailbox this person can open, with agent activity labelled.
+    // Thread listing remains compatible for existing consumers; Shared requests team mailbox copies explicitly.
     .get("/threads", async (c) => {
       const q = parseQuery(c, Q_AGENTS_1.merge(ThreadViewQuery));
       // Round 22: the list shows open threads unless a view says otherwise (all, mine, unassigned, assigned, waiting, done).
-      return c.json(await listThreads(c.var.deps, c.var.auth.orgId, await scopeFor(c.var.deps, c.var.auth), { ...q, view: q.view ?? "open", viewerUserId: c.var.auth.userId }));
+      const sharedOnly = q.shared === "1";
+      const scope = await (sharedOnly ? sharedInboxScope : scopeFor)(c.var.deps, c.var.auth);
+      return c.json(await listThreads(c.var.deps, c.var.auth.orgId, scope, { ...q, sharedOnly, view: q.view ?? "open", viewerUserId: c.var.auth.userId }));
     })
-    .get("/threads/:id", async (c) => c.json(await readThread(c.var.deps, c.var.auth, c.req.param("id"), new URL(c.req.url).origin, c.req.raw.headers)))
+    .get("/threads/:id", async (c) => c.json(await readThread(c.var.deps, c.var.auth, c.req.param("id"), new URL(c.req.url).origin, c.req.raw.headers, c.req.query("shared") === "1")))
     .get("/:id", async (c) => c.json(await getAgent(c.var.deps, c.var.auth.orgId, c.req.param("id"))))
     .patch("/:id", requireAdmin, async (c) => {
       const patch = await parseBody(c, z.object({

@@ -147,8 +147,9 @@ export function LabelChips({ labels, onRemove, className }: { labels?: string[];
   );
 }
 
-export function useLabels(enabled = true) {
-  return useQuery({ queryKey: ["mail", "labels"], enabled, queryFn: async () => (await api.get<{ labels: { label: string; threads: number }[] }>("/mail/labels")).labels, staleTime: 60_000 });
+export function useLabels(mailboxId: string) {
+  return useQuery({ queryKey: ["mail", "labels", mailboxId], enabled: !!mailboxId, queryFn: async () =>
+    (await api.get<{ labels: { label: string; threads: number }[] }>(`/mail/labels?${new URLSearchParams({ mailboxId })}`)).labels, staleTime: 60_000 });
 }
 
 /** Add or remove a label on a thread, from the reader. */
@@ -161,8 +162,8 @@ export function useLabelEdit() {
 }
 
 /** The reader's label button: tick existing labels or name a new one. */
-export function LabelMenu({ threadId, labels }: { threadId: string; labels: string[] }) {
-  const all = useLabels();
+export function LabelMenu({ mailboxId, threadId, labels }: { mailboxId: string; threadId: string; labels: string[] }) {
+  const all = useLabels(mailboxId);
   const { add, remove } = useLabelEdit();
   const [name, setName] = useState("");
   const names = [...new Set([...(all.data ?? []).map((l) => l.label), ...labels])].sort();
