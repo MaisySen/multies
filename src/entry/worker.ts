@@ -64,6 +64,7 @@ import { ChatHub as ChatHubClass } from "../server/realtime/chat-hub-do";
 import { bindTestSessionEnv } from "../server/test-session-env-r45";
 import { OPENAPI_ORIGIN_PLACEHOLDER } from "../server/routes/v1"; // R46
 import { isWorkersDevHost, withRobotsHeader } from "@/server/lib/robots-host";
+import { hostOf, selfAwareFetch } from "@/server/lib/self-fetch"; // QA #67
 import { featurePassOn, loadFlagOverridesSafe } from "../server/services/console/flags"; // OPS1 feature flags
 
 interface D1Database { prepare(query: string): unknown }
@@ -135,7 +136,7 @@ function bootWith(env: WorkerEnv, db: DB, vars: Record<string, string | undefine
   bindTestSessionEnv(vars); // R45: the app gets no env from app.fetch here, so the test session reads its settings from this.
   const outbound = config.outbound.driver === "resend" ? new ResilientOutbound(new ResendOutbound(config.outbound.resendApiKey!)) : new LogOutbound();
   const deps: Deps = {
-    db, config, dns: new DohResolver(), outbound, now: () => new Date(), fetch: peerAwareFetch(env), runtime: "workers", // Round 2: client addresses from CF-Connecting-IP only
+    db, config, dns: new DohResolver(), outbound, now: () => new Date(), fetch: selfAwareFetch(peerAwareFetch(env), { selfHost: hostOf(vars.APP_URL), dispatch: (req) => serve(req, env, inProcessCtx) }), runtime: "workers", // Round 2: client addresses from CF-Connecting-IP only; QA #67: own-host page reads in process
     log: jsonLogger({ service: "mymail-api", release: config.release, env: config.sentry.environment }),
     // R43 (MB-199): reported through our own lazily created client (src/entry/reporting.ts), not a request wrapper.
     reportError: config.sentry.dsnApi ? (err, context) => reportException(err, context) : undefined,
@@ -175,6 +176,12 @@ function peerAwareFetch(env: WorkerEnv): typeof fetch {
     return fetch(req);
   }) as typeof fetch;
 }
+
+/** QA #67: the context for a page served in process to this Worker's own fetch (no request outlives the caller's). */
+const inProcessCtx = {
+  waitUntil: (p: Promise<unknown>) => { void Promise.resolve(p).catch(() => undefined); },
+  passThroughOnException: () => undefined,
+} as unknown as ExecutionContext;
 
 interface DurableObjectNamespaceLike { idFromName(name: string): unknown; get(id: unknown): Fetcher }
 
