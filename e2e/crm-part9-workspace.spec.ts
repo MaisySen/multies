@@ -95,3 +95,23 @@ test("contact deletion through its menu can be undone with the original name and
   await expect.poll(async () => (await page.request.get(path)).status()).toBe(200);
   expect((await (await page.request.get(path)).json()).contact).toMatchObject({ id: contact.id, name: "Undo contact QA" });
 });
+
+test("Contact Files and visible sequence step removal", async ({ page, baseURL }) => {
+  const headers = await workspace(page, baseURL!, 5);
+  const r = await page.request.post("/api/contacts", { headers, data: { name: "CRM QA Files", email: "qa-files@example.test" } });
+  expect(r.ok()).toBe(true);
+  const { contact } = await r.json();
+  await page.goto(`/app/contacts/${contact.id}`);
+  await page.getByRole("button", { name: "Files Show", exact: true }).click();
+  await expect(page.getByTestId("contact-files")).toContainText("No email attachments for this contact yet.");
+  await page.goto("/app/leads/sequences");
+  await page.getByTestId("tab-sequences").click();
+  await page.getByTestId("new-sequence-btn").click();
+  const drawer = page.getByRole("dialog", { name: "Create Follow-Up Sequence" });
+  await expect(drawer.getByText("Steps (1)")).toBeVisible();
+  await drawer.getByRole("button", { name: "Add Step", exact: true }).click();
+  const remove = drawer.getByRole("button", { name: "Remove step 2" });
+  await expect(remove).toHaveText("Remove");
+  await remove.click();
+  await expect(drawer.getByText("Steps (1)")).toBeVisible();
+});

@@ -44,6 +44,9 @@ test("Phone-First Lead Inbox, Sequences, Content Library, Team Dashboard, and Tr
   await page.goto("/app/leads/team");
   await expect(page.getByText(/Speed-to-Lead|Revenue/i).first()).toBeVisible({ timeout: 15_000 });
 
+  await page.getByRole("tab", { name: "Assignment Rules & Stages" }).click();
+  await expect(page.getByText("No assignment rules yet. New leads stay unassigned unless a matching rule assigns them or someone assigns them manually.")).toBeVisible();
+
   // 6. Create a personalized tracked micro-page and open public /t/:token viewer
   const assetRes = await page.request.post("/api/crm/engage/assets", {
     data: {

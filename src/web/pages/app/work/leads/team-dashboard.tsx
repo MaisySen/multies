@@ -1175,7 +1175,7 @@ export function TeamDashboardPage() {
                 <Skeleton className="h-24" />
               ) : (rulesQuery.data ?? []).length === 0 ? (
                 <p className="text-xs text-muted">
-                  No assignment rules yet. Leads route to available On Duty teammates by default.
+                  No assignment rules yet. New leads stay unassigned unless a matching rule assigns them or someone assigns them manually.
                 </p>
               ) : (
                 <div className="divide-y divide-line border-t border-line">

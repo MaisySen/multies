@@ -7,7 +7,7 @@ import { useDebounced } from "@/web/lib/search";
 import { CONTACT_TABS as TAB_LABEL } from "@/web/layouts/shell-nav";
 import { useConfig } from "@/web/lib/queries"; // R126
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconArrowLeft, IconReceipt, IconBuilding, IconHandshake, IconMail, IconMore, IconPhone, IconPlus, IconTasks, IconTeam, IconTrash, IconUpload, IconVideo } from "@/web/components/ui/icon";
+import { IconArrowLeft, IconDownload, IconReceipt, IconBuilding, IconHandshake, IconMail, IconMore, IconPhone, IconPlus, IconTasks, IconTeam, IconTrash, IconUpload, IconVideo } from "@/web/components/ui/icon";
 import { startMeeting } from "./meeting-start";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
@@ -19,7 +19,7 @@ import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Textarea } from "@/web/components/ui/input";
 import { Avatar, Badge, Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
-import { initials, mailDate, shortDate, timeAgo } from "@/web/lib/format";
+import { formatBytes, initials, mailDate, shortDate, timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import type { Contact, Task } from "./data";
 import { NoContactsArt, NoSearchResultsArt } from "@/web/components/illustrations"; // R36
@@ -396,11 +396,35 @@ export function ContactPage() {
             <label htmlFor="contact-notes" className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("contacts.notes")}</label>
             <Textarea id="contact-notes" className="mt-2 min-h-28 text-[13px]" value={notes ?? c.notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} placeholder={tr("contacts.what_matters_about_this_person")} />
           </div>
+          <ContactFiles key={c.id} id={c.id} />
           <ReferencesPanel type="contact" id={c.id} className="mt-0" />
         </aside>
       </div>
     </div>
   );
+}
+
+function ContactFiles({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  const q = useQuery({
+    queryKey: ["contact-files", id], enabled: open,
+    queryFn: () => api.get<{ files: { id: string; filename: string; sizeBytes: number; date: string; messageId: string; available: boolean }[] }>(`/contacts/${encodeURIComponent(id)}/files`),
+  });
+  return <Card className="overflow-hidden">
+    <button type="button" className="flex min-h-11 w-full items-center justify-between px-4 text-sm font-medium hover:bg-hover"
+      onClick={() => setOpen((v) => !v)} aria-expanded={open}>Files <span className="text-xs text-muted">{open ? "Hide" : "Show"}</span></button>
+    {open && <div className="max-h-72 overflow-auto border-t border-line px-4" data-testid="contact-files">
+      <p className="pt-3 text-xs text-muted">Recent attachments from mail you can open.</p>
+      {q.isPending ? <Skeleton className="my-2 h-8" /> : q.isError ? <LoadError compact onRetry={() => void q.refetch()} /> :
+        q.data.files.length ? <ul className="divide-y divide-line">{q.data.files.map((f) => <li key={f.id} className="flex items-center justify-between gap-2 py-2">
+          <div className="min-w-0"><span className="block break-words text-sm">{f.filename}</span>
+            <Link className="text-xs text-muted underline" to={`/app/mail?m=${encodeURIComponent(f.messageId)}`}>{mailDate(f.date)} · {formatBytes(f.sizeBytes)}</Link>
+            {!f.available && <div className="text-xs text-muted">Download unavailable</div>}
+          </div>
+          {f.available && <a className="grid h-10 w-10 shrink-0 place-items-center rounded-lg hover:bg-hover" href={`/api/mail/attachments/${encodeURIComponent(f.id)}`} download={f.filename} aria-label={`Download ${f.filename}`}><IconDownload className="h-4 w-4" aria-hidden /></a>}
+        </li>)}</ul> : <p className="py-3 text-sm text-muted">No email attachments for this contact yet.</p>}
+    </div>}
+  </Card>;
 }
 
 function LinkedContactDocs({ id }: { id: string }) {
