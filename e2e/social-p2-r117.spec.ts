@@ -205,7 +205,7 @@ test("Planner keeps its view and date, with one way to edit time slots", async (
   if (!process.env.E2E_BASE_URL) await context.setExtraHTTPHeaders({ "x-forwarded-for": ip() });
   await page.setViewportSize({ width: 390, height: 844 });
   await demo(page);
-  await page.goto("/app/social");
+  await page.goto("/app/social?view=week&date=2026-12-15");
   await expect(page.getByTestId("no-slots-set")).toBeVisible();
   await expect(page.getByTestId("open-slots")).toHaveCount(0);
   await page.getByTestId("no-slots-set").click();
@@ -214,16 +214,17 @@ test("Planner keeps its view and date, with one way to edit time slots", async (
   await expect(page).not.toHaveURL(/slots=1/);
 
   await page.getByTestId("view-month").click();
-  const before = await page.getByTestId("planner-range").innerText();
+  const range = page.getByTestId("planner-range");
+  await expect(range).toHaveText("December 2026");
   await page.getByRole("button", { name: "Next month" }).click();
-  await expect(page.getByTestId("planner-range")).not.toHaveText(before);
-  const range = await page.getByTestId("planner-range").innerText();
+  await expect(page).toHaveURL(/(?:[?&])date=2027-01-01(?:&|$)/);
+  await expect(range).toHaveText("January 2027");
   await page.getByTestId("social-switcher").getByRole("link", { name: "Posts" }).click();
   await page.getByTestId("social-switcher").getByRole("link", { name: "Planner" }).click();
   await expect(page.getByTestId("view-month")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("planner-range")).toHaveText(range);
+  await expect(range).toHaveText("January 2027");
   await page.reload();
-  await expect(page.getByTestId("planner-range")).toHaveText(range);
+  await expect(range).toHaveText("January 2027");
   await page.getByTestId("view-list").click();
   await expect(page.getByTestId("no-slots-set")).toHaveCount(0);
   await expect(page.getByTestId("open-slots")).toBeVisible();
