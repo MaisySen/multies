@@ -68,7 +68,12 @@ export function useMentionPicker(ref: RefObject<HTMLInputElement | HTMLTextAreaE
   const items: ({ kind: "person"; p: PickPerson } | { kind: "record"; r: PickItem })[] = [...peopleHits.map((p) => ({ kind: "person" as const, p })), ...records.map((r) => ({ kind: "record" as const, r }))];
   // Escape dismisses this @word; it reopens once the word changes (a sync queued before the Escape does not undo it).
   const dismissed = useRef<{ start: number; query: string } | null>(null);
-  const close = () => { if (at) dismissed.current = at; else { const el = ref.current; if (el) dismissed.current = atQuery(el.value, el.selectionStart ?? el.value.length); } setAt(null); };
+  const close = () => {
+    const el = ref.current;
+    // The input can be newer than the rendered picker while sync is queued.
+    dismissed.current = el ? atQuery(el.value, el.selectionStart ?? el.value.length) : at;
+    setAt(null);
+  };
   const sync = () => {
     const el = ref.current;
     if (!el) return;

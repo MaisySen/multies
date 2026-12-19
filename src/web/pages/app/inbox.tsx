@@ -13,7 +13,7 @@ import { replyDraftFor } from "./inbox-reply";
 import { forgetOpenReply, openReplyDraft } from "@/web/lib/draft-autosave"; // R67 (MB-244)
 import { api } from "@/web/lib/api";
 import { qk, useMailboxes } from "@/web/lib/queries";
-import type { MailboxOverview } from "@/web/lib/types";
+import type { MailboxOverview, Message } from "@/web/lib/types";
 import { canReplyIn } from "@/web/lib/mail-level-priv1b"; // PRIV1b (P66)
 import { Badge, Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
 import { LoadError, LoadFailure } from "@/web/components/load-error-t1g";
@@ -165,9 +165,9 @@ function ThreadView({ id, onBack, canReply, own, onReply, helpdesk }: { id: stri
     if (!draftId || resumed.current === draftId) return;
     resumed.current = draftId;
     const base = replyDraftFor(data, own, false);
-    api.get<{ message: { id: string; folder: string; threadId: string; mailboxId: string; to: { address: string }[]; cc: { address: string }[]; subject: string; text: string } }>(`/mail/messages/${draftId}`).then(({ message: dm }) => {
+    api.get<{ message: Message }>(`/mail/messages/${draftId}`).then(({ message: dm }) => {
       if (dm.folder !== "drafts" || dm.threadId !== data.id) { forgetOpenReply(data.id); return; }
-      onReply({ ...base, mailboxId: dm.mailboxId, to: dm.to.map((a) => a.address).join(", "), cc: dm.cc.map((a) => a.address).join(", "), subject: dm.subject, text: dm.text, draftId: dm.id, resumed: true });
+      onReply({ ...base, mailboxId: dm.mailboxId, to: dm.to.map((a) => a.address).join(", "), cc: dm.cc.map((a) => a.address).join(", "), bcc: dm.bcc.map((a) => a.address).join(", "), subject: dm.subject, text: dm.text, html: dm.html ?? undefined, inReplyToId: dm.inReplyToId ?? base.inReplyToId, draftId: dm.id, resumed: true });
     }, () => forgetOpenReply(data.id));
   }, [data, canReply, own, onReply]);
   if (thread.isPending) {

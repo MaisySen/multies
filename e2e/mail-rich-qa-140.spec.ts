@@ -1,0 +1,46 @@
+import { expect, test } from "@playwright/test";
+
+test("formatting survives a draft reopen with a plain-text fallback, without sending", async ({ page }) => {
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": "10.140.12.1" });
+  await page.route("**/api/mail/send", (route) => route.abort());
+  await page.route("**/api/mail-schedules/send", (route) => route.abort());
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Explore a demo workspace" }).click();
+  await expect(page).toHaveURL(/\/app/, { timeout: 20_000 });
+  await page.goto("/app/mail");
+  await page.getByRole("button", { name: "Compose", exact: true }).click();
+  const compose = page.getByRole("dialog", { name: "New message" });
+  await compose.getByRole("textbox", { name: "Subject" }).fill("Fixture formatted draft");
+  const body = compose.getByRole("textbox", { name: "Message", exact: true });
+  await body.fill("Local fixture");
+  await compose.getByRole("button", { name: "Format message" }).click();
+  await expect(body).toHaveAttribute("contenteditable", "true");
+  await body.click();
+  await body.press("Control+a");
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe("Local fixture");
+  await compose.getByRole("button", { name: "Bold" }).click();
+  await expect(body.locator("strong")).toHaveText("Local fixture");
+  await compose.getByRole("button", { name: "Link", exact: true }).click();
+  await compose.getByRole("textbox", { name: "Link URL" }).fill("javascript:void(0)");
+  await compose.getByRole("button", { name: "Apply link" }).click();
+  await expect(compose.getByText("Use an https://, http:// or mailto: link.")).toBeVisible();
+  await compose.getByRole("textbox", { name: "Link URL" }).fill("https://example.com/fixture");
+  await compose.getByRole("button", { name: "Apply link" }).click();
+  await expect(body.locator("a")).toHaveAttribute("href", "https://example.com/fixture");
+  await expect.poll(async () => {
+    const overview = await (await page.request.get("/api/mail/overview")).json();
+    const mb = overview.mailboxes.find((m: { folders: { drafts?: { total: number } } }) => m.folders.drafts?.total);
+    if (!mb) return false;
+    const drafts = await (await page.request.get(`/api/mail/messages?mailboxId=${mb.id}&folder=drafts`)).json();
+    const found = drafts.messages.find((m: { subject: string }) => m.subject === "Fixture formatted draft");
+    if (!found) return false;
+    const { message } = await (await page.request.get(`/api/mail/messages/${found.id}`)).json();
+    return message.text === "Local fixture (https://example.com/fixture)" && message.html.includes("<strong>");
+  }).toBe(true);
+  await compose.getByRole("button", { name: /Close.*save draft/i }).click();
+  await expect(compose).toBeHidden();
+  await page.getByRole("button", { name: /^Drafts/ }).click();
+  await page.getByRole("button", { name: /Fixture formatted draft/ }).click();
+  await expect(body.locator("strong")).toHaveText("Local fixture");
+  await expect(body.locator("a")).toHaveAttribute("href", "https://example.com/fixture");
+});

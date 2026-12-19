@@ -65,12 +65,14 @@ export function SnoozePresets({ onPick, onClose }: { onPick: (p: (typeof SNOOZE)
   );
 }
 
-export function BulkBar({ count, total, folder, connectionId, snoozeOpen, setSnoozeOpen, onAct, onSelectAll, onClear, more }: {
+export function BulkBar({ count, total, folder, connectionId, snoozeOpen, setSnoozeOpen, onAct, onSelectAll, onClear, more, organize, organizing }: {
   count: number; total: number; folder: string; connectionId?: string | null;
   snoozeOpen: boolean; setSnoozeOpen: (v: boolean) => void;
   onAct: Act; onSelectAll: () => void; onClear: () => void;
   /** R33: more rows than are loaded. `offer` picks every one of them (one server job); `chosen` says it is picked. */
   more?: { all: boolean; offer: string; chosen: string; onAll: () => void };
+  organize?: { labels: string[]; tabs: { id: string; name: string }[]; onPick: (kind: "label" | "tab", id: string) => void };
+  organizing?: boolean;
 }) {
   const { data } = useProviderFolders(connectionId);
   const remote = connectionId ? moveTargets(data, null).filter((t) => t.key.startsWith("f:")) : [];
@@ -92,18 +94,22 @@ export function BulkBar({ count, total, folder, connectionId, snoozeOpen, setSno
         </div>
         <label className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-fg focus-within:ring-2 focus-within:ring-brand/60 max-sm:h-11 max-sm:w-11" title={tr("mail.move_to")}>
           <IconMove className="h-4 w-4" aria-hidden />
-          <Select bare aria-label={tr("mail.move_to")} value="" data-testid="bulk-move" phoneClassName="absolute inset-0 cursor-pointer opacity-0"
+          <Select bare aria-label={tr("mail.move_to")} value="" disabled={organizing} data-testid="bulk-move" phoneClassName="absolute inset-0 cursor-pointer opacity-0"
             onChange={(e) => {
               const to = e.target.value;
               if (!to) return;
               const label = [...standard, ...remote].find((t) => t.key === to)?.label;
-              if (to.startsWith("f:")) onAct({ action: "move", to }, label);
+              if (to.startsWith("tab:")) organize?.onPick("tab", to.slice(4));
+              else if (to.startsWith("label:")) organize?.onPick("label", to.slice(6));
+              else if (to.startsWith("f:")) onAct({ action: "move", to }, label);
               else onAct({ action: to as "inbox" | "archive" | "spam" });
             }}
             className="absolute inset-0 cursor-pointer opacity-0">
             <option value="">{tr("mail.move_to")}</option>
             {standard.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
             {remote.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+            {!!organize?.tabs.length && <optgroup label="Inbox tabs">{organize.tabs.map((t) => <option key={t.id} value={`tab:${t.id}`}>{t.name}</option>)}</optgroup>}
+            {!!organize?.labels.length && <optgroup label="Apply label">{organize.labels.map((t) => <option key={t} value={`label:${t}`}>{t}</option>)}</optgroup>}
           </Select>
         </label>
         {folder !== "spam" && <BarBtn label={tr("mail.report_spam")} onClick={() => onAct({ action: "spam" })}><IconBlock /></BarBtn>}

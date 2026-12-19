@@ -550,7 +550,7 @@ export async function listThreads(deps: Deps, orgId: string, scope: string[] | n
 export async function readThread(deps: Deps, actor: Actor, threadId: string, origin: string, headers?: Headers, sharedOnly = false) {
   const scope = sharedOnly ? await sharedInboxScope(deps, actor) : await scopeFor(deps, actor);
   const rows = await deps.db.select().from(messages)
-    .where(and(eq(messages.orgId, actor.orgId), eq(messages.threadId, threadId), scopeCond(scope), sql`${messages.folder} <> 'drafts'`)).orderBy(asc(messages.date));
+    .where(and(eq(messages.orgId, actor.orgId), eq(messages.threadId, threadId), scopeCond(scope), sharedOnly ? sql`${messages.folder} not in ('trash', 'drafts')` : sql`${messages.folder} <> 'drafts'`)).orderBy(asc(messages.date));
   if (!rows.length) throw notFound("Thread");
   const atts = await deps.db.select().from(attachments).where(inIds(attachments.messageId, rows.map((r) => r.id)));
   const names = await agentNames(deps, actor.orgId);

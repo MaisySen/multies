@@ -257,6 +257,7 @@ export interface Message extends MessageListItem {
   replyTo: string | null;
   text: string;
   html: string | null;
+  inReplyToId?: string | null;
   messageIdHeader: string | null;
   authResults: AuthResults | null;
   sizeBytes: number;

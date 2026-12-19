@@ -324,7 +324,7 @@ function present(r: Row, m?: typeof messages.$inferSelect) {
     id: r.id, kind: r.kind, status: r.status, mailboxId: r.mailboxId, threadId: r.threadId, messageId: r.messageId,
     dueAt: r.dueAt.toISOString(), createdAt: r.createdAt.toISOString(), error: r.error,
     message: m ? presentListItem(m) : null,
-    send: p ? { to: p.input.to, cc: p.input.cc ?? [], bcc: p.input.bcc ?? [], subject: p.input.subject, text: p.input.text, inReplyToId: p.input.inReplyToId ?? null, remindDays: p.remindDays ?? null, agentId: p.agentId ?? null, held: p.held ?? null } : null,
+    send: p ? { to: p.input.to, cc: p.input.cc ?? [], bcc: p.input.bcc ?? [], subject: p.input.subject, text: p.input.text, html: p.input.html ?? null, inReplyToId: p.input.inReplyToId ?? null, remindDays: p.remindDays ?? null, agentId: p.agentId ?? null, held: p.held ?? null } : null,
   };
 }
 

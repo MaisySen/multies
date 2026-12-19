@@ -194,7 +194,10 @@ export function mailRoutes() {
         });
       }
       if (m.folder === "drafts") {
-        const draft = presentMessage(m);
+        const parent = m.inReplyTo ? await db.select({ id: messages.id }).from(messages)
+          .where(and(eq(messages.orgId, m.orgId), eq(messages.mailboxId, m.mailboxId), eq(messages.messageIdHeader, m.inReplyTo),
+            sql`${messages.folder} <> 'drafts'`)).get() : undefined;
+        const draft = { ...presentMessage(m), inReplyToId: parent?.id ?? null };
         return c.json({ message: draft, thread: [draft] });
       }
       const plain = await getThread(db, c.var.auth.orgId, m);
