@@ -108,8 +108,17 @@ test("empty states without accounts", async ({ page }) => {
   await demo(page);
   await page.goto("/app/social/inbox");
   await expect(page.getByTestId("inbox-empty-accounts")).toBeVisible({ timeout: 15_000 });
+  const filtered = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/social/inbox" && new URL(response.url()).searchParams.get("app") === "youtube");
+  await page.getByRole("combobox", { name: "Network" }).selectOption("youtube");
+  expect((await filtered).ok()).toBe(true);
+  await expect(page).toHaveURL(/app=youtube/);
+  await expect(page.getByTestId("inbox-empty-accounts")).toBeVisible();
   await page.goto("/app/social/analytics");
   await expect(page.getByTestId("analytics-empty")).toBeVisible();
+  for (const network of ["LinkedIn", "TikTok", "Reddit", "YouTube"]) {
+    await expect(page.getByTestId("analytics-limitations")).toContainText(network);
+  }
 });
 
 test("account health: pinned, warned on planned posts and in the bell", async ({ page, baseURL }) => {

@@ -27,6 +27,45 @@ async function connect(page: Page, origin: string, apps: string[]) {
   return ids;
 }
 
+test("draft and preview a post without a connected account", async ({ page, context }) => {
+  if (!process.env.E2E_BASE_URL) await context.setExtraHTTPHeaders({ "x-forwarded-for": ip() });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await demo(page);
+  await page.goto("/app/social/posts");
+  await page.getByTestId("posts-empty").getByRole("link", { name: "Write a draft" }).click();
+  await expect(page.getByTestId("draft-only")).toBeVisible();
+  await expect(page.getByTestId("social-submit")).toBeDisabled();
+  await expect(page.getByTestId("social-target-hint")).toContainText("connected account");
+  const previews = page.getByTestId("draft-networks");
+  await previews.getByRole("button", { name: "LinkedIn", exact: true }).click();
+  await previews.getByRole("button", { name: "Reddit", exact: true }).click();
+  await page.getByTestId("tab-linkedin").click();
+  await page.getByTestId("social-text").fill("A draft written without an account.");
+  await page.getByTestId("open-preview").click();
+  const preview = page.getByRole("dialog");
+  await preview.getByRole("tab", { name: "LinkedIn" }).click();
+  await expect(preview.getByTestId("preview-linkedin")).toContainText("A draft written without an account.");
+  await page.keyboard.press("Escape");
+
+  await page.getByTestId("when-later").click();
+  await expect(page.getByTestId("social-submit")).toHaveText("Schedule");
+  await expect(page.getByTestId("social-submit")).toBeDisabled();
+  await page.getByTestId("save-draft").click();
+  await expect(page).toHaveURL(/status=drafts/);
+  const saved = page.getByTestId("social-post").filter({ hasText: "A draft written without an account." });
+  await expect(saved).toHaveAttribute("data-status", "draft");
+  await expect(saved).toContainText("Draft previews: LinkedIn, Reddit");
+  const response = await page.request.get("/api/social/posts?all=1");
+  expect((await response.json()).posts).toEqual([expect.objectContaining({ status: "draft", targets: [] })]);
+
+  await page.reload();
+  await saved.getByTestId("post-edit").click();
+  await expect(previews.getByRole("button", { name: "Reddit" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("tab-linkedin").click();
+  await expect(page.getByTestId("social-text")).toHaveValue("A draft written without an account.");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});
+
 for (const [label, w, h] of [["desktop", 1280, 860], ["phone", 390, 844]] as const) {
   test(`social p2: composer, slots, planner, library, approvals (${label})`, async ({ page, context, baseURL }) => {
     test.setTimeout(150_000);
@@ -40,7 +79,7 @@ for (const [label, w, h] of [["desktop", 1280, 860], ["phone", 390, 844]] as con
     await page.goto("/app/social");
     await expect(page.getByTestId("planner-v2")).toBeVisible();
     await expect(page.getByTestId("no-slots")).toBeVisible();
-    await page.getByTestId("open-slots").click();
+    await page.getByTestId("no-slots-set").click();
     await page.getByTestId("slot-add").click();
     await page.getByTestId("slot-add").click();
     await page.getByTestId("slot-line").nth(1).getByLabel("Time", { exact: true }).fill("15:00");
@@ -161,3 +200,59 @@ for (const [label, w, h] of [["desktop", 1280, 860], ["phone", 390, 844]] as con
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   });
 }
+
+test("Planner keeps its view and date, with one way to edit time slots", async ({ page, context }) => {
+  if (!process.env.E2E_BASE_URL) await context.setExtraHTTPHeaders({ "x-forwarded-for": ip() });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await demo(page);
+  await page.goto("/app/social?view=week&date=2026-12-15");
+  await expect(page.getByTestId("no-slots-set")).toBeVisible();
+  await expect(page.getByTestId("open-slots")).toHaveCount(0);
+  await page.getByTestId("no-slots-set").click();
+  await expect(page.getByRole("dialog", { name: "Weekly time slots" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/slots=1/);
+
+  await page.getByTestId("view-month").click();
+  const range = page.getByTestId("planner-range");
+  await expect(range).toHaveText("December 2026");
+  await page.getByRole("button", { name: "Next month" }).click();
+  await expect(page).toHaveURL(/(?:[?&])date=2027-01-01(?:&|$)/);
+  await expect(range).toHaveText("January 2027");
+  await page.getByTestId("social-switcher").getByRole("link", { name: "Posts" }).click();
+  await page.getByTestId("social-switcher").getByRole("link", { name: "Planner" }).click();
+  await expect(page.getByTestId("view-month")).toHaveAttribute("aria-pressed", "true");
+  await expect(range).toHaveText("January 2027");
+  await page.reload();
+  await expect(range).toHaveText("January 2027");
+  await page.getByTestId("view-list").click();
+  await expect(page.getByTestId("no-slots-set")).toHaveCount(0);
+  await expect(page.getByTestId("open-slots")).toBeVisible();
+});
+
+test("Social account links review a connection before initiating the POST", async ({ page, context }) => {
+  if (!process.env.E2E_BASE_URL) await context.setExtraHTTPHeaders({ "x-forwarded-for": ip() });
+  await demo(page);
+  // A local request stub checks the explicit CTA; never contact a provider.
+  let starts = 0;
+  await page.route("**/api/apps/connect", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ app: "linkedin" });
+    starts++;
+    await route.fulfill({ status: 201, json: { redirectUrl: "/app/social/accounts?mock-signin=linkedin" } });
+  });
+  await page.goto("/app/social/accounts");
+  const link = page.getByRole("link", { name: "Connect LinkedIn" });
+  await expect(link).toHaveAttribute("href", "/app/social/accounts?connect=linkedin");
+  await link.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Connect LinkedIn" });
+  await expect(dialog).toBeVisible();
+  expect(starts).toBe(0);
+  await page.reload();
+  await expect(dialog).toBeVisible();
+  expect(starts).toBe(0);
+  await dialog.getByRole("button", { name: "Continue to sign-in" }).click();
+  await expect(page).toHaveURL(/mock-signin=linkedin/);
+  expect(starts).toBe(1);
+});

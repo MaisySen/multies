@@ -37,6 +37,7 @@ const PostBody = z.object({
   format: z.enum(["text", "image", "carousel", "video", "story"]).nullable().optional(),
   texts: z.record(z.string().max(20), z.string().max(6000)).nullable().optional(),
   extras: z.object({
+    draftNetworks: z.array(z.string().max(20)).max(12).optional(),
     firstComment: z.string().max(2000).nullable().optional(),
     poll: z.object({ question: z.string().max(200), options: z.array(z.string().max(60)).max(4), days: z.number().int().min(1).max(14) }).nullable().optional(),
     linkCard: z.boolean().optional(),

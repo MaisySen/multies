@@ -13,6 +13,11 @@ export const FORMAT_LABELS: Record<SocialFormat, string> = { text: "Text", image
 
 /** Networks the composer knows. threads and tiktok are our own sign in (direct); the rest go through Connections. */
 export const COMPOSER_NETWORKS = ["facebook", "instagram", "linkedin", "pinterest", "reddit", "threads", "tiktok"] as const;
+/** Preview choices are planning metadata, not connected accounts or publish targets. */
+export function cleanDraftNetworks(apps: readonly string[] = []): string[] {
+  return COMPOSER_NETWORKS.filter((app) => apps.includes(app));
+}
+
 export const NETWORK_LABEL: Record<string, string> = {
   facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn", pinterest: "Pinterest", reddit: "Reddit", threads: "Threads", tiktok: "TikTok", twitter: "X", testnet: "Test network",
   youtube: "YouTube", google_business_profile: "Google Business Profile", snapchat: "Snapchat", // R132
@@ -112,7 +117,7 @@ export function pollProblem(p: PollInput | null | undefined): string | null {
   return null;
 }
 
-export interface PostExtras { firstComment?: string | null; poll?: PollInput | null; linkCard?: boolean; /** R132: per network details (pin, youtube, gbp). */ pin?: import("./social-p3").PinDetails | null; youtube?: import("./social-p3").YoutubeDetails | null; gbp?: import("./social-p3").GbpDetails | null }
+export interface PostExtras { draftNetworks?: string[]; firstComment?: string | null; poll?: PollInput | null; linkCard?: boolean; /** R132: per network details (pin, youtube, gbp). */ pin?: import("./social-p3").PinDetails | null; youtube?: import("./social-p3").YoutubeDetails | null; gbp?: import("./social-p3").GbpDetails | null }
 
 /** One account's check before sending. */
 export type CheckState = "ready" | "changed" | "out";

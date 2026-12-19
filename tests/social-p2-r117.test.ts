@@ -148,6 +148,23 @@ beforeEach(async () => {
 });
 
 describe("R117 drafts and approvals", () => {
+  it("saves draft previews without target IDs and still requires an account to send or approve", async () => {
+    const member = await joinAs("preview-p2@acme.io");
+    const input = { text: "", texts: { linkedin: "A first draft" }, extras: { draftNetworks: ["reddit", "linkedin", "reddit", "not_supported"] }, targets: [] };
+    const saved = await member.post("/api/social/posts", { ...input, mode: "draft" });
+    expect(saved.status).toBe(201);
+    expect(saved.body.post).toMatchObject({
+      status: "draft", targets: [], texts: { linkedin: "A first draft" }, extras: { draftNetworks: ["linkedin", "reddit"] },
+    });
+    const id = saved.body.post.id;
+    const edited = await member.call("PATCH", `/api/social/posts/${id}`, { ...input, texts: { linkedin: "Revised draft" }, mode: "draft" });
+    expect(edited.body.post).toMatchObject({ status: "draft", targets: [], texts: { linkedin: "Revised draft" } });
+    expect((await member.call("PATCH", `/api/social/posts/${id}`, { ...input, mode: "submit" })).body.error.code).toBe("no_targets");
+    expect((await owner.call("PATCH", `/api/social/posts/${id}`, { ...input, mode: "send" })).body.error.code).toBe("no_targets");
+    expect((await owner.get("/api/social/posts?all=1")).body.posts).toEqual([expect.objectContaining({ status: "draft", targets: [] })]);
+    expect(mock.proxied).toHaveLength(0);
+  });
+
   it("member drafts and submits; the phone's list stays the same; an approver approves and it goes out once", async () => {
     const fb = await connect(owner, "facebook");
     const li = await connect(owner, "linkedin");

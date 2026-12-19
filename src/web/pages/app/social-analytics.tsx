@@ -14,12 +14,14 @@ import { Button } from "@/web/components/ui/button";
 import { IconChart, IconClock, IconExternalLink, IconRefresh, IconSend, IconTrendingUp, IconUser } from "@/web/components/ui/icon";
 import { networkLabel } from "@/shared/social-p2";
 import {
-  ANALYTICS_RANGES, DAY_LABELS, bestTimes, byAccount, capsOf, engagementRate, fmtCount, fmtHour, fmtRate, totalsOf, type AnalyticsResponse,
+  ANALYTICS_APPS, ANALYTICS_RANGES, DAY_LABELS, bestTimes, byAccount, capsOf, engagementRate, fmtCount, fmtHour, fmtRate, totalsOf, type AnalyticsResponse,
 } from "@/shared/social-p2b";
 import { LoadError, NewPostButton, SocialSwitcher, useSocialP2b } from "./social";
 import { LoadFailure } from "@/web/components/load-error-t1g";
 
 const appName = (app: string) => (app === "testnet" ? "Test network" : networkLabel(app));
+const networkList = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
+const analyticsNetworks = networkList.format(ANALYTICS_APPS.filter((app) => app !== "testnet").map(networkLabel));
 const key = (range: number) => ["social-analytics", range] as const;
 
 function Heatmap({ grid }: { grid: (number | null)[][] }) {
@@ -92,9 +94,9 @@ export function SocialAnalyticsPage() {
       {q.isPending ? (
         <div className="space-y-4" aria-busy="true"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-24 rounded-xl" />)}</div><Skeleton className="h-64 rounded-xl" /></div>
       ) : q.error && !data ? <LoadError error={q.error} retry={() => void q.refetch()} what="analytics" />
-        : !data?.rows.length ? (
+        : !data || !supportedRows.length ? (
           <Card data-testid="analytics-empty"><EmptyState icon={<IconChart />} title="No results yet"
-            body={`Results show here once posts go out to Facebook, Instagram, Pinterest or Threads. Nothing was sent in the last ${range} days.`} action={<NewPostButton />} /></Card>
+            body={`No post results in the last ${range} days. Metrics are available for ${data?.test ? `${analyticsNetworks} and the Test network` : analyticsNetworks}.`} action={<NewPostButton />} /></Card>
         ) : (
           <div className="space-y-6">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-testid="analytics-totals">
@@ -165,10 +167,12 @@ export function SocialAnalyticsPage() {
                   </div>
                 ))}
               </Card>
-              <p className="mt-2 px-1 text-[12px] text-subtle">LinkedIn, TikTok and Reddit don't share results with Multies yet. <Link to="/app/social/accounts" className="font-medium underline underline-offset-2">See what each account can do</Link>.</p>
             </section>
           </div>
         )}
+      {data && <p className="mt-3 px-1 text-[12px] text-muted" data-testid="analytics-limitations">
+        Analytics aren't available in Multies for LinkedIn, TikTok, Reddit or YouTube. <Link to="/app/social/accounts" className="font-medium underline underline-offset-2">See what each account can do</Link>.
+      </p>}
     </div>
   );
 }

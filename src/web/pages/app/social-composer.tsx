@@ -25,7 +25,7 @@ import {
 } from "@/shared/integrations";
 import type { DirectStatusResponse } from "@/shared/direct-social";
 import {
-  CROP_SHAPES, FORMAT_LABELS, NETWORK_RULES, POLL_DAYS, SOCIAL_FORMATS, charCount, composerChecks, cropRect, defaultTarget, firstLink, formatFit, networkLabel, textFor,
+  COMPOSER_NETWORKS, CROP_SHAPES, FORMAT_LABELS, NETWORK_RULES, POLL_DAYS, SOCIAL_FORMATS, charCount, cleanDraftNetworks, composerChecks, cropRect, defaultTarget, firstLink, formatFit, networkLabel, textFor,
   type AccountCheck, type CropAnchor, type CropShape, type LibraryView, type PollInput, type SocialFormat,
 } from "@/shared/social-p2";
 import { AccountAvatar, AppLogo } from "./apps-settings";
@@ -43,6 +43,8 @@ import "@/web/i18n/w2/en-social"; // R104B
 /* ---------------------------------------------------------------- helpers */
 
 export interface ComposerAccount { id: string; app: string; name: string; label: string | null; needsTarget: boolean; account?: ConnectedAccountView; /** SOC1: a chosen Page (its own account id). */ page?: boolean }
+
+type PreviewNetwork = Pick<ComposerAccount, "app" | "name" | "label">;
 
 interface PickedImage { key: string; src: string; w: number; h: number; upload?: { contentType: string; dataB64: string }; mediaId?: string; /** SOCFIX: "Optimised for posting" when it was shrunk. */ note?: string | null }
 
@@ -167,11 +169,11 @@ function PreviewCard({ app, name, label, text, images, linkCard, poll, firstComm
   );
 }
 
-function Preview(props: { accounts: ComposerAccount[]; text: (app: string) => string; images: PickedImage[]; linkCard: boolean; poll: PollInput | null; firstComment: string; format: SocialFormat }) {
+function Preview(props: { accounts: PreviewNetwork[]; text: (app: string) => string; images: PickedImage[]; linkCard: boolean; poll: PollInput | null; firstComment: string; format: SocialFormat }) {
   const apps = [...new Map(props.accounts.map((a) => [a.app, a])).values()];
   const [sel, setSel] = useState<string | null>(null);
   const cur = apps.find((a) => a.app === sel) ?? apps[0];
-  if (!cur) return <p className="rounded-xl border border-dashed border-line px-4 py-10 text-center text-[13px] text-muted" data-testid="preview-empty">{tr("social.pick_an_account_to_see_how_the_post_looks_there")}</p>;
+  if (!cur) return <p className="rounded-xl border border-dashed border-line px-4 py-10 text-center text-[13px] text-muted" data-testid="preview-empty">{tr("social.pick_network_to_preview")}</p>;
   return (
     <div className="space-y-3" data-testid="composer-preview">
       {apps.length > 1 && (
@@ -340,6 +342,10 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
   const [text, setText] = useState(draft?.text ?? presetLibraryText ?? "");
   const [texts, setTexts] = useState<Record<string, string>>(draft?.texts ?? {});
   const [tab, setTab] = useState<string>("all");
+  const [draftNetworks, setDraftNetworks] = useState(() => cleanDraftNetworks([
+    ...(draft?.extras?.draftNetworks ?? []),
+    ...(draft?.targets ?? []).filter((t) => !accounts.some((a) => a.id === t.accountId)).map((t) => t.app),
+  ]));
   const [images, setImages] = useState<PickedImage[]>([]);
   const [picked, setPicked] = useState<Record<string, string | null>>(() => {
     if (draft) return Object.fromEntries(draft.targets.map((t) => [t.accountId, t.target]));
@@ -395,43 +401,64 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
     : null);
   const brokenText = (id: string) => { const h = health.data?.get(id); return h && !h.ok && h.code !== "check_failed" ? (h.text ?? SOCIAL_ERROR_COPY.reconnect!) : null; };
   const chosen = accounts.filter((a) => a.id in picked);
-  const apps = [...new Set(chosen.map((a) => a.app))];
+  const accountApps = [...new Set(chosen.map((a) => a.app))];
+  const apps = [...new Set([...accountApps, ...draftNetworks])];
+  const previewChoices = COMPOSER_NETWORKS.filter((app) => !accounts.some((a) => a.app === app) || draftNetworks.includes(app));
+  const togglePreview = (app: string) => setDraftNetworks((current) => current.includes(app) ? current.filter((a) => a !== app) : [...current, app]);
   const usesImages = format === "image" || format === "carousel";
   const textOf = (app: string) => textFor(text, texts, app);
   const checks = useMemo(() => composerChecks({
     format, main: text, texts, images: usesImages ? images.map((i) => ({ w: i.w, h: i.h })) : [],
     extras: { firstComment, poll: apps.includes("linkedin") ? poll : null, linkCard, ...(p3on && apps.includes("pinterest") ? { pin } : {}) },
-    accounts: chosen.map((a) => ({ id: a.id, app: a.app, target: picked[a.id], needsTarget: a.needsTarget, broken: brokenText(a.id) ?? serverProblems[a.id] ?? null })),
+    accounts: chosen.map((a) => ({
+      id: a.id, app: a.app, target: picked[a.id], needsTarget: a.needsTarget,
+      broken: brokenText(a.id) ?? serverProblems[a.id] ?? (a.app === "tiktok" && !canPublish ? tr("social.tiktok_needs_publisher") : null),
+    })),
     scheduled: later,
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [format, text, texts, images, firstComment, poll, linkCard, picked, health.data, serverProblems, later, accounts, pin, p3on]);
+  }), [format, text, texts, images, firstComment, poll, linkCard, picked, health.data, serverProblems, later, accounts, pin, p3on, canPublish]);
   const sendable = checks.filter((c) => c.state !== "out" && c.app !== "tiktok");
-  const tiktokPicked = chosen.some((a) => a.app === "tiktok") && (format === "video" || format === "story");
+  const tiktokSelected = chosen.some((a) => a.app === "tiktok");
+  const tiktokReady = canPublish && checks.some((c) => c.app === "tiktok" && c.state !== "out");
   const leftOut = checks.filter((c) => c.state === "out").length;
   const whenMs = new Date(at).getTime();
   const invalidTime = later && !Number.isFinite(whenMs);
   const tooSoon = later && !invalidTime && whenMs < Date.now() + 60_000;
   const tooFar = later && !invalidTime && whenMs > Date.now() + SOCIAL_MAX_AHEAD_DAYS * 86_400_000;
-  const hasContent = text.trim().length > 0 || images.length > 0;
+  const hasDraftContent = !!text.trim() || apps.some((app) => !!texts[app]?.trim()) || (usesImages && images.length > 0);
+  const draftOnly = !accounts.length;
+  const targetHint = !chosen.length
+    ? canPublish ? tr("social.account_needed_to_publish") : tr("social.account_needed_for_approval")
+    : tiktokSelected && !canPublish && !sendable.length ? tr("social.tiktok_needs_publisher") : null;
 
   const slots = useQuery({
     queryKey: ["social", "slots", "next", chosen.map((a) => a.id).sort().join(",")],
     queryFn: () => api.get<{ slots: string[]; hasSlots: boolean }>(`/social/slots/next?limit=3&accounts=${encodeURIComponent(chosen.map((a) => a.id).join(","))}`),
-    enabled: later, staleTime: 30_000,
+    enabled: later && chosen.some((a) => NETWORK_RULES[a.app]?.schedule), staleTime: 30_000,
   });
 
-  const body = (mode: "send" | "draft" | "submit", targets = mode === "draft" ? chosen.filter((a) => a.app !== "tiktok") : chosen.filter((a) => sendable.some((c) => c.accountId === a.id))) => ({
-    text: text.trim(),
-    format,
-    texts: Object.fromEntries(Object.entries(texts).filter(([app, v]) => v.trim() && v.trim() !== text.trim() && apps.includes(app))),
-    images: usesImages ? images.map((i) => (i.mediaId ? { mediaId: i.mediaId } : i.upload!)) : [],
-    targets: targets.map((a) => ({ accountId: a.id, target: picked[a.id] || null, targetName: names[a.id] || null })),
-    runAt: later && Number.isFinite(whenMs) ? new Date(at).toISOString() : null,
-    extras: { firstComment: firstComment.trim() || null, poll: apps.includes("linkedin") && poll ? poll : null, linkCard, ...(p3on && apps.includes("pinterest") && (pin.title || pin.link || pin.alt) ? { pin } : {}) },
-    campaign: campaign.trim() || null,
-    evergreen,
-    mode,
-  });
+  const body = (mode: "send" | "draft" | "submit") => {
+    const targets = mode === "draft" ? chosen.filter((a) => a.app !== "tiktok") : chosen.filter((a) => sendable.some((c) => c.accountId === a.id));
+    const bodyApps = mode === "draft" ? apps : targets.map((a) => a.app);
+    return {
+      text: text.trim(),
+      format,
+      texts: Object.fromEntries(Object.entries(texts).filter(([app, v]) => v.trim() && v.trim() !== text.trim() && bodyApps.includes(app))),
+      images: usesImages ? images.map((i) => (i.mediaId ? { mediaId: i.mediaId } : i.upload!)) : [],
+      targets: targets.map((a) => ({ accountId: a.id, target: picked[a.id] || null, targetName: names[a.id] || null })),
+      runAt: later && !invalidTime && !tooSoon && !tooFar ? new Date(at).toISOString() : null,
+      extras: {
+        firstComment: firstComment.trim() || null,
+        poll: bodyApps.includes("linkedin") && poll ? poll : null,
+        linkCard,
+        ...(p3on && bodyApps.includes("pinterest") && (pin.title || pin.link || pin.alt) ? { pin } : {}),
+        ...(mode === "draft" ? { draftNetworks: cleanDraftNetworks([...draftNetworks, ...(tiktokSelected ? ["tiktok"] : [])]) } : {}),
+      },
+      campaign: campaign.trim() || null,
+      evergreen,
+      mode,
+    };
+  };
 
   const save = useMutation({
     mutationFn: (mode: "send" | "draft" | "submit") => (draft
@@ -445,7 +472,7 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
       if (mode === "submit") { toast.success(tr("social.sent_for_approval_owners_and_admins_see_it_in_ap")); navigate("/app/social/posts?status=waiting"); return; }
       if (later) { toast.success(`Scheduled for ${whenText(r.post.runAt)}`); navigate("/app/social/posts"); return; }
       // The composer clears behind the sheet; TikTok (when picked) opens after it.
-      setTiktokAfter(tiktokPicked ? textOf("tiktok") : null);
+      setTiktokAfter(tiktokReady ? textOf("tiktok") : null);
       toast.success(POST_NOW_TOAST); // R100b: a plain confirmation besides the sheet
       resetAfterPost();
       setPostedId(r.post.id);
@@ -457,7 +484,7 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
     },
   });
 
-  const resetAfterPost = () => { setText(""); setTexts({}); setImages([]); setPicked({}); setFirstComment(""); setPoll(null); setLater(false); setTab("all"); setPin({}); };
+  const resetAfterPost = () => { setText(""); setTexts({}); setImages([]); setPicked({}); setDraftNetworks([]); setFirstComment(""); setPoll(null); setLater(false); setTab("all"); setPin({}); };
 
   const addFiles = async (files: FileList | null) => {
     setImageError(null);
@@ -476,14 +503,14 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
   const optimised = preparing ? "Preparing your photo for posting" : shrunk.length === 1 ? shrunk[0]!.note! : shrunk.length > 1 ? `${shrunk.length} photos optimised for posting` : null;
 
   const primaryMode: "send" | "submit" = canPublish ? "send" : "submit";
-  const blocked = !hasContent || (!sendable.length && !tiktokPicked) || invalidTime || tooSoon || tooFar;
+  const blocked = preparing || (!sendable.length && !tiktokReady) || invalidTime || tooSoon || tooFar;
   const submit = () => {
-    if (save.isPending) return;
-    if (!sendable.length && tiktokPicked) { setTiktokOpen(true); return; }
-    if (!blocked) save.mutate(primaryMode);
+    if (save.isPending || blocked) return;
+    if (!sendable.length && tiktokReady) { setTiktokOpen(true); return; }
+    save.mutate(primaryMode);
   };
   const primaryLabel = !canPublish ? "Submit for approval"
-    : !sendable.length && tiktokPicked ? "Continue on TikTok"
+    : !sendable.length && tiktokReady ? "Continue on TikTok"
     : later ? (sendable.length > 1 ? `Schedule for ${sendable.length} accounts` : "Schedule")
     : sendable.length > 1 ? `Post to ${sendable.length} accounts` : "Post now";
 
@@ -494,7 +521,7 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
   const showFirstComment = apps.some((a) => NETWORK_RULES[a]?.firstComment);
   const showPoll = apps.includes("linkedin") && format === "text";
   const showLinkCard = apps.some((a) => NETWORK_RULES[a]?.linkCard) && !!firstLink(textFor(text, texts, "facebook"));
-  const previewProps = { accounts: chosen, text: textOf, images, linkCard, poll: showPoll ? poll : null, firstComment, format };
+  const previewProps = { accounts: [...chosen, ...draftNetworks.filter((app) => !accountApps.includes(app)).map((app) => ({ app, name: networkLabel(app), label: null }))], text: textOf, images, linkCard, poll: showPoll ? poll : null, firstComment, format };
   const row = (a: ComposerAccount) => {
                 const on = a.id in picked;
                 const fit = formatFit(a.app, format);
@@ -552,7 +579,11 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
             </div>
           </fieldset>
 
-          <fieldset>
+          {draftOnly ? (
+            <p className="rounded-lg border border-line bg-fill px-3 py-2.5 text-[13px] text-muted" data-testid="draft-only">
+              {tr("social.draft_without_account")} <Link to="/app/social/accounts" className="font-medium text-fg underline underline-offset-2">{tr("social.connect_an_account")}</Link>.
+            </p>
+          ) : <fieldset>
             <legend className="mb-2 text-[13px] font-medium">{tr("social.post_to")}</legend>
             {multi ? (
               <div className="space-y-3" data-testid="account-groups">
@@ -575,11 +606,27 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
               {accounts.map(row)}
             </ul>
             )}
-          </fieldset>
+          </fieldset>}
+
+          {previewChoices.length > 0 && (
+            <fieldset data-testid="draft-networks">
+              <legend className="mb-1 text-[13px] font-medium">{tr("social.preview_networks")}</legend>
+              <p className="mb-2 text-[12.5px] text-muted">{tr("social.preview_only_networks")}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {previewChoices.map((app) => (
+                  <button key={app} type="button" aria-pressed={draftNetworks.includes(app)} onClick={() => togglePreview(app)}
+                    className={cn("inline-flex min-h-11 items-center gap-2 rounded-lg border px-2.5 text-[13px] font-medium sm:min-h-9", TAB_RING,
+                      draftNetworks.includes(app) ? "border-brand bg-brand-soft text-fg" : "border-line text-muted hover:bg-hover hover:text-fg")}>
+                    <AppLogo slug={app} name={networkLabel(app)} size="sm" />{networkLabel(app)}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
 
           <div>
             <div className="mb-2 flex flex-wrap items-center gap-1" role="tablist" aria-label={tr("social.text_for")} data-testid="network-tabs">
-              {["all", ...apps.filter((a) => a !== "tiktok" || tiktokPicked)].map((t) => (
+              {["all", ...apps].map((t) => (
                 <button key={t} type="button" role="tab" id={`tab-${t}`} aria-selected={(tabApp ?? "all") === t} aria-controls="post-text-panel" onMouseDown={keepFocus} onClick={() => setTab(t)}
                   className={cn("relative inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium transition-colors duration-150 motion-reduce:transition-none sm:min-h-9", TAB_RING,
                     (tabApp ?? "all") === t ? "bg-fill text-fg" : "text-muted hover:bg-hover hover:text-fg")} data-testid={`tab-${t}`}>
@@ -719,19 +766,21 @@ export function ComposerV2({ accounts, canPublish, draft, presetAt, presetAccoun
                 </Button>
               ) : slots.data && !slots.data.hasSlots ? <Link to="/app/social?slots=1" className="text-[12.5px] font-medium text-muted max-sm:inline-flex max-sm:min-h-11 max-sm:items-center underline underline-offset-2 hover:text-fg">{tr("social.set_weekly_time_slots")}</Link> : null)}
             </div>
-            {later && p3on && <BestTimeChips apps={apps.filter((a) => a !== "tiktok")} onPick={(iso) => setAt(localInput(new Date(iso)))} />}
+            {later && p3on && accountApps.some((a) => NETWORK_RULES[a]?.schedule) && <BestTimeChips apps={accountApps.filter((a) => NETWORK_RULES[a]?.schedule)} onPick={(iso) => setAt(localInput(new Date(iso)))} />}
+            {later && targetHint && <p className="text-[12.5px] text-muted">{tr("social.draft_date_only")}</p>}
             {invalidTime && <p className="text-[12.5px] text-warn" data-testid="invalid-time-hint">Pick a valid date and time to schedule this post.</p>}
             {tooSoon && <p className="text-[12.5px] text-warn">{tr("social.pick_a_time_at_least_a_minute_from_now")}</p>}
             {tooFar && <p className="text-[12.5px] text-warn">{tr("social.posts_can_be_set_up_to_social_max_ahead_days_day", { SOCIAL_MAX_AHEAD_DAYS })}</p>}
             {leftOut > 0 && sendable.length > 0 && <p className="text-[12.5px] text-muted" data-testid="left-out-note">{leftOut === 1 ? tr("social.1_account_is_left_out") : `${leftOut} accounts are left out`}{tr("social.the_rest_get_the_post")}</p>}
+            {targetHint && <p id="social-target-hint" className="text-[12.5px] text-muted" data-testid="social-target-hint">{targetHint}</p>}
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {!canPublish && <p className="mr-auto text-[12.5px] text-muted">{tr("social.an_owner_or_admin_approves_it_before_it_goes_out")}</p>}
-              <Button type="button" variant="ghost" disabled={!hasContent || save.isPending} onClick={() => save.mutate("draft")} data-testid="save-draft" className="max-sm:flex-1">{tr("social.save_draft")}</Button>
-              <Button type="submit" disabled={blocked || save.isPending} loading={save.isPending && save.variables !== "draft"} data-testid="social-submit" className="max-sm:flex-1">
+              {!canPublish && !targetHint && <p className="mr-auto text-[12.5px] text-muted">{tr("social.an_owner_or_admin_approves_it_before_it_goes_out")}</p>}
+              <Button type="button" variant={targetHint ? "primary" : "ghost"} disabled={!hasDraftContent || preparing || tooFar || save.isPending} loading={save.isPending && save.variables === "draft"} onClick={() => save.mutate("draft")} data-testid="save-draft" className="max-sm:flex-1">{tr("social.save_draft")}</Button>
+              <Button type="submit" variant={targetHint ? "outline" : "primary"} aria-describedby={targetHint ? "social-target-hint" : undefined} disabled={blocked || save.isPending} loading={save.isPending && save.variables !== "draft"} data-testid="social-submit" className="max-sm:flex-1">
                 <IconSend className="h-4 w-4" aria-hidden />{primaryLabel}
               </Button>
             </div>
-            {tiktokPicked && sendable.length > 0 && <p className="text-right text-[12.5px] text-muted">{tr("social.tiktok_goes_through_its_own_form_after_this")}</p>}
+            {tiktokReady && sendable.length > 0 && <p className="text-right text-[12.5px] text-muted">{tr("social.tiktok_goes_through_its_own_form_after_this")}</p>}
             {p3on && <div className="border-t border-line pt-3" data-testid="snap-share-row"><SnapShare text={textFor(text, texts, "snapchat")} /></div>}
           </div>
         </form>
