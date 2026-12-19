@@ -12,6 +12,7 @@ import { api } from "@/web/lib/api";
 import { useMe } from "@/web/lib/queries";
 import { showError } from "@/web/lib/show-error";
 import { initials, timeAgo } from "@/web/lib/format";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
@@ -446,16 +447,15 @@ export function LeadInboxPage() {
 
   const leadsQuery = useQuery({
     queryKey: ["crm-leads", filterQueryString],
-    queryFn: async () => {
-      try {
-        return await api.get<{ contacts: LeadRecord[]; total: number }>(
-          `/crm/leads/contacts?${filterQueryString}`,
-        );
-      } catch {
-        const qs = search.trim() ? `?q=${encodeURIComponent(search.trim())}&limit=200` : "?limit=200";
-        return api.get<{ contacts: LeadRecord[]; total: number }>(`/contacts${qs}`);
-      }
-    },
+    queryFn: () =>
+      api.get<{ contacts: LeadRecord[]; total: number }>(`/crm/leads/contacts?${filterQueryString}`),
+  });
+
+  const selectedLeadQuery = useQuery({
+    queryKey: ["crm-leads", "detail", selectedLeadId],
+    enabled: !!selectedLeadId,
+    retry: false,
+    queryFn: () => api.get<{ contact: LeadRecord }>(`/crm/leads/contacts/${encodeURIComponent(selectedLeadId!)}`),
   });
 
   const stagesQuery = useQuery({
@@ -727,7 +727,7 @@ export function LeadInboxPage() {
   const uncontactedLeads = useMemo(
     () =>
       allLeads.filter(
-        (c) => humanLeadState(c.leadState, c.firstResponseAt, c.messageCount).isUncontacted,
+        (c) => humanLeadState(c.leadState, c.firstResponseAt).isUncontacted,
       ),
     [allLeads],
   );
@@ -755,10 +755,10 @@ export function LeadInboxPage() {
   const selectedLead = useMemo(() => {
     if (selectedLeadId) {
       const exact = allLeads.find((c) => c.id === selectedLeadId);
-      if (exact) return exact;
+      return exact ?? selectedLeadQuery.data?.contact ?? null;
     }
     return filteredLeads[0] ?? null;
-  }, [allLeads, filteredLeads, selectedLeadId]);
+  }, [allLeads, filteredLeads, selectedLeadId, selectedLeadQuery.data]);
 
   const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
   const selectedDialerContacts = useMemo(
@@ -1368,6 +1368,8 @@ export function LeadInboxPage() {
         {/* Main Content */}
         {tab === "dedupe" ? (
           <DedupeReviewCard reviewContactId={searchParams.get("review")} />
+        ) : leadsQuery.isError ? (
+          <LoadFailure block error={leadsQuery.error} onRetry={() => leadsQuery.refetch()} />
         ) : viewMode === "table" ? (
           /* Table View using Multies tableStyles */
           <div data-testid="lead-inbox-table">
@@ -1425,7 +1427,6 @@ export function LeadInboxPage() {
                       const state = humanLeadState(
                         lead.leadState,
                         lead.firstResponseAt,
-                        lead.messageCount,
                       );
                       const displayName =
                         lead.name?.trim() || lead.phoneE164 || lead.phone || lead.email || "Lead";
@@ -1584,7 +1585,6 @@ export function LeadInboxPage() {
                     const state = humanLeadState(
                       lead.leadState,
                       lead.firstResponseAt,
-                      lead.messageCount,
                     );
                     const displayName =
                       lead.name?.trim() || lead.phoneE164 || lead.phone || lead.email || "Lead";

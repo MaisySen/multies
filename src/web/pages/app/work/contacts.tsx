@@ -6,7 +6,7 @@ import { useProgressiveList } from "@/web/components/ui/progressive-list";
 import { useDebounced } from "@/web/lib/search";
 import { CONTACT_TABS as TAB_LABEL } from "@/web/layouts/shell-nav";
 import { useConfig } from "@/web/lib/queries"; // R126
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { IconArrowLeft, IconReceipt, IconBuilding, IconHandshake, IconMail, IconPhone, IconPlus, IconTasks, IconTeam, IconUpload, IconVideo } from "@/web/components/ui/icon";
 import { startMeeting } from "./meeting-start";
 import { api } from "@/web/lib/api";
@@ -40,7 +40,8 @@ interface Company { id: string; name: string; domain: string | null; contactCoun
 interface ThreadRow { threadId: string; subject: string; lastAt: string; firstAt: string; count: number; lastDirection: "inbound" | "outbound"; snippet: string; messageId: string }
 interface Deal { id: string; title: string; stage: string; value: number; contactId: string | null; companyId: string | null; expectedClose: string | null }
 type TimelineItem = { kind: "thread"; at: string; thread: ThreadRow } | { kind: "task"; at: string; task: Task } | { kind: "deal"; at: string; deal: Deal };
-interface ContactDetail { contact: Contact; threads: ThreadRow[]; tasks: Task[]; deals: Deal[]; timeline: TimelineItem[] }
+type DirectoryContact = Contact & { isLead?: boolean };
+interface ContactDetail { contact: DirectoryContact; threads: ThreadRow[]; tasks: Task[]; deals: Deal[]; timeline: TimelineItem[] }
 
 
 export function ContactsPage() {
@@ -82,7 +83,7 @@ export function ContactsPage() {
       if (filtered && segment) params.set("segment", segment.id);
       if (q) params.set("q", q);
       if (pageParam) params.set("offset", String(pageParam));
-      return api.get<{ contacts: Contact[]; total: number }>(`${filtered ? "/crm" : ""}/contacts${params.size ? "?" + params : ""}`);
+      return api.get<{ contacts: DirectoryContact[]; total: number }>(`${filtered ? "/crm" : ""}/contacts${params.size ? "?" + params : ""}`);
     },
     getNextPageParam: (last, _pages, offset) => {
       const next = offset + last.contacts.length;
@@ -159,7 +160,7 @@ export function ContactsPage() {
               <Link key={c.id} to={`/app/contacts/${c.id}`} data-crm-row className="flex items-center gap-3 px-4 py-3 hover:bg-hover">
                 <Avatar label={initials(contactName(c).replace(/^\+/, ""))} />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[14px] font-medium">{contactName(c)}</div>
+                  <div className="flex items-center gap-2"><span className="truncate text-[14px] font-medium">{contactName(c)}</span>{crmLeadsOn && c.isLead === true && <Badge>Lead</Badge>}</div>
                   <div className="truncate text-[12.5px] text-muted">{c.name || c.displayName ? c.email || c.phone : c.email && c.phone}{c.company && <> · {c.company.name}</>}</div>
                 </div>
                 <div className="hidden text-right text-[12px] text-subtle sm:block">
@@ -284,8 +285,20 @@ export function ContactPage() {
   const q = useQuery({ queryKey: ["contact", id], queryFn: () => api.get<ContactDetail>(`/contacts/${id}`) });
   const [notes, setNotes] = useState<string | null>(null);
   const crm = useCrmTimelineOn(); // R94
-  const showCanonicalTimeline = useConfig().data?.crmTimeline !== false;
+  const config = useConfig().data;
+  const showCanonicalTimeline = config?.crmTimeline !== false;
   const maps = useMapsOn(); // R115
+  const promote = useMutation({
+    mutationFn: (contactId: string) => api.post<{ contactId: string; isLead: true }>(`/crm/leads/contacts/${encodeURIComponent(contactId)}/promote`),
+    onSuccess: ({ contactId, isLead }) => {
+      qc.setQueryData<ContactDetail>(["contact", contactId], (detail) => detail && { ...detail, contact: { ...detail.contact, isLead } });
+      for (const key of [["contact", contactId], ["contacts"], ["crm-leads"], ["crm-leads-stats-by-source"]]) {
+        void qc.invalidateQueries({ queryKey: key });
+      }
+      toast.success("Added to Leads");
+    },
+    onError: (err) => showError(err as Error),
+  });
   if (q.isPending) return <div className="space-y-3"><Skeleton className="h-10 w-1/2" /><Skeleton className="h-64" /></div>;
   if (q.error && !isServerLoadError(q.error)) return <EmptyState icon={<IconTeam />} title={tr("contacts.contact_not_found")} body="It may have been removed." action={<Button onClick={() => navigate("/app/contacts")}>{tr("contacts.all_contacts")}</Button>} />;
   if (!q.data) return <LoadError onRetry={() => q.refetch()} />; // T1G (T1-8): a server failure is not "not found"
@@ -311,6 +324,12 @@ export function ContactPage() {
         </div>
         <div data-testid="contact-actions" className="ml-auto flex flex-wrap gap-2 max-lg:w-full max-sm:grid max-sm:grid-cols-2 max-sm:[&>*]:min-h-11 max-sm:[&>*]:justify-center max-sm:[&>*]:px-2">
           <ContactPortalButton contactId={c.id} />
+          {config?.crmLeadsV2 && c.isLead === false && (
+            <Button variant="secondary" loading={promote.isPending} disabled={promote.isPending} onClick={() => promote.mutate(c.id)}>Add to Leads</Button>
+          )}
+          {config?.crmLeadsV2 && c.isLead === true && (
+            <Link to={`/app/leads?contact=${encodeURIComponent(c.id)}`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3.5 text-sm hover:bg-elevated">View in Leads</Link>
+          )}
           {c.phone && /\d/.test(c.phone) && <a href={`tel:${c.phone.trim().replace(/(?!^)\+|[^+0-9]/g, "")}`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3.5 text-sm hover:bg-elevated"><IconPhone className="h-4 w-4" />Call</a>}
           {c.email && <Link to={`/app/mail?compose=${encodeURIComponent(c.email)}`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3.5 text-sm hover:bg-elevated max-sm:h-11"><IconMail className="h-4 w-4" />{tr("common.email")}</Link>}
           <Button variant="secondary" onClick={() => void startMeeting({ type: "contact", id: c.id }, navigate)}><IconVideo className="h-4 w-4" />{tr("mywork.meeting")}</Button>

@@ -128,8 +128,8 @@ test("CSV import: preview counts, dedupe, import, then a saved segment of import
   await expect(page.getByTestId("import-result")).toContainText("0 added");
   await page.getByRole("button", { name: "Done", exact: true }).click();
   // Segment of imported people.
+  await page.getByRole("combobox", { name: "Contact source" }).selectOption("import");
   await page.getByTestId("filters-toggle").click();
-  await page.getByTestId("filters-panel").getByLabel("Added").selectOption("import");
   await expect(page.getByTestId("contact-list").locator("a")).toHaveCount(2);
   await page.getByTestId("save-segment").click();
   await page.getByLabel("Name").fill("From the import");

@@ -22,6 +22,7 @@ import {
   users,
 } from "../../db/schema";
 import { writeXlsx, type Sheet } from "../tools/xlsx-writer";
+import { leadMembershipSql } from "./lead-membership";
 
 export type CrmVisibilityMode = "workspace" | "own_and_subteam";
 
@@ -268,7 +269,7 @@ async function loadScopedContacts(
   const conditions = [
     eq(contacts.orgId, scope.orgId),
     isNull(contacts.deletedAt),
-    or(isNull(contacts.canonicalContactId), eq(contacts.canonicalContactId, contacts.id)),
+    leadMembershipSql(scope.orgId),
   ];
 
   if (resolved.restricted) {

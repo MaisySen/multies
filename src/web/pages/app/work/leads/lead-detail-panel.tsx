@@ -859,7 +859,7 @@ export function LeadDetailPanel({
     return map;
   }, [humanMembers]);
 
-  const stateInfo = humanLeadState(contact.leadState, contact.firstResponseAt, contact.messageCount);
+  const stateInfo = humanLeadState(contact.leadState, contact.firstResponseAt);
   const sourceLabel = humanLeadSource(contact.leadSource || contact.source);
   const followUpSummary = formatFollowUpLabel(contact.followUpAt);
   const phoneDisplay = contact.phoneE164 || contact.phone || "";

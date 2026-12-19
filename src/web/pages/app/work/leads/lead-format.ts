@@ -53,6 +53,9 @@ const TIMELINE_KIND_LABELS: Record<string, string> = {
   "activity_meeting": "Meeting",
   "activity_email": "Email",
   "outreach.sent": "Message sent",
+  "outreach.handoff": "Handoff prepared",
+  "outreach.queued": "Message queued",
+  "outreach.failed": "Message not sent",
   "outreach.call_logged": "Call logged",
   "call.logged": "Call logged",
   "consent.recorded": "Consent logged",
@@ -81,7 +84,6 @@ export function humanLeadSource(raw?: string | null): string {
 export function humanLeadState(
   state?: string | null,
   firstResponseAt?: string | null,
-  messageCount?: number,
 ): HumanLeadStateInfo {
   const normalized = (state ?? "").trim().toUpperCase();
   if (normalized === "ARCHIVED" || normalized === "DEDUPED_MERGED") {
@@ -93,7 +95,7 @@ export function humanLeadState(
   if (normalized === "ENGAGED") {
     return { label: "Engaged", isUncontacted: false, tone: "ok" };
   }
-  if (normalized === "CONTACTED" || Boolean(firstResponseAt) || (messageCount ?? 0) > 0) {
+  if (normalized === "CONTACTED" || Boolean(firstResponseAt)) {
     return { label: "Contacted", isUncontacted: false, tone: "brand" };
   }
   return { label: "Uncontacted", isUncontacted: true, tone: "brand" };
