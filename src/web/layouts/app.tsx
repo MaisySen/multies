@@ -426,7 +426,8 @@ export function AppLayout() {
   if (me.data.onboarding?.needed) return <Suspense fallback={<AppSkeleton />}><Onboarding me={me.data} /></Suspense>;
   const isMail = /^\/app\/mail(\/|$)/.test(loc.pathname);
   const isFormStudio = /^\/app\/forms\/[^/]+\/edit(\/|$)/.test(loc.pathname);
-  const maisySurfaceHidden = isFormStudio || /^\/app\/meetings\/[^/]+\/webinar(\/|$)/.test(loc.pathname);
+  // Mobile Mail reserves the bottom edge for reply/forward/task. AI stays available in the top bar.
+  const maisySurfaceHidden = isFormStudio || (isMail && !desktop) || /^\/app\/meetings\/[^/]+\/webinar(\/|$)/.test(loc.pathname);
   const fullViewport = isMail || /^\/app\/chat(\/|$)/.test(loc.pathname) || /^\/app\/tasks\/?$/.test(loc.pathname) || isFormStudio;
 
   const signOut = async (redirectTo = "/login") => {
