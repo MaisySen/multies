@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { timeAgo } from "@/web/lib/format";
+import { LoadError } from "@/web/components/load-error-t1g";
 import { QrCode } from "@/web/components/qr";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
@@ -335,8 +336,8 @@ export function ContentLibraryPage() {
 
   const dutySubteamsQuery = useQuery({
     queryKey: ["crm-leads-duty"],
-    queryFn: async () =>
-      (await api.get<{ members: DutyMemberSubteamRow[] }>("/crm/leads/duty")).members,
+    queryFn: () => api.get<{ members: DutyMemberSubteamRow[] }>("/crm/leads/duty"),
+    select: (data) => data.members,
     staleTime: 60_000,
   });
 
@@ -605,6 +606,7 @@ export function ContentLibraryPage() {
   });
 
   const folders = foldersQuery.data ?? [];
+  const tabQuery = tab === "templates" ? templatesQuery : tab === "sequences" ? sequencesQuery : assetsQuery;
   const subteamOptions = useMemo(() => {
     const set = new Set<string>();
     for (const m of dutySubteamsQuery.data ?? []) {
@@ -800,6 +802,7 @@ export function ContentLibraryPage() {
         }
       />
 
+      {tabQuery.isError && !tabQuery.data && <LoadError onRetry={() => void tabQuery.refetch()} />}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr] lg:items-start">
         {/* Clean 220px Folder Sidebar */}
         <aside aria-label="Content folders" data-testid="content-folder-sidebar">

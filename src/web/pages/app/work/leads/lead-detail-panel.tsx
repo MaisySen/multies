@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { useTeam } from "@/web/lib/queries";
+import { useRemoveCrmRecord } from "../crm-remove";
 import { showError } from "@/web/lib/show-error";
 import { fullDate, initials, timeAgo } from "@/web/lib/format";
 import { Button } from "@/web/components/ui/button";
@@ -34,6 +35,7 @@ import {
   IconSmartphone,
   IconSparkle,
   IconStickyNote,
+  IconTrash,
   IconUser,
   IconWhatsapp,
   IconZap,
@@ -252,6 +254,7 @@ export interface LeadDetailPanelProps {
   contact: LeadRecord;
   onClose?: () => void;
   onUpdated?: () => void;
+  onRemoved?: () => void;
   className?: string;
 }
 
@@ -279,6 +282,7 @@ export function LeadDetailPanel({
   contact,
   onClose,
   onUpdated,
+  onRemoved,
   className,
 }: LeadDetailPanelProps) {
   const qc = useQueryClient();
@@ -861,6 +865,7 @@ export function LeadDetailPanel({
     return map;
   }, [humanMembers]);
 
+  const removal = useRemoveCrmRecord("lead", contact.id, displayName, onRemoved ?? onClose);
   const stateInfo = humanLeadState(contact.leadState, contact.firstResponseAt, selectedStage);
   const sourceLabel = humanLeadSource(contact.leadSource || contact.source);
   const followUpSummary = formatFollowUpLabel(contact.followUpAt);
@@ -1222,6 +1227,7 @@ export function LeadDetailPanel({
 
   return (
     <div className={cn("min-w-0", className)}>
+      {removal.dialogs}
       <DetailShell
         testId="lead-detail-panel"
         header={headerNode}
@@ -1335,6 +1341,7 @@ export function LeadDetailPanel({
             >
               View on Phone
             </MenuItem>
+            <MenuItem danger icon={<IconTrash />} disabled={removal.pending} onSelect={() => void removal.remove()}>Delete lead</MenuItem>
           </Menu>
         }
         banner={bannerNode}

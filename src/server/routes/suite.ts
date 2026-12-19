@@ -18,7 +18,7 @@ import {
 } from "../services/suite/tasks";
 import { createDoc, deleteDoc, getDoc, listDocs, updateDoc } from "../services/suite/docs";
 import {
-  cleanupAutomatedContacts, contactDetail, createContact, createDeal, deleteContact, deleteDeal, getCompany, listCompanies, listContacts, listDeals, mergeCompanies, mergeContacts, previewAutomatedContacts, updateCompany, updateContact, updateDeal,
+  cleanupAutomatedContacts, contactDetail, createContact, createDeal, deleteContact, deleteDeal, getCompany, listCompanies, listContacts, listDeals, mergeCompanies, mergeContacts, previewAutomatedContacts, restoreRemovedCrmRecord, updateCompany, updateContact, updateDeal,
 } from "../services/suite/contacts";
 import { automationUsage, createAutomation, deleteAutomation, listAutomations, RECIPES, updateAutomation } from "../services/suite/automations";
 import { getDelivery, getPrefs, listNotifications, markNotificationsRead, markNotificationUnread, setDelivery, setPrefs, type Prefs } from "../services/suite/notify";
@@ -46,7 +46,7 @@ import { featureOn } from "../services/console/flags";
 // T1G (T1-3): a search longer than 200 characters is cut to 200 like every other list search, never refused.
 const SearchQ = z.string().optional().transform((v) => (v === undefined ? undefined : v.slice(0, 200)));
 const Q_SUITE_1 = z.object({ q: SearchQ, projectId: z.string().optional(), linkedType: z.enum(["project", "task", "thread", "contact", "deal"]).optional(), linkedId: z.string().optional() });
-const Q_SUITE_2 = z.object({ q: SearchQ, companyId: z.string().optional(), limit: z.coerce.number().int().min(1).max(500).optional(), offset: z.coerce.number().int().min(0).optional() });
+const Q_SUITE_2 = z.object({ q: SearchQ, membership: z.enum(["contact", "lead"]).optional(), companyId: z.string().optional(), limit: z.coerce.number().int().min(1).max(500).optional(), offset: z.coerce.number().int().min(0).optional() });
 const Q_SUITE_3 = z.object({ unread: z.string().optional(), category: z.string().max(20).optional(), limit: z.coerce.number().int().min(1).max(200).optional(), before: z.string().max(64).optional(), view: z.enum(TRIAGE_VIEWS).optional() });
 const Q_SUITE_4 = z.object({ since: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(1000).default(500) });
 
@@ -179,6 +179,7 @@ export function contactRoutes() {
     .post("/merge", async (c) => c.json(await mergeContacts(c.var.deps, c.var.auth, await parseBody(c, z.object({ primaryId: z.string().min(1).max(64), duplicateId: z.string().min(1).max(64) })))))
     .get("/:id", async (c) => c.json(await contactDetail(c.var.deps, c.var.auth, c.req.param("id"))))
     .patch("/:id", async (c) => c.json({ contact: await updateContact(c.var.deps, c.var.auth, c.req.param("id"), await parseBody(c, ContactPatch)) }))
+    .post("/:id/restore", async (c) => c.json(await restoreRemovedCrmRecord(c.var.deps, c.var.auth, "contact", c.req.param("id"), (await parseBody(c, z.object({ version: z.number().int().positive() }))).version)))
     .delete("/:id", async (c) => c.json(await deleteContact(c.var.deps, c.var.auth, c.req.param("id"))));
 }
 
@@ -197,6 +198,7 @@ export function dealRoutes() {
     .get("/", async (c) => c.json(await listDeals(c.var.deps, c.var.auth.orgId)))
     .post("/", async (c) => c.json({ deal: await createDeal(c.var.deps, c.var.auth, await parseBody(c, DealCreate)) }, 201))
     .patch("/:id", async (c) => c.json({ deal: await updateDeal(c.var.deps, c.var.auth, c.req.param("id"), await parseBody(c, DealPatch)) }))
+    .post("/:id/restore", async (c) => c.json(await restoreRemovedCrmRecord(c.var.deps, c.var.auth, "deal", c.req.param("id"), (await parseBody(c, z.object({ version: z.number().int().positive() }))).version)))
     .delete("/:id", async (c) => c.json(await deleteDeal(c.var.deps, c.var.auth, c.req.param("id"))));
 }
 

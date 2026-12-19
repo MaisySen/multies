@@ -3,11 +3,11 @@
  * Every correspondent outside the workspace becomes a contact the first time mail
  * goes either way; work domains become companies. Free mail domains never do.
  */
-import { and, asc, desc, eq, isNull, not, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, not, or, sql } from "drizzle-orm";
 import type { Deps } from "../../context";
-import { aliases, appSettings, companies, contacts, crmEntries, deals, domains, mailboxes, members, messages, tasks } from "../../db/schema";
+import { aliases, appSettings, changes, companies, contacts, crmEntries, deals, domains, mailboxes, members, messages, tasks } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
-import { assertWritable, createdBy, iso, scopeOf, parseDate, recordWrite, sortableId, timeline, type SuiteActor } from "./common";
+import { actorOf, assertWritable, createdBy, iso, scopeOf, parseDate, recordWrite, sortableId, timeline, type SuiteActor } from "./common";
 import { addressNeedle, containsLower, inChunks, inIds } from "../../lib/sql-chunks";
 import { containsAny } from "../../lib/like-search";
 import { canonicalContactSql, leadMembershipSql } from "../crm/lead-membership";
@@ -405,9 +405,12 @@ export async function upsertContact(deps: Deps, actor: SuiteActor, input: { emai
 export async function deleteContact(deps: Deps, actor: SuiteActor, id: string) {
   assertWritable(actor);
   const c = await contactRow(deps, actor.orgId, id);
-  await deps.db.update(contacts).set({ deletedAt: deps.now(), updatedAt: deps.now(), version: c.version + 1 }).where(eq(contacts.id, c.id));
-  await recordWrite(deps, actor, { entityType: "contact", entityId: c.id, op: "delete", verb: "deleted", data: { email: c.email } });
-  return { ok: true };
+  const now = deps.now();
+  const [removed] = await deps.db.update(contacts).set({ deletedAt: now, updatedAt: now, version: sql`${contacts.version} + 1` })
+    .where(and(eq(contacts.id, c.id), eq(contacts.orgId, actor.orgId), isNull(contacts.deletedAt))).returning({ version: contacts.version });
+  if (!removed) throw notFound("Contact");
+  await recordWrite(deps, actor, { entityType: "contact", entityId: c.id, op: "delete", verb: "deleted", version: removed.version, data: { email: c.email } });
+  return { ok: true, version: removed.version };
 }
 
 export async function listCompanies(deps: Deps, orgId: string, q: { q?: string } = {}) {
@@ -602,8 +605,40 @@ export async function updateDeal(deps: Deps, actor: SuiteActor, id: string, patc
 export async function deleteDeal(deps: Deps, actor: SuiteActor, id: string) {
   assertWritable(actor);
   await dealRow(deps, actor.orgId, id);
-  await deps.db.update(deals).set({ deletedAt: deps.now(), updatedAt: deps.now() }).where(eq(deals.id, id));
-  await recordWrite(deps, actor, { entityType: "deal", entityId: id, op: "delete", verb: "deleted" });
+  const now = deps.now();
+  const [removed] = await deps.db.update(deals).set({ deletedAt: now, updatedAt: now, version: sql`${deals.version} + 1` })
+    .where(and(eq(deals.id, id), eq(deals.orgId, actor.orgId), isNull(deals.deletedAt))).returning({ version: deals.version });
+  if (!removed) throw notFound("Deal");
+  await recordWrite(deps, actor, { entityType: "deal", entityId: id, op: "delete", verb: "deleted", version: removed.version });
+  return { ok: true, version: removed.version };
+}
+
+export async function restoreRemovedCrmRecord(deps: Deps, actor: SuiteActor, type: "contact" | "deal", id: string, version: number) {
+  assertWritable(actor);
+  const now = deps.now();
+  const who = actorOf(actor);
+  if (!who.id || actor.role === "guest") throw notFound("Recently removed record");
+  // Only restore the caller's exact explicit removal. A merge, automated cleanup,
+  // another removal, or later edits must not be undone by a stale button.
+  const removal = await deps.db.select({ id: changes.entityId, at: changes.createdAt }).from(changes).where(and(
+    eq(changes.orgId, actor.orgId), eq(changes.entityType, type), eq(changes.entityId, id),
+    eq(changes.op, "delete"), eq(changes.verb, "deleted"), eq(changes.version, version),
+    eq(changes.actorType, who.type), eq(changes.actorId, who.id),
+  )).orderBy(desc(changes.seq)).get();
+  if (!removal || now.getTime() - removal.at.getTime() > 15 * 60_000) throw notFound("Recently removed record");
+  try {
+    const table = type === "contact" ? contacts : deals;
+    const [restored] = await deps.db.update(table).set({ deletedAt: null, updatedAt: now, version: version + 1 })
+      .where(and(eq(table.orgId, actor.orgId), eq(table.id, id), eq(table.version, version), isNotNull(table.deletedAt)))
+      .returning({ id: table.id });
+    if (!restored) throw notFound("Recently removed record");
+  } catch (e) {
+    if (e instanceof Error && /unique constraint/i.test(e.message)) {
+      throw new HttpError(409, "restore_conflict", "An active contact already uses this email address or phone number.");
+    }
+    throw e;
+  }
+  await recordWrite(deps, actor, { entityType: type, entityId: id, op: "update", verb: "restored", version: version + 1 });
   return { ok: true };
 }
 

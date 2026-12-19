@@ -18,6 +18,7 @@ import { isServerLoadError } from "@/web/lib/load-errors-t1g";
 import { initials, timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import { CSV_FIELDS, CSV_FIELD_LABELS, CSV_MAX_BYTES, checkRows, guessMapping, parseCsv, type CsvMapping } from "@/shared/crm-csv";
+import { useRemoveCrmRecord } from "./crm-remove";
 import { aud, CrmTimeline } from "./crm-timeline";
 import type { Contact } from "./data";
 import { ReferencesPanel } from "@/web/components/mentions-td5"; // TD5
@@ -420,6 +421,7 @@ export function DealDetailsDialog({ deal, onClose }: { deal: { id: string; title
   const [reason, setReason] = useState(deal.closeReason ?? "");
   const [busy, setBusy] = useState(false);
   const closed = deal.stage === "won" || deal.stage === "lost";
+  const removal = useRemoveCrmRecord("deal", deal.id, deal.title, onClose);
   const submit = async () => {
     setBusy(true);
     try {
@@ -428,7 +430,7 @@ export function DealDetailsDialog({ deal, onClose }: { deal: { id: string; title
     } catch (e) { showError(e as Error); } finally { setBusy(false); }
   };
   return (
-    <Dialog open onClose={onClose} title={deal.title} footer={<><Button variant="secondary" onClick={onClose}>{tr("common.cancel")}</Button><Button loading={busy} onClick={() => void submit()} data-testid="deal-save">{tr("common.save")}</Button></>}>
+    <Dialog open onClose={onClose} title={deal.title} footer={<><Button variant="ghost" className="mr-auto text-bad" disabled={removal.pending} onClick={() => void removal.remove()}>Delete deal</Button><Button variant="secondary" onClick={onClose}>{tr("common.cancel")}</Button><Button loading={busy} onClick={() => void submit()} data-testid="deal-save">{tr("common.save")}</Button></>}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <AskAboutButton kind="deals" id={deal.id} title={deal.title} wrap="flex justify-end" />
         <Field label={tr("contacts.value_a_ex_gst")}>{(f) => <Input {...f} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value.replace(/[^0-9.]/g, ""))} />}</Field>
@@ -440,6 +442,7 @@ export function DealDetailsDialog({ deal, onClose }: { deal: { id: string; title
         )}
       </form>
       <ReferencesPanel type="deal" id={deal.id} />
+      {removal.dialogs}
     </Dialog>
   );
 }

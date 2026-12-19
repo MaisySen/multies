@@ -1683,6 +1683,15 @@ export function LeadInboxPage() {
               {selectedLead ? (
                 <LeadDetailPanel
                   contact={selectedLead}
+                  onRemoved={() => {
+                    setSelectedLeadId(null);
+                    setCheckedIds((ids) => ids.filter((id) => id !== selectedLead.id));
+                    setSearchParams((current) => {
+                      const next = new URLSearchParams(current);
+                      next.delete("contact");
+                      return next;
+                    }, { replace: true });
+                  }}
                   onUpdated={() => {
                     void qc.invalidateQueries({ queryKey: ["crm-leads"] });
                   }}
