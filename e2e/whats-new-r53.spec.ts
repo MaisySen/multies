@@ -5,7 +5,7 @@ import { SHOTS_ROOT } from "./support/shots";
 
 /**
  * R53 (MB-133): "What's new". The account menu carries a What's new item with a small unread dot when the newest
- * entry is one this browser has not seen (localStorage only); opening it marks it seen and shows /changelog, a
+ * entry is one this browser has not seen (localStorage only); opening it marks it seen and shows an in-app dialog; /changelog is a
  * public page listing the entries. SHOTS=before|after writes shots to SHOTS_ROOT/multies-r53/whats-new/.
  */
 const SHOTS = process.env.SHOTS;
@@ -54,9 +54,11 @@ for (const [w, h, tag] of [[1280, 800, "desktop"], [390, 844, "phone"]] as const
         // First visit: the newest entry has not been seen, so the dot shows on the item and on the trigger.
         await expect(page.getByTestId("whats-new-dot")).toBeVisible();
         await item.click();
-        await expect(page).toHaveURL(/\/changelog$/);
-        await expect(page.getByRole("heading", { level: 1, name: "What's new" })).toBeVisible();
-        await page.goto("/app");
+        const releases = page.getByRole("dialog", { name: "What's new" });
+        await expect(releases.getByRole("list", { name: "Recent updates" })).toBeVisible();
+        await expect(page).toHaveURL(/\/app/);
+        await page.keyboard.press("Escape");
+        await expect(releases).toBeHidden();
         await expect(page.getByTestId("whats-new-unread")).toHaveCount(0);
       } else {
         await expect(page.getByTestId("whats-new-dot")).toHaveCount(0);

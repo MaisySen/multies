@@ -122,14 +122,18 @@ function Compose() {
       if (files.length) {
         attachments = await Promise.all(files.map((f) => fileData(f)));
       }
-      const input = { mailboxId: from, to: toList, cc: ccList.length ? ccList : undefined, subject: subject.trim(), text, inReplyToId: replyTo, ...(toolFiles.length ? { toolFiles: toolFiles.map((f) => f.token) } : {}), ...(attachments ? { attachments } : {}) };
+      const input = { mailboxId: from, to: toList, cc: ccList.length ? ccList : undefined, subject: subject.trim(), text, inReplyToId: replyTo, ...(forwardOf ? { forwardOfId: forwardOf } : {}), ...(toolFiles.length ? { toolFiles: toolFiles.map((f) => f.token) } : {}), ...(attachments ? { attachments } : {}) };
       const idempotencyKey = Crypto.randomUUID();
       const hold = sendHold.hold({
         seconds: undoSeconds,
         send: () => api.send(input, idempotencyKey),
-        onSent: () => {
+        onSent: (r) => {
           void qc.invalidateQueries({ queryKey: ["messages"] });
           void qc.invalidateQueries({ queryKey: ["thread"] });
+          if (r.status === "pending_approval") {
+            Alert.alert("Waiting for approval", "Your message is in Approvals and hasn’t been sent.");
+            return;
+          }
           if (Platform.OS !== "web") Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
         },
         onError: (e) => {

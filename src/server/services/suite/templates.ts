@@ -226,6 +226,8 @@ const addDays = (d: Date, n: number) => new Date(Date.UTC(d.getUTCFullYear(), d.
 /** Saves a project (statuses, fields, top level tasks and their subtasks) or one task as a template. */
 export interface TemplateSaveInput {
   kind: TemplateKind; fromProjectId?: string; fromTaskId?: string; fromDocId?: string;
+  /** The editor snapshot, when it is ahead of the stored source. Still scoped to a real source doc. */
+  docSnapshot?: { title: string; content: Record<string, unknown> };
   /** Write the template from scratch instead of saving an existing item (checked by scratchData). */
   data?: Record<string, unknown> | TemplateData;
   name?: string; description?: string; category?: string;
@@ -303,10 +305,11 @@ export async function saveTemplate(deps: Deps, a: SuiteActor, input: TemplateSav
     name ||= p.name;
   } else if (input.kind === "doc") {
     if (!input.fromDocId) throw new HttpError(422, "validation_failed", "Pass fromDocId, or data to write the template from scratch.");
-    const { getDoc } = await import("./docs");
-    const doc = await getDoc(deps, a.orgId, input.fromDocId);
-    data = { title: doc.title, content: doc.content };
-    name ||= doc.title;
+    const { getDoc, validDoc } = await import("./docs");
+    const doc = await getDoc(deps, a, input.fromDocId);
+    const title = input.docSnapshot ? input.docSnapshot.title.trim() || "Untitled" : doc.title;
+    data = { title, content: input.docSnapshot ? validDoc(input.docSnapshot.content) : doc.content };
+    name ||= title || "Untitled";
   } else {
     if (!input.fromTaskId) throw new HttpError(422, "validation_failed", "Pass fromTaskId.");
     const id = await resolveTaskId(deps, a.orgId, input.fromTaskId);
@@ -397,7 +400,7 @@ async function alreadyMade(deps: Deps, a: SuiteActor, kind: string, ids: Templat
   if (kind === "doc" && ids.doc) {
     if (!await deps.db.select({ id: docs.id }).from(docs).where(and(eq(docs.orgId, a.orgId), eq(docs.id, ids.doc))).get()) return undefined;
     const { getDoc } = await import("./docs");
-    return { kind: "doc" as const, doc: await getDoc(deps, a.orgId, ids.doc) };
+    return { kind: "doc" as const, doc: await getDoc(deps, a, ids.doc) };
   }
   if (kind === "task" && ids.task) {
     if (!await deps.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.orgId, a.orgId), eq(tasks.id, ids.task))).get()) return undefined;

@@ -7,7 +7,7 @@ import { Dialog } from "@/web/components/ui/dialog";
 import { Button } from "@/web/components/ui/button";
 import { Select } from "@/web/components/ui/input";
 import { Switch } from "@/web/components/ui/misc";
-import { IconCheck, IconText } from "@/web/components/ui/icon";
+import { IconCheck, IconSpellcheck } from "@/web/components/ui/icon";
 import { cn } from "@/web/lib/cn";
 import { SPELL_LANGUAGES, checkSpelling, isSpellLang, type SpellIssue } from "@/shared/docs-plus";
 import { useSpellPref } from "@/web/lib/spell-r103";
@@ -47,7 +47,7 @@ export function SpellButton({ getText, onFix, className, compact, openRef, wrapC
   const btn = (
     <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={start} aria-label={tr("docs.spelling")} title={tr("docs.spelling")} data-testid="spell-button"
       className={cn("inline-flex shrink-0 items-center justify-center gap-1 rounded-md px-1.5 py-1 text-muted transition-colors duration-150 hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-sm:h-11 max-sm:min-w-11", className)}>
-      <IconText className="h-4 w-4 max-sm:h-5 max-sm:w-5" />{!compact && <span className="max-lg:hidden">{tr("docs.spelling")}</span>}
+      <IconSpellcheck className="h-4 w-4 max-sm:h-5 max-sm:w-5" />{!compact && <span className="max-lg:hidden">{tr("docs.spelling")}</span>}
     </button>
   );
   return (

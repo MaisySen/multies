@@ -93,17 +93,18 @@ describe("Mobile app end-to-end against live Multies backend (zero sample mocks)
     const send1 = await mobile.post("/api/crm/engage/outreach/send", {
       requestId: reqId,
       contactId: alexId,
-      channel: "whatsapp",
+      channel: "whatsapp_link",
       body: "Hi @clientName, following up from Multies mobile!",
       humanInitiated: true,
     });
-    expect([200, 201]).toContain(send1.status);
+    expect(send1.status).toBe(201);
+    expect(send1.body.status).toBe("handoff");
     expect(send1.body.renderedBody).toBe("Hi Alex Mobile, following up from Multies mobile!");
 
     const send2 = await mobile.post("/api/crm/engage/outreach/send", {
       requestId: reqId,
       contactId: alexId,
-      channel: "whatsapp",
+      channel: "whatsapp_link",
       body: "Hi @clientName, following up from Multies mobile!",
       humanInitiated: true,
     });
@@ -112,9 +113,13 @@ describe("Mobile app end-to-end against live Multies backend (zero sample mocks)
 
     const timelineRes = await mobile.get(`/api/crm/leads/contacts/${encodeURIComponent(alexId)}/timeline`);
     expect(timelineRes.status).toBe(200);
-    const outreachEvents = timelineRes.body.events.filter((e: { kind: string }) => e.kind === "outreach.sent");
+    const outreachEvents = timelineRes.body.events.filter((e: { kind: string }) => e.kind === "outreach.handoff");
     expect(outreachEvents).toHaveLength(1);
     expect(outreachEvents[0].summary).toContain("Hi Alex Mobile");
+    expect(timelineRes.body.events.some((e: { kind: string }) => e.kind === "outreach.sent")).toBe(false);
+    const beforeCall = (await mobile.get(`/api/contacts/${encodeURIComponent(alexId)}`)).body.contact;
+    expect(beforeCall.firstResponseAt).toBeNull();
+    expect(beforeCall.leadState).not.toBe("CONTACTED");
 
     // 7. Power Dialer session start & advance (mobile Power Dialer)
     const dialStart = await mobile.post("/api/crm/engage/dialer/sessions", {

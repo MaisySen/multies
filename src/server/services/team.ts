@@ -11,7 +11,7 @@ import { accounts, aliases, domains, invitations, mailboxAccess, mailboxAccessLo
 import { newId, randomToken, verifyPassword } from "../lib/crypto";
 import { badRequest, conflict, forbidden, HttpError, notFound, planLimit } from "../lib/errors";
 import { authFor } from "../auth";
-import { addonHint, assertCanCreate, assertPlanFeature, getPlan } from "./plans";
+import { addonHint, assertCanCreate, assertPlanFeature, getPlan, pendingSeatInvites } from "./plans";
 import { createMailbox, memberSigningInAs } from "./addresses";
 import { audit } from "./audit";
 import { isHosted } from "./mail/delivery";
@@ -94,7 +94,7 @@ export async function seatsUsed(db: DB, orgId: string, now: Date) {
   const row = await db.select({
     members: sql<number>`(select count(*) from ${members} where ${members.organizationId} = ${orgId} and ${members.kind} = 'human')`,
     // AIS1: an invite waiting for a person to confirm it holds its seat too.
-    pending: sql<number>`(select count(*) from ${invitations} where ${invitations.organizationId} = ${orgId} and ${invitations.status} in ('pending', 'awaiting_approval') and ${invitations.expiresAt} > ${sql.param(now, invitations.expiresAt)})`,
+    pending: pendingSeatInvites(orgId, now),
   }).from(sql`(select 1)`).get();
   return { members: Number(row?.members ?? 0), pendingInvites: Number(row?.pending ?? 0) };
 }

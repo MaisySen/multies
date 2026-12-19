@@ -2298,6 +2298,12 @@ export function FormBlockField({
       }
 
       case "multiselect": {
+        const hintId = `pick-several-${block.id}`;
+        const checkedMark = (checked: boolean) => (
+          <span aria-hidden="true" className="inline-grid h-5 w-5 shrink-0 place-items-center rounded-[4px] border" style={keycapStyle(checked)}>
+            {checked && <IconCheck className="h-3.5 w-3.5" />}
+          </span>
+        );
         const picked = Array.isArray(value) ? value.map(String) : [];
         const knownVals = new Set(visibleOptions.map(optionValue));
         const hasOtherToken = picked.includes("__other__");
@@ -2327,11 +2333,12 @@ export function FormBlockField({
           <div
             role="group"
             aria-labelledby={labelId}
-            aria-describedby={describedBy}
+            aria-describedby={[hintId, describedBy].filter(Boolean).join(" ")}
             aria-invalid={error ? true : undefined}
             className="space-y-2"
             data-testid={`v2-multiselect-${block.id}`}
           >
+            <p id={hintId} className="text-[13.5px] opacity-75">Select all that apply.</p>
             {visibleOptions.map((opt, idx) => {
               const val = optionValue(opt);
               const checked = picked.includes(val);
@@ -2346,19 +2353,10 @@ export function FormBlockField({
                   className="group flex min-h-[48px] w-full items-center gap-3 rounded-[8px] border px-3.5 py-2.5 text-start text-[15.5px] transition-all duration-150 hover:brightness-[0.98] active:scale-[0.99] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   style={choiceTileStyle(checked)}
                 >
-                  <span
-                    className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold transition-colors"
-                    style={keycapStyle(checked)}
-                  >
-                    {letterBadge(idx)}
-                  </span>
+                  {checkedMark(checked)}
                   <span className="min-w-0 flex-1">{pipe(opt.label)}</span>
-                  {checked && (
-                    <IconCheck
-                      className="multies-check-pulse h-4 w-4 shrink-0"
-                      style={{ color: accentColor }}
-                      aria-hidden="true"
-                    />
+                  {isTypeform && idx < 26 && (
+                    <kbd aria-hidden="true" className="text-[11px] font-medium opacity-65">{letterBadge(idx)}</kbd>
                   )}
                 </button>
               );
@@ -2374,20 +2372,8 @@ export function FormBlockField({
                   className="group flex min-h-[48px] w-full items-center gap-3 rounded-[8px] border px-3.5 py-2.5 text-start text-[15.5px] transition-all duration-150 hover:brightness-[0.98] active:scale-[0.99] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   style={choiceTileStyle(isOtherChecked)}
                 >
-                  <span
-                    className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-bold transition-colors"
-                    style={keycapStyle(isOtherChecked)}
-                  >
-                    {letterBadge(visibleOptions.length)}
-                  </span>
+                  {checkedMark(isOtherChecked)}
                   <span className="min-w-0 flex-1">Other</span>
-                  {isOtherChecked && (
-                    <IconCheck
-                      className="multies-check-pulse h-4 w-4 shrink-0"
-                      style={{ color: accentColor }}
-                      aria-hidden="true"
-                    />
-                  )}
                 </button>
                 {isOtherChecked && (
                   <div className="ps-1">

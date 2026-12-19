@@ -6,6 +6,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
+import { createTable } from "@tiptap/extension-table";
+import { Fragment } from "@tiptap/pm/model";
+import { Selection } from "@tiptap/pm/state";
 import { IconCalendar, IconCheckCircle, IconCode, IconHeading1, IconHeading2, IconHeading3, IconImage, IconInfo, IconLink, IconList, IconListOrdered, IconMinus, IconOctagonAlert, IconQuote, IconShapes, IconSparkle, IconTable, IconTasks, IconText, IconWarning, IconWorkflow, type IconComponent } from "@/web/components/ui/icon";
 import { cn } from "@/web/lib/cn";
 import { filterSlash, groupSlash, moveSel, slashQuery, todayText, type SlashItem } from "@/web/lib/slash-commands";
@@ -36,7 +39,36 @@ export function runSlashItem(editor: Editor, item: SlashItem, range: { from: num
     case "date": chain.insertContent(`${todayText()} `).run(); break;
     case "linkPicker": chain.run(); openLinkPicker?.(); break;
     // R32
-    case "table": chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); break;
+    case "table": chain.command(({ tr, commands }) => {
+      const { $from } = tr.selection;
+      for (let depth = 1; depth < $from.depth; depth++) {
+        const list = $from.node(depth);
+        if (!["orderedList", "bulletList", "taskList"].includes(list.type.name)) continue;
+        const table = createTable(tr.doc.type.schema, 3, 3, true);
+        const itemIndex = $from.index(depth);
+        const item = list.child(itemIndex);
+        // Replace an otherwise empty list item with a table between the list's two halves.
+        // If there is real or nested content, keep the list intact and put the table after it.
+        if ($from.depth === depth + 2 && item.childCount === 1 && $from.parent.type.name === "paragraph" && !$from.parent.content.size) {
+          const offset = $from.before(depth + 1) - $from.start(depth);
+          const before = list.content.cut(0, offset);
+          const after = list.content.cut(offset + item.nodeSize);
+          const remainder = list.type.name === "orderedList" && after.size
+            ? list.type.create({ ...list.attrs, start: Number(list.attrs.start ?? 1) + itemIndex }, after)
+            : list.copy(after);
+          const pos = $from.before(depth);
+          const nodes = [...(before.size ? [list.copy(before)] : []), table, ...(after.size ? [remainder] : [])];
+          tr.replaceWith(pos, $from.after(depth), Fragment.fromArray(nodes));
+          tr.setSelection(Selection.near(tr.doc.resolve(pos + (before.size ? nodes[0].nodeSize : 0) + 1)));
+        } else {
+          const pos = $from.after(depth);
+          tr.insert(pos, table);
+          tr.setSelection(Selection.near(tr.doc.resolve(pos + 1)));
+        }
+        return true;
+      }
+      return commands.insertTable({ rows: 3, cols: 3, withHeaderRow: true });
+    }).run(); break;
     case "image": chain.run(); openImage?.(); break;
     case "callout": chain.setCallout(a.variant).run(); break;
     case "whiteboard": chain.insertWhiteboard().run(); break; // R89

@@ -54,23 +54,23 @@ function DashboardList() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const list = useQuery({ queryKey: dk.list, queryFn: async () => (await api.get<{ dashboards: DashboardRow[] }>("/dashboards")).dashboards });
-  const [naming, setNaming] = useState(false);
+  const [naming, setNaming] = useState<"blank" | "team" | null>(null);
   const create = useMutation({
     mutationFn: (body: Record<string, unknown>) => api.post<{ dashboard: DashboardDoc }>("/dashboards", body),
     onSuccess: async (r) => { await qc.invalidateQueries({ queryKey: dk.list }); nav(`/app/dashboards/${r.dashboard.id}`); },
     onError: (e) => showError(e as Error),
   });
-  const starter = <Button variant="secondary" onClick={() => create.mutate({ starter: "team" })} disabled={create.isPending}><IconSparkle className="h-4 w-4" />Team overview</Button>;
+  const starter = <Button variant="secondary" onClick={() => setNaming("team")} disabled={create.isPending}><IconSparkle className="h-4 w-4" />Team overview</Button>;
   return (
     <div data-testid="dashboards">
       <PageHeader title="Dashboards" description="Your numbers in one place: tasks by status and person, what is due, work done per week, sprints, goals and mail. Worked out fresh each time you open one."
-        actions={<div className="flex gap-2">{starter}<Button onClick={() => setNaming(true)}><IconPlus className="h-4 w-4" />New dashboard</Button></div>} />
+        actions={<div className="flex gap-2">{starter}<Button onClick={() => setNaming("blank")}><IconPlus className="h-4 w-4" />New dashboard</Button></div>} />
       {list.isPending ? <div className="grid gap-4 sm:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-24" />)}</div>
         : list.isError ? <LoadError onRetry={() => void list.refetch()} />
         : !list.data?.length ? (
           <EmptyState icon={<IconDashboard className="h-6 w-6" />} title="No dashboards yet"
             body="Start with Team overview (tasks by status and by person, what is due this week and work done per week), or make your own from the widgets you pick."
-            action={<div className="flex justify-center gap-2">{starter}<Button variant="secondary" onClick={() => setNaming(true)}>New dashboard</Button></div>} />
+            action={<div className="flex justify-center gap-2">{starter}<Button variant="secondary" onClick={() => setNaming("blank")}>New dashboard</Button></div>} />
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {list.data.map((d) => (
@@ -84,7 +84,7 @@ function DashboardList() {
             ))}
           </div>
         )}
-      <NameDialog open={naming} title="New dashboard" initial="" onClose={() => setNaming(false)} onSave={(name) => { setNaming(false); create.mutate({ name }); }} />
+      <NameDialog open={!!naming} title={naming === "team" ? "Create from Team overview" : "New dashboard"} initial={naming === "team" ? "Team overview" : ""} onClose={() => setNaming(null)} onSave={(name) => { create.mutate({ name, ...(naming === "team" ? { starter: "team" } : {}) }); setNaming(null); }} />
     </div>
   );
 }
@@ -318,8 +318,11 @@ export function WidgetBody({ w, data }: { w: Widget; data: unknown }) {
     }
     case "completed": {
       const rows = d.weeks as { week: string; count: number }[];
-      if (!d.total) return <Empty text="Nothing completed in the last 8 weeks." />;
-      return w.chart === "bar" ? <Bars rows={rows.map((r) => ({ ...r, label: shortDay(r.week) }))} x="label" y="count" /> : <Lines rows={rows} x="week" lines={[{ key: "count", name: "Completed", color: BRAND }]} />;
+      if (!rows.length) return <Empty text="No weekly data is available." />;
+      return <div>
+        {!d.total && <p className="mb-2 text-sm text-muted">No tasks completed in the last 8 weeks.</p>}
+        {w.chart === "bar" ? <Bars rows={rows.map((r) => ({ ...r, label: shortDay(r.week) }))} x="label" y="count" /> : <Lines rows={rows} x="week" lines={[{ key: "count", name: "Completed", color: BRAND }]} />}
+      </div>;
     }
     case "burndown": {
       if (!d.sprint) return <Empty text="No active sprint in this project." />;

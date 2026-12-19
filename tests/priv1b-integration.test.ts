@@ -130,7 +130,7 @@ describe("PRIV1b integration S4 (guard): an agent key reading its maker's mailbo
   it("Pat's own agent reads her thread with no log row; a delegate's read is still logged", async () => {
     const w = await privacyWorld();
     expect((await w.owner.patch(`/api/team/members/${w.pat.id}`, { role: "admin" })).status).toBe(200);
-    const ag = await w.pat.c.post("/api/agents", { name: "Pat helper", localPart: `pathelper${w.n}`, approvalMode: "always", mailboxIds: [w.boxes.personal] });
+    const ag = await w.pat.c.post("/api/agents", { createKey: true, name: "Pat helper", localPart: `pathelper${w.n}`, approvalMode: "always", mailboxIds: [w.boxes.personal] });
     expect(ag.status).toBe(201);
     const secret = ag.body.apiKey.secret as string;
     const opens = async () => w.ctx.db.select().from(mailboxAccessLog).where(and(eq(mailboxAccessLog.mailboxId, w.boxes.personal), eq(mailboxAccessLog.action, "opened_thread")));

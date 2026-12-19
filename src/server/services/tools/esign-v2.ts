@@ -97,7 +97,11 @@ export function isVerified(s: Pick<SignerRow, "verified_at" | "verified_token" |
   return !!s.verified_at && !!s.token_hash && s.verified_token === s.token_hash && now - s.verified_at < VERIFIED_FOR_MS;
 }
 
-type Result = { ok: true; message?: string } | { ok: false; message: string; status?: number; retryAfter?: number };
+export function hasActiveCode(s: SignerRow, now: number): boolean {
+  return !!s.code_hash && (s.code_expires_at ?? 0) > now;
+}
+
+type Result = { ok: true; message?: string; canEnterCode?: boolean; verifiedAt?: number } | { ok: false; message: string; status?: number; retryAfter?: number; canEnterCode?: boolean };
 
 export async function sendCode(deps: Deps, v: SignerView, ctx: EventCtx): Promise<Result> {
   if (v.state !== "open") return { ok: false, message: "This link can no longer be used to sign.", status: 409 };
@@ -105,23 +109,33 @@ export async function sendCode(deps: Deps, v: SignerView, ctx: EventCtx): Promis
   const s = v.s;
   if (s.code_sent_at && now - s.code_sent_at < CODE_MIN_GAP_MS) {
     const wait = Math.ceil((CODE_MIN_GAP_MS - (now - s.code_sent_at)) / 1000);
-    return { ok: false, message: `A code was just sent. You can ask for another in ${wait} seconds.`, status: 429, retryAfter: wait };
+    const active = hasActiveCode(s, now);
+    return { ok: false, message: active ? `You recently requested a code. You can ask for another in ${wait} seconds.` : `You can ask for another code in ${wait} seconds.`, status: 429, retryAfter: wait, canEnterCode: active };
   }
   const sends = recentSends(s.code_sends, now);
-  if (sends.length >= CODE_MAX_PER_HOUR) return { ok: false, message: "Too many codes were asked for. Try again in an hour.", status: 429, retryAfter: 3600 };
+  if (sends.length >= CODE_MAX_PER_HOUR) return { ok: false, message: "Too many codes were asked for. Try again in an hour.", status: 429, retryAfter: 3600, canEnterCode: hasActiveCode(s, now) };
   const code = newCode();
   const h = await codeHash(deps, s.id, code);
-  const res = await deps.db.run(sql`update sign_signers set code_hash = ${h}, code_expires_at = ${now + CODE_TTL_MS}, code_tries = 0, code_sent_at = ${now},
+  const res = await deps.db.run(sql`update sign_signers set code_hash = ${h}, code_expires_at = ${Math.min(now + CODE_TTL_MS, v.r.expires_at)}, code_tries = 0, code_sent_at = ${now},
     code_sends = ${JSON.stringify([...sends, now])} where id = ${s.id} and token_hash = ${s.token_hash} and (code_sent_at is null or code_sent_at <= ${now - CODE_MIN_GAP_MS})`);
-  if (!changesOf(res)) return { ok: false, message: "A code was just sent. Check your email.", status: 429, retryAfter: 60 };
-  await sendSystemEmail(deps, {
-    to: s.email, orgId: v.r.org_id, subject: `Your code to sign ${v.r.title}`,
-    text: [`Your code is ${code}`, "", `Enter it on the signing page for ${v.r.title}. It works once, for 10 minutes.`, "",
+  if (!changesOf(res)) return { ok: false, message: "A code was already requested. Wait a minute or reopen the link to enter it.", status: 429, retryAfter: 60 };
+  const delivery = await sendSystemEmail(deps, {
+    to: s.email, orgId: v.r.org_id, subject: `Your code to sign ${v.r.title}`, retry: false,
+    text: [`Your code is ${code}`, "", `Enter it on the signing page for ${v.r.title}. It works once for up to 10 minutes, while the request is open.`, "",
       "If you did not ask for it, you can ignore this email. No one can sign as you without it."].join("\n"),
+  }).catch((err: unknown) => {
+    deps.reportError?.(err, { where: "esign.code_delivery" });
+    return null;
   });
+  if (!delivery?.delivered) {
+    // Keep send limits in effect, but don't leave an undelivered code active or record it as sent.
+    await deps.db.run(sql`update sign_signers set code_hash = null, code_expires_at = null where id = ${s.id}
+      and token_hash = ${s.token_hash} and code_hash = ${h}`);
+    return { ok: false, message: "We couldn't send an email code. Wait a minute and try again. If it still fails, ask the sender to check the request.", status: 503, retryAfter: 60, canEnterCode: false };
+  }
   const { addEvent } = await import("./esign");
   await addEvent(deps, v.r, { signerId: s.id, name: s.name, email: s.email, action: "code_sent", detail: `Code emailed to ${maskEmail(s.email)}`, ...ctx });
-  return { ok: true, message: `We emailed a code to ${maskEmail(s.email)}.` };
+  return { ok: true, message: `We emailed a code to ${maskEmail(s.email)}.`, canEnterCode: true };
 }
 
 export async function checkCode(deps: Deps, v: SignerView, code: unknown, ctx: EventCtx): Promise<Result> {
@@ -147,7 +161,7 @@ export async function checkCode(deps: Deps, v: SignerView, code: unknown, ctx: E
     where id = ${s.id} and code_hash = ${h} and token_hash = ${s.token_hash}`);
   if (!changesOf(res)) return { ok: false, message: "This code has expired or was already used. Ask for a new one.", status: 409 };
   await addEvent(deps, v.r, { signerId: s.id, name: s.name, email: s.email, action: "identity_checked", detail: `Email code to ${maskEmail(s.email)}`, ...ctx });
-  return { ok: true };
+  return { ok: true, verifiedAt: now };
 }
 
 // ---------------------------------------------------------------------------
@@ -177,18 +191,12 @@ export async function orgKeyRow(deps: Deps, orgId: string): Promise<KeyRow> {
 export const sealPayload = (r: { id: string; source_sha256: string; final_sha256: string | null; completed_at: number | null }) =>
   `multies-esign-seal-v1|${r.id}|${r.source_sha256}|${r.final_sha256 ?? ""}|${r.completed_at ? new Date(r.completed_at).toISOString() : ""}`;
 
-/** Seals a completed request once. Safe to call again. */
-export async function sealRequest(deps: Deps, r: RequestRow & { seal?: string | null }): Promise<string | null> {
-  if (r.status !== "completed" || !r.final_sha256 || r.seal) return r.seal ?? null;
+/** Prepare the seal before publishing the completed request so readers never see a v2 PDF without its seal. */
+export async function makeRequestSeal(deps: Deps, r: Pick<RequestRow, "org_id" | "id" | "source_sha256" | "final_sha256" | "completed_at">) {
   const k = await orgKeyRow(deps, r.org_id);
   const priv = await crypto.subtle.importKey("jwk", JSON.parse(await decryptSecret(deps.config.appSecret, k.private_enc)) as JsonWebKey, ALG, false, ["sign"]);
   const seal = b64u(await crypto.subtle.sign(SIG, priv, enc.encode(sealPayload(r))));
-  const res = await deps.db.run(sql`update sign_requests set seal = ${seal}, seal_key_id = ${k.key_id} where id = ${r.id} and seal is null`);
-  if (changesOf(res)) {
-    const { addEvent } = await import("./esign");
-    await addEvent(deps, r, { name: "Multies", email: "", action: "sealed", detail: `Sealed with workspace key ${k.key_id}`, docSha256: r.final_sha256 });
-  }
-  return seal;
+  return { seal, keyId: k.key_id };
 }
 
 export async function sealValid(deps: Deps, r: { org_id: string; id: string; source_sha256: string; final_sha256: string | null; completed_at: number | null; seal: string | null; seal_key_id: string | null }): Promise<boolean> {

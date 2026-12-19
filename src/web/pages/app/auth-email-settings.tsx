@@ -117,7 +117,7 @@ function AuthEmailSettingsForm() {
     onError: showError,
   });
 
-  if (q.isError && !draft) return <Section id="sign-up-emails" title="Sign-up emails" description="Your app's sign-up confirmation, password reset and magic link emails."><LoadError compact onRetry={() => q.refetch()} /></Section>;
+  if (q.isError && !draft) return <Section id="sign-up-emails" title="Sign-up emails" description="Configure sign-up confirmation, password reset and magic link emails for your own app. This does not change how anyone signs in to Multies."><LoadError compact onRetry={() => q.refetch()} /></Section>;
   if (q.isPending || !draft) return <Skeleton className="h-64" />;
   const s = q.data?.settings ?? null;
   const senders = q.data?.senders ?? [];
@@ -126,7 +126,7 @@ function AuthEmailSettingsForm() {
 
   return (
     <div className="space-y-6">
-      <Section id="sign-up-emails" title="Sign-up emails" description="Your app's sign-up confirmation, password reset and magic link emails, sent from your own domain with your name, colour and logo.">
+      <Section id="sign-up-emails" title="Sign-up emails" description="Send sign-up confirmation, password reset and magic link emails for your own app from your domain. This does not change Multies sign-in.">
         {!senders.length && <p className="mb-4 rounded-lg border border-line bg-elevated px-4 py-3 text-sm text-muted">Add a verified domain and a mailbox such as no-reply@ first. Sign-up emails come from it.</p>}
         {s?.fromAllowed === false && <p role="alert" className="mb-4 rounded-lg bg-warn-soft px-4 py-3 text-sm text-warn">{s.from} still sends your sign-up emails, but it can't be chosen anymore. Only a team mailbox on one of your verified domains can send them, never an AI agent's inbox. Pick a mailbox below and save.</p>}
         <div className="space-y-4">

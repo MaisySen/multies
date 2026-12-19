@@ -12,6 +12,7 @@ import { editorShape } from "./doc-editor-shape";
 import { inIds } from "../../lib/sql-chunks";
 import { containsAny } from "../../lib/like-search";
 import { snapshotBeforeEdit } from "./doc-versions-r39"; // R39: page history
+import { assertDocEdit, assertDocView, filterAccessibleDocs, orgIdOf, type DocAccessScope, type DocPermissions } from "./doc-access";
 
 export type LinkTarget = { type: "project" | "task" | "thread" | "contact" | "deal"; id: string };
 interface PMNode { type?: string; text?: string; content?: PMNode[]; attrs?: Record<string, unknown> }
@@ -56,7 +57,7 @@ export function docFromText(text: string): PMNode {
   return { type: "doc", content };
 }
 
-function validDoc(content: unknown): PMNode {
+export function validDoc(content: unknown): PMNode {
   if (!content || typeof content !== "object" || (content as PMNode).type !== "doc") throw new HttpError(422, "validation_failed", "content must be a Tiptap document (type: doc).");
   const s = JSON.stringify(content);
   if (s.length > 1_000_000) throw new HttpError(413, "too_large", "That doc is over 1 MB.");
@@ -94,22 +95,26 @@ export function excerptOf(title: string, plain: string): string {
   if (lines.length && lines[0].toLowerCase() === title.trim().toLowerCase()) lines.shift();
   return lines.join("\n").slice(0, 200);
 }
-function presentDoc(d: DocRow, full = false) {
+function presentDoc(d: DocRow, full = false, perm?: DocPermissions) {
   return {
-    id: d.id, title: d.title, kind: d.kind ?? "doc", projectId: d.projectId, parentId: d.parentId, position: d.position, excerpt: excerptOf(d.title, d.plainText),
+    id: d.id, title: d.title, kind: d.kind ?? "doc", accessScope: (d.accessScope === "restricted" ? "restricted" : "org") as DocAccessScope,
+    projectId: d.projectId, parentId: d.parentId, position: d.position, excerpt: excerptOf(d.title, d.plainText),
     ...(full ? { content: JSON.parse(d.content) as PMNode, text: d.plainText } : {}),
+    ...(perm ? { canEdit: perm.canEdit, canManageShares: perm.canManageShares, myRole: perm.myRole } : {}),
     createdBy: { type: d.createdByType, id: d.createdById }, createdAt: d.createdAt.toISOString(), updatedAt: d.updatedAt.toISOString(), version: d.version,
   };
 }
 
-export async function listDocs(deps: Deps, orgId: string, q: { q?: string; projectId?: string; linkedTo?: LinkTarget } = {}) {
+export async function listDocs(deps: Deps, actorOrOrgId: SuiteActor | string, q: { q?: string; projectId?: string; linkedTo?: LinkTarget } = {}) {
+  const orgId = orgIdOf(actorOrOrgId);
   let ids: string[] | undefined;
   if (q.linkedTo) ids = await linked(deps, orgId, q.linkedTo.type, q.linkedTo.id, "doc");
   if (ids && !ids.length) return [];
   const rows = await deps.db.select().from(docs).where(and(eq(docs.orgId, orgId), isNull(docs.deletedAt),
     q.projectId ? eq(docs.projectId, q.projectId) : undefined, ids ? inIds(docs.id, ids) : undefined,
     q.q ? containsAny([docs.title, docs.plainText], q.q) : undefined)).orderBy(desc(docs.updatedAt)).limit(200);
-  return rows.map((d) => presentDoc(d));
+  const visible = await filterAccessibleDocs(deps, actorOrOrgId, rows);
+  return visible.map((d) => presentDoc(d));
 }
 
 async function docRow(deps: Deps, orgId: string, id: string) {
@@ -118,10 +123,12 @@ async function docRow(deps: Deps, orgId: string, id: string) {
   return d;
 }
 
-export async function getDoc(deps: Deps, orgId: string, id: string) {
+export async function getDoc(deps: Deps, actorOrOrgId: SuiteActor | string, id: string) {
+  const orgId = orgIdOf(actorOrOrgId);
   const d = await docRow(deps, orgId, id);
+  const perm = await assertDocView(deps, actorOrOrgId, d);
   const links = await deps.db.select().from(entityLinks).where(and(eq(entityLinks.orgId, orgId), or(and(eq(entityLinks.fromType, "doc"), eq(entityLinks.fromId, id)), and(eq(entityLinks.toType, "doc"), eq(entityLinks.toId, id)))));
-  return { ...presentDoc(d, true), links: links.map((l) => (l.fromType === "doc" ? { type: l.toType, id: l.toId } : { type: l.fromType, id: l.fromId })) };
+  return { ...presentDoc(d, true, perm), links: links.map((l) => (l.fromType === "doc" ? { type: l.toType, id: l.toId } : { type: l.fromType, id: l.fromId })) };
 }
 
 /** A link may only point at this workspace's own records: another workspace's id is a 404. */
@@ -145,9 +152,9 @@ function stripLeadingTitleHeading(doc: PMNode, title: string): PMNode {
   return { ...doc, content: doc.content.slice(1) };
 }
 
-export async function createDoc(deps: Deps, actor: SuiteActor, input: { title: string; content?: unknown; text?: string; projectId?: string | null; links?: LinkTarget[]; parentId?: string | null }, opts: { id?: string; retry?: boolean } = {}) {
+export async function createDoc(deps: Deps, actor: SuiteActor, input: { title: string; content?: unknown; text?: string; projectId?: string | null; links?: LinkTarget[]; parentId?: string | null; accessScope?: DocAccessScope }, opts: { id?: string; retry?: boolean } = {}) {
   assertWritable(actor);
-  if (opts.id && opts.retry && await deps.db.select({ id: docs.id }).from(docs).where(and(eq(docs.id, opts.id), eq(docs.orgId, actor.orgId))).get()) return getDoc(deps, actor.orgId, opts.id); // R52 (MB-239): a retry under the same Idempotency-Key returns what the first attempt made
+  if (opts.id && opts.retry && await deps.db.select({ id: docs.id }).from(docs).where(and(eq(docs.id, opts.id), eq(docs.orgId, actor.orgId))).get()) return getDoc(deps, actor, opts.id); // R52 (MB-239): a retry under the same Idempotency-Key returns what the first attempt made
   const cleanTitle = input.title.trim() || "Untitled";
   const rawBody = input.content !== undefined ? validDoc(input.content) : editorShape(docFromText(input.text ?? "")); // R29: as the editor holds it
   const body = stripLeadingTitleHeading(rawBody, cleanTitle);
@@ -155,17 +162,19 @@ export async function createDoc(deps: Deps, actor: SuiteActor, input: { title: s
   const place = await placeNewDoc(deps, actor.orgId, input.parentId); // R24: tree position
   const now = deps.now();
   const id = opts.id ?? sortableId("doc", now.getTime()); // R51 (MB-239): the same id on an Idempotency-Key retry
-  await deps.db.insert(docs).values({ id, orgId: actor.orgId, title: cleanTitle, content: JSON.stringify(body), plainText: plainTextOf(body), kind: docKindOf(body), projectId: input.projectId ?? null, ...place, ...createdBy(actor), createdAt: now, updatedAt: now });
+  const accessScope: DocAccessScope = input.accessScope === "restricted" ? "restricted" : "org";
+  await deps.db.insert(docs).values({ id, orgId: actor.orgId, title: cleanTitle, content: JSON.stringify(body), plainText: plainTextOf(body), kind: docKindOf(body), accessScope, projectId: input.projectId ?? null, ...place, ...createdBy(actor), createdAt: now, updatedAt: now });
   await syncDocLinks(deps, actor.orgId, id, body); // R24: backlinks
   for (const l of [...(input.links ?? []), ...(input.projectId ? [{ type: "project" as const, id: input.projectId }] : [])]) await link(deps, actor.orgId, { type: "doc", id }, l);
   await recordWrite(deps, actor, { entityType: "doc", entityId: id, op: "create", verb: "created", data: { title: input.title }, event: "doc.created", eventData: { id, title: input.title } });
   for (const l of input.links ?? []) if (l.type === "task" || l.type === "contact") await recordWrite(deps, actor, { entityType: l.type, entityId: l.id, op: "update", verb: "doc_linked", data: { docId: id, title: input.title } });
-  return getDoc(deps, actor.orgId, id);
+  return getDoc(deps, actor, id);
 }
 
 export async function updateDoc(deps: Deps, actor: SuiteActor, id: string, patch: { title?: string; content?: unknown; text?: string; version?: number; ifVersion?: number; links?: LinkTarget[] }, opts: { history?: boolean } = {}) {
   assertWritable(actor);
   const d = await docRow(deps, actor.orgId, id);
+  await assertDocEdit(deps, actor, d);
   if (d.kind === "table" && (patch.content !== undefined || patch.text !== undefined)) throw new HttpError(409, "table_doc", "This doc is a table. Change it in the table itself."); // R125
   const expected = patch.version ?? patch.ifVersion; // R28: ifVersion is the API's name for it
   if (expected !== undefined && expected !== d.version) throw versionConflict(d.version);
@@ -185,7 +194,7 @@ export async function updateDoc(deps: Deps, actor: SuiteActor, id: string, patch
   if (body) await syncDocLinks(deps, actor.orgId, id, body); // R24: only changed links are written
   for (const l of patch.links ?? []) await link(deps, actor.orgId, { type: "doc", id }, l);
   await recordWrite(deps, actor, { entityType: "doc", entityId: id, op: "update", version: d.version + 1, verb: "edited", data: {}, event: "doc.updated", eventData: { id, title: patch.title ?? d.title, version: d.version + 1 } });
-  return getDoc(deps, actor.orgId, id);
+  return getDoc(deps, actor, id);
 }
 
 /** R28: a stale write answers 409 with the doc's current version, so a client can re-read and retry. */
@@ -200,6 +209,7 @@ export const versionConflict = (currentVersion: number) =>
 export async function appendToDoc(deps: Deps, actor: SuiteActor, id: string, text: string, opts: { markdown?: boolean; ifVersion?: number } = {}) {
   assertWritable(actor);
   const d = await docRow(deps, actor.orgId, id);
+  await assertDocEdit(deps, actor, d);
   if (opts.ifVersion !== undefined && opts.ifVersion !== d.version) throw versionConflict(d.version);
   const cur = JSON.parse(d.content) as PMNode;
   const keep = [...(cur.content ?? [])];
@@ -213,6 +223,7 @@ export async function appendToDoc(deps: Deps, actor: SuiteActor, id: string, tex
 export async function deleteDoc(deps: Deps, actor: SuiteActor, id: string) {
   assertWritable(actor);
   const d = await docRow(deps, actor.orgId, id);
+  await assertDocEdit(deps, actor, d);
   await liftChildren(deps, actor.orgId, id); // R24: sub pages move up to this page's parent
   await deps.db.update(docs).set({ deletedAt: deps.now(), updatedAt: deps.now() }).where(eq(docs.id, id));
   await recordWrite(deps, actor, { entityType: "doc", entityId: id, op: "delete", verb: "deleted", event: "doc.deleted", eventData: { id, object: "doc", title: d.title } }); // R51 (MB-239)

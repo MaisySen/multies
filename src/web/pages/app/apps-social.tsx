@@ -8,11 +8,12 @@ import { SOCIAL_PHOTO_ACCEPT } from "@/shared/social-image"; // SOCFIX
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
+import { networkLabel } from "@/shared/social-p2";
 import { toast } from "sonner";
 import { api, ApiError, errorMessage } from "@/web/lib/api";
 import { cn } from "@/web/lib/cn";
 import { Badge, Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
-import { Button } from "@/web/components/ui/button";
+import { Button, ButtonLink } from "@/web/components/ui/button";
 import { Input, Select, Textarea } from "@/web/components/ui/input";
 import { IconCheckCircle, IconClock, IconClose, IconExternalLink, IconImage, IconMegaphone, IconPlug, IconRefresh, IconSend, IconSpinner, IconTrash, IconWarning, IconXCircle } from "@/web/components/ui/icon";
 import { Dialog } from "@/web/components/ui/dialog";
@@ -481,7 +482,7 @@ function useNetworkSync(posts: SocialPostView[] | undefined) {
 }
 
 
-export function PostList({ canManage, filter = "all", heading = true }: { canManage: boolean; filter?: PostFilter; heading?: boolean }) {
+export function PostList({ canManage, filter = "all", heading = true, draftEnabled = false }: { canManage: boolean; filter?: PostFilter; heading?: boolean; draftEnabled?: boolean }) {
   const qc = useQueryClient();
   const posts = useSocialPosts();
   const navigate = useNavigate();
@@ -496,6 +497,8 @@ export function PostList({ canManage, filter = "all", heading = true }: { canMan
     onError: (e) => toast.error(errorMessage(e, "Couldn't discard it. Try again.")),
   });
   const shown = (posts.data ?? []).filter((p) => postMatches(p, filter));
+  const canStartDraft = draftEnabled && (filter === "all" || filter === "drafts");
+  const hasDrafts = draftEnabled && filter === "all" && !!posts.data?.some(isDraftLike);
   const net = useNetworkSync(posts.data);
   const [toDelete, setToDelete] = useState<SocialPostView | null>(null);
   const cancel = useMutation({
@@ -546,7 +549,10 @@ export function PostList({ canManage, filter = "all", heading = true }: { canMan
             <LoadFailure error={posts.error} onRetry={() => posts.refetch()} />
           </Card>
         ) : !shown.length ? (
-          <Card data-testid="posts-empty"><EmptyState icon={<IconMegaphone />} title={FILTER_EMPTY[filter].title} body={FILTER_EMPTY[filter].body} /></Card>
+          <Card data-testid="posts-empty"><EmptyState icon={<IconMegaphone />} title={FILTER_EMPTY[filter].title}
+            body={hasDrafts ? tr("social.posts_empty_find_drafts") : canStartDraft ? tr("social.posts_empty_drafts_available") : FILTER_EMPTY[filter].body}
+            action={hasDrafts ? <ButtonLink to="/app/social/posts?status=drafts" size="sm">{tr("social.see_drafts")}</ButtonLink>
+              : canStartDraft ? <ButtonLink to="/app/social/new" size="sm">{tr("social.write_a_draft")}</ButtonLink> : undefined} /></Card>
         ) : (
           <ul className="space-y-3" data-testid="social-posts">
             {shown.map((p) => {
@@ -566,13 +572,16 @@ export function PostList({ canManage, filter = "all", heading = true }: { canMan
                           <Badge tone={st.tone} dot>{st.label}</Badge>
                           <span>{p.status === "scheduled" ? `Goes out ${whenText(p.runAt)}` : whenText(p.runAt)}</span>
                         </p>
-                        <p className={cn("mt-2 line-clamp-4 whitespace-pre-line break-words text-sm leading-relaxed", gone && "text-muted")}>{p.text}</p>
+                        <p className={cn("mt-2 line-clamp-4 whitespace-pre-line break-words text-sm leading-relaxed", gone && "text-muted")}>{p.text || (isDraftLike(p) ? Object.values(p.texts ?? {})[0] : null)}</p>
                         <PlannedHealthNote post={p} />
                       </div>
                     </div>
-                    <ul className="mt-3.5 divide-y divide-line rounded-lg border border-line" aria-label={tr("nav.accounts")}>
+                    {p.targets.length > 0 && <ul className="mt-3.5 divide-y divide-line rounded-lg border border-line" aria-label={tr("nav.accounts")}>
                       {p.targets.map((t) => <TargetRow key={t.accountId} t={t} p={p} canManage={canManage} />)}
-                    </ul>
+                    </ul>}
+                    {isDraftLike(p) && !!p.extras?.draftNetworks?.length && <p className="mt-3 text-[12.5px] text-muted">
+                      {tr("social.draft_previews_for", { networks: p.extras.draftNetworks.map(networkLabel).join(", ") })}
+                    </p>}
                     {(p.campaign || p.evergreen || p.reviewNote) && (
                       <p className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px] text-muted" data-testid="post-meta">
                         {p.campaign && <Badge tone="neutral">{p.campaign}</Badge>}

@@ -20,7 +20,7 @@ import { LoadError } from "@/web/components/load-error-t1g";
 import { useDialogs } from "@/web/components/ui/confirm";
 import {
   REASON_TEXT, ROUTINE_TRIGGERS, TEAMAI_CAPS, TRIGGER_LABEL, WEEKDAYS, describeSchedule, whenInZone,
-  type InstructionSet, type MemoryEntry, type Routine, type RoutineOutput, type RoutineTrigger, type RunEntry, type TeamAiState,
+  type InstructionSet, type MemoryEntry, type Routine, type RoutineOutput, type RoutineTrigger, type RunEntry, type TeamAiState, type TryRunEntry,
 } from "@/shared/teamai-td8";
 import { AI_KEY_FIX_PATH } from "@/shared/ai-connect-ai2"; // QUAL1
 
@@ -110,7 +110,7 @@ export function AiStatus({ s }: { s: TeamAiState }) { // exported for tests (QUA
     return (
       <Card className="mb-4 border-warning/40 p-4" data-testid="teamai-key-problem" role="status">
         <p className="text-[14px] font-semibold text-fg">{standingIn ? `Your ${s.ai.provider ?? "AI"} key needs attention: built in AI is answering for now` : `Your ${s.ai.provider ?? "AI"} key needs attention: nothing can run`}</p>
-        <p className="mt-1 text-[13px] text-muted">{s.ai.keyProblemMessage}{standingIn ? ` Until then Team AI uses free built in AI, within ${Math.max(0, s.ai.freeLimit - s.ai.freeUsed)} of ${s.ai.freeLimit} free runs left ${s.ai.freePeriod === "week" ? "this week" : "today"}, and each answer says so.` : ""}</p>
+        <p className="mt-1 text-[13px] text-muted">{s.ai.keyProblemMessage}{standingIn ? ` Until then Team AI uses free built in AI, within ${Math.max(0, s.ai.freeLimit - s.ai.freeUsed)} of ${s.ai.freeLimit} free channel and routine runs left ${s.ai.freePeriod === "week" ? "this week" : "today"}, and each answer says so.` : ""}</p>
         {s.isAdmin ? <Link to={AI_KEY_FIX_PATH} className="mt-2 inline-flex min-h-9 items-center text-[13px] font-medium text-brand-hover hover:underline">Fix the key in Settings, AI</Link>
           : <p className="mt-2 text-[13px] text-muted">Ask an admin to fix it.</p>}
       </Card>
@@ -123,10 +123,10 @@ export function AiStatus({ s }: { s: TeamAiState }) { // exported for tests (QUA
       <Card className="mb-4 p-4" data-testid="teamai-built-in" role="status">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[14px] font-semibold text-fg">Ready on free built in AI</p>
-          <Badge tone={left === 0 ? "warn" : "neutral"}>{left} of {s.ai.freeLimit} free runs left {when}</Badge>
+          <Badge tone={left === 0 ? "warn" : "neutral"}>{left} of {s.ai.freeLimit} free channel and routine runs left {when}</Badge>
         </div>
-        <p className="mt-1 text-[13px] text-muted">Your workspace has no AI key of its own, so Team AI uses free built in AI with a {s.ai.freePeriod === "week" ? "weekly" : "daily"} limit. It is never charged. Ask in any channel: type <span className="font-mono text-fg">@assistant</span> and your question.{left === 0 ? (s.ai.freePeriod === "week" ? " This week's free runs are used up; they come back on Monday." : " Today's free runs are used up; they come back tomorrow.") : ""}</p>
-        {s.isAdmin && <Link to={AI_KEY_FIX_PATH} className="mt-2 inline-flex min-h-9 items-center text-[13px] font-medium text-brand-hover hover:underline">Add your own key for unlimited use</Link>}
+        <p className="mt-1 text-[13px] text-muted">Your workspace has no AI key of its own, so Team AI uses free built in AI with a {s.ai.freePeriod === "week" ? "weekly" : "daily"} limit. This counter is separate from Workspace AI questions; both share built-in AI capacity. Ask in any channel: type <span className="font-mono text-fg">@assistant</span> and your question.{left === 0 ? (s.ai.freePeriod === "week" ? " This week's free runs are used up; they come back on Monday." : " Today's free runs are used up; they come back tomorrow.") : ""}</p>
+        {s.isAdmin && <Link to={AI_KEY_FIX_PATH} className="mt-2 inline-flex min-h-9 items-center text-[13px] font-medium text-brand-hover hover:underline">Use your own AI key</Link>}
       </Card>
     );
   }
@@ -253,13 +253,14 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: qk.instructions, queryFn: () => api.get<{ instructions: InstructionSet[] }>("/team-ai/instructions"), ...quickRetry });
   const [edit, setEdit] = useState<{ ins: InstructionSet | null } | null>(null);
-  const [result, setResult] = useState<RunEntry | null>(null);
+  const [result, setResult] = useState<TryRunEntry | null>(null);
   const [busy, setBusy] = useState<{ id: string; kind: "run" | "delete" } | null>(null);
   const { confirm, dialogs } = useDialogs();
   const run = async (i: InstructionSet) => {
-    if (busy?.id === i.id) return;
+    if (busy) return;
+    setResult(null);
     setBusy({ id: i.id, kind: "run" });
-    try { const r = await api.post<RunEntry>(`/team-ai/instructions/${encodeURIComponent(i.id)}/run`); setResult(r); await qc.invalidateQueries({ queryKey: qk.runs }); await qc.invalidateQueries({ queryKey: qk.state }); }
+    try { const r = await api.post<TryRunEntry>(`/team-ai/instructions/${encodeURIComponent(i.id)}/run`); setResult(r); await qc.invalidateQueries({ queryKey: qk.runs }); await qc.invalidateQueries({ queryKey: qk.state }); }
     catch (e) { toast.error(errorMessage(e)); } finally { setBusy(null); }
   };
   const remove = async (i: InstructionSet) => {
@@ -271,6 +272,8 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
   };
   const items = q.data?.instructions ?? [];
   const canRun = canRunNow(s.ai);
+  const running = busy?.kind === "run" ? items.find((i) => i.id === busy.id) : undefined;
+  const draft = result?.preview?.draft ?? result?.result ?? "";
   return (
     <section aria-label="Instructions" className="space-y-3">
       <div className="flex justify-end"><Button size="sm" onClick={() => setEdit({ ins: null })} data-testid="ins-new">New instruction set</Button></div>
@@ -287,7 +290,7 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
                     <p className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-[13px] text-muted">{i.body}</p>
                   </div>
                   <div className="flex shrink-0 gap-1">
-                    <Button size="sm" variant="secondary" loading={busy?.id === i.id && busy.kind === "run"} disabled={!canRun || busy?.id === i.id} onClick={() => void run(i)} title={canRun ? undefined : "Needs AI on and an AI source"}>Try it</Button>
+                    <Button size="sm" variant="secondary" loading={running?.id === i.id} disabled={!canRun || !!busy} onClick={() => void run(i)} title={canRun ? undefined : "Needs AI on and an AI source"}>{running?.id === i.id ? "Running…" : "Try it"}</Button>
                     {i.canEdit && <Button size="sm" variant="ghost" disabled={busy?.id === i.id} onClick={() => setEdit({ ins: i })} aria-label={`Edit ${i.name}`}>Edit</Button>}
                     {i.canEdit && <Button size="sm" variant="ghost" loading={busy?.id === i.id && busy.kind === "delete"} disabled={busy?.id === i.id} onClick={() => void remove(i)} aria-label={`Delete ${i.name}`}>Delete</Button>}
                   </div>
@@ -297,10 +300,15 @@ function InstructionsTab({ s }: { s: TeamAiState }) {
           ))}
         </ul>
       )}
+      <p role="status" className={running ? "text-[13px] text-muted" : "sr-only"}>{running ? `Preparing a draft for ${running.name}…` : ""}</p>
       {edit && <InstructionDialog s={s} open initial={edit.ins} onClose={() => setEdit(null)} />}
       <Dialog open={!!result} onClose={() => setResult(null)} title={result?.status === "done" ? "Draft" : "Not run"} footer={<><Button variant="secondary" onClick={() => setResult(null)}>Done</Button></>}>
         {result?.status === "done" ? (
-          <div className="space-y-2"><p className="whitespace-pre-wrap break-words text-[14px] text-fg" data-testid="try-result">{result.result}</p><CopyButton value={result.result ?? ""} label="Copy" /></div>
+          <div className="space-y-2">
+            <p className="whitespace-pre-wrap break-words text-[14px] text-fg" data-testid="try-result">{draft}</p>
+            {result.preview && <p className="text-[13px] text-muted">{result.preview.fallbackMessage}</p>}
+            <CopyButton value={draft} label="Copy" />
+          </div>
         ) : <p className="text-[14px] text-muted" data-testid="try-result">{result?.reasonText ?? "It did not run."}</p>}
       </Dialog>
       {dialogs}
@@ -487,7 +495,10 @@ function RunsTab({ s }: { s: TeamAiState }) {
             <li key={r.id}>
               <Card className="p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="min-w-0 text-[14px] text-fg"><span className="font-semibold">{r.label || KIND_TEXT[r.kind]}</span> <span className="text-[12.5px] text-muted">{KIND_TEXT[r.kind]}, {r.actorName ? `${r.actorName}, ` : ""}{when(r.createdAt)}</span></p>
+                  <div className="min-w-0 text-[14px] text-fg">
+                    <p className="font-semibold">{r.label || KIND_TEXT[r.kind]}</p>
+                    <p className="text-[12.5px] text-muted">{[KIND_TEXT[r.kind], r.actorName?.trim(), when(r.createdAt)].filter(Boolean).join(" · ")}</p>
+                  </div>
                   <Badge tone={STATUS_TONE[r.status]}>{STATUS_TEXT[r.status]}</Badge>
                 </div>
                 {r.reason && <p className="mt-1 text-[13px] text-muted">{r.reasonText ?? REASON_TEXT[r.reason] ?? "It did not run."}</p>}

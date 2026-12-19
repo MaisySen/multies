@@ -105,10 +105,19 @@ test("task description: @ by keyboard, chip in view, References both ways, Escap
   await page.goto(`/app/tasks?project=${projectId}&task=${taskId}`);
   await page.getByTestId("edit-description").first().click();
   const ta = page.locator("textarea:focus");
-  await ta.pressSequentially("See @orbit");
-  await expect(page.getByTestId("mention-list")).toBeVisible();
-  await ta.press("Escape");
-  await expect(page.locator('[data-testid="mention-list"]:visible')).toHaveCount(0);
+  await ta.pressSequentially("See @orbi");
+  await expect(page.getByTestId("mention-list").getByRole("option", { name: /Orbit launch plan/ })).toBeVisible();
+  // Run the last keystroke and Escape before the next animation frame so the
+  // pending picker sync cannot reopen the just-dismissed query.
+  await ta.evaluate((node) => {
+    const field = node as HTMLTextAreaElement;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, field.value + "t");
+    field.dispatchEvent(new InputEvent("input", { bubbles: true, data: "t", inputType: "insertText" }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(ta).toHaveValue("See @orbit");
+  await expect(page.getByTestId("mention-list")).toBeHidden();
   await ta.pressSequentially(" l");
   await expect(page.getByTestId("mention-list").getByRole("option", { name: /Orbit launch plan/ })).toBeVisible();
   for (let i = 0; i < 6; i++) {

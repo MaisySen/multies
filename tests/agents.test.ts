@@ -174,7 +174,7 @@ describe("agent inboxes over the API", () => {
 
   it("rejects, expires, and applies approval modes, allow lists and the daily cap", async () => {
     // AIS1 (row 4): "external" and "never" are a person's choice, so the owner makes and loosens this agent in the app.
-    const { agent, apiKey } = (await c.post("/api/agents", { name: "Outreach", approvalMode: "external", sendCapDaily: 2, allowedRecipients: ["@example.com", "team@acme.io"] })).body;
+    const { agent, apiKey } = (await c.post("/api/agents", { createKey: true, name: "Outreach", approvalMode: "external", sendCapDaily: 2, allowedRecipients: ["@example.com", "team@acme.io"] })).body;
     await c.post("/api/mailboxes", { domainId, localPart: "team", displayName: "Team" });
     // Internal mail skips approval in "external" mode.
     const internal = await api(apiKey.secret, "POST", `/agents/${agent.id}/send`, { to: ["team@acme.io"], subject: "FYI", text: "Inside" });
@@ -212,7 +212,7 @@ describe("agent inboxes over the API", () => {
 
   it("lets an agent work a shared mailbox beside people", async () => {
     const team = (await c.post("/api/mailboxes", { domainId, localPart: "support", displayName: "Support" })).body.mailbox;
-    const { agent, apiKey } = (await c.post("/api/agents", { name: "Triage", mailboxIds: [team.id], approvalMode: "never", allowedRecipients: null })).body; // AIS1: a person's choice
+    const { agent, apiKey } = (await c.post("/api/agents", { createKey: true, name: "Triage", mailboxIds: [team.id], approvalMode: "never", allowedRecipients: null })).body; // AIS1: a person's choice
     expect(agent.mailboxIds).toEqual([agent.inboxId, team.id]);
     await inbound("support@acme.io", "Refund please", "I'd like a refund for invoice 77.");
     const threads = (await api(apiKey.secret, "GET", `/agents/${agent.id}/threads`)).body.data;

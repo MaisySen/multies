@@ -233,20 +233,10 @@ export default function LeadsScreen() {
     queryFn: async () => {
       const qs = new URLSearchParams({ limit: "200" });
       if (q) qs.set("q", q);
-      try {
-        return await transport.request<{ contacts: LeadRow[]; total: number }>(
-          "GET",
-          `/crm/leads/contacts?${qs.toString()}`,
-        );
-      } catch (err) {
-        if (isApiError(err) && err.status === 404) {
-          return await transport.request<{ contacts: LeadRow[]; total: number }>(
-            "GET",
-            `/contacts?limit=100${q ? `&q=${encodeURIComponent(q)}` : ""}`,
-          );
-        }
-        throw err;
-      }
+      return transport.request<{ contacts: LeadRow[]; total: number }>(
+        "GET",
+        `/crm/leads/contacts?${qs.toString()}`,
+      );
     },
   });
 
@@ -294,35 +284,21 @@ export default function LeadsScreen() {
       const email = newEmail.trim() || null;
       const cc = newCountryCode.replace(/\D/g, "") || "61";
 
-      let contactId = "";
-      try {
-        const res = await transport.request<{
-          duplicate?: boolean;
-          contactId: string;
-          canonicalContactId?: string;
-        }>("POST", "/crm/leads/intake", {
-          source: newSource,
-          externalEventId: `mobile-quick-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          name: fullName || greetName || undefined,
-          displayName: newDisplayName.trim() || null,
-          phone,
-          defaultCountryCode: cc,
-          email,
-          notes: newNotes.trim() || undefined,
-        });
-        contactId = res.canonicalContactId || res.contactId;
-      } catch (err) {
-        if (isApiError(err) && err.status === 404) {
-          const fallback = await transport.request<{ contact?: { id: string }; id?: string }>("POST", "/contacts", {
-            name: fullName || greetName || phone || email || "New Lead",
-            phone,
-            email: email ?? "",
-          });
-          contactId = fallback.contact?.id ?? fallback.id ?? "";
-        } else {
-          throw err;
-        }
-      }
+      const res = await transport.request<{
+        duplicate?: boolean;
+        contactId: string;
+        canonicalContactId?: string;
+      }>("POST", "/crm/leads/intake", {
+        source: newSource,
+        externalEventId: `mobile-quick-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: fullName || greetName || undefined,
+        displayName: newDisplayName.trim() || null,
+        phone,
+        defaultCountryCode: cc,
+        email,
+        notes: newNotes.trim() || undefined,
+      });
+      const contactId = res.canonicalContactId || res.contactId;
 
       const merged = renderClientMerge(quickMessage, greetName || "there", email, phone);
       let handoffUrl: string | null = null;

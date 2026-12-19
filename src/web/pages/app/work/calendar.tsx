@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import FullCalendar, { type EventDropInfo } from "@fullcalendar/react";
+import { useMemo, useRef, useState } from "react";
+import FullCalendar, { type CalendarRef, type EventDropInfo } from "@fullcalendar/react";
 // R35: FullCalendar 7. Day grid and drag live inside the React package; v7 injects no CSS, so the skeleton and the
 // classic theme are imported here and themed through --fc-classic-* in index.css (.mm-calendar).
 import dayGridPlugin from "@fullcalendar/react/daygrid";
@@ -15,7 +15,7 @@ import { IconCalendarDays, IconChevronRight } from "@/web/components/ui/icon";
 import { useMediaQuery } from "@/web/lib/use-compact";
 import { PHONE_QUERY } from "@/web/lib/phone";
 import { cn } from "@/web/lib/cn";
-import { agendaDays } from "./calendar-agenda";
+import { agendaDays, dayKey } from "./calendar-agenda";
 import { emptyTasksCopy } from "@/web/lib/empty-states"; // R30
 import { OtherCalendarsBar, useOtherCalendars } from "./calendar-other";
 import { tr, uiLocale, tl } from "@/web/i18n"; // R104
@@ -41,6 +41,7 @@ export function TaskCalendar({ tasks, onOpen, onDue }: { tasks: Task[]; onOpen: 
   const phone = useMediaQuery(PHONE_QUERY);
   const [mode, setMode] = useState<"agenda" | "month">("agenda");
   const agenda = phone && mode === "agenda";
+  const monthCalendar = useRef<CalendarRef>(null);
   return (
     <div className={cn("mm-calendar rounded-xl border border-line bg-surface p-3", phone && "max-sm:border-0 max-sm:bg-transparent max-sm:p-0")} data-testid="task-calendar">
       {phone && (
@@ -56,9 +57,10 @@ export function TaskCalendar({ tasks, onOpen, onDue }: { tasks: Task[]; onOpen: 
       {agenda ? <PhoneAgenda tasks={tasks} onOpen={onOpen} /> : <>
       <OtherCalendarsBar layer={other} />
       <FullCalendar
-        plugins={[classicThemePlugin, dayGridPlugin, interactionPlugin]} initialView="dayGridMonth" locale={uiLocale()?.toLowerCase() ?? "en-au"} firstDay={1} height="auto"
+        ref={monthCalendar} plugins={[classicThemePlugin, dayGridPlugin, interactionPlugin]} initialView="dayGridMonth" locale={uiLocale()?.toLowerCase() ?? "en-au"} firstDay={1} height="auto"
         events={[...events, ...other.events]} datesSet={(r) => other.setRange({ from: r.start.toISOString(), to: r.end.toISOString() })} editable eventStartEditable eventDurationEditable={false} dayMaxEvents={4}
-        {...nepaliMonthHooks(uiLocale())} headerToolbar={{ start: "title", center: "", end: "today prev,next" }} buttons={{ today: { text: tr("myday.today"), hint: tr("myday.today") } }}
+        {...nepaliMonthHooks(uiLocale())} headerToolbar={{ start: "title", center: "", end: "jumpToday prev,next" }}
+        buttons={{ jumpToday: { text: tr("myday.today"), hint: tr("myday.today"), click: () => monthCalendar.current?.getApi().today() } }}
         toolbarTitleClass="mm-fc-title" dayHeaderInnerClass="mm-fc-muted" dayCellTopInnerClass="mm-fc-muted" eventClass="mm-fc-event"
         eventDidMount={(a) => { const src = a.event.extendedProps.sourceColor as string | undefined; if (src) a.el.style.setProperty("--mm-src", src); }}
         eventClick={(e) => { e.jsEvent.preventDefault(); const href = e.event.extendedProps.href as string | null | undefined; if (href) navigate(href); else if (!e.event.extendedProps.readOnly) onOpen(e.event.id); }} eventDrop={onDrop}
@@ -95,10 +97,14 @@ function nepaliMonthHooks(locale: string | null | undefined) {
 function PhoneAgenda({ tasks, onOpen }: { tasks: Task[]; onOpen: (id: string) => void }) {
   const days = useMemo(() => agendaDays(tasks, new Date()), [tasks]);
   const todayLabel = tr("myday.today");
+  const todaySection = useRef<HTMLElement>(null);
+  const today = dayKey(new Date());
   return (
     <div className="space-y-5" data-testid="calendar-agenda">
+      <button type="button" onClick={() => { todaySection.current?.focus({ preventScroll: true }); todaySection.current?.scrollIntoView({ block: "start" }); }}
+        className="min-h-11 rounded-lg border border-line bg-surface px-4 text-[13px] font-medium hover:bg-hover">{todayLabel}</button>
       {days.map((d) => (
-        <section key={d.key} aria-label={d.label}>
+        <section key={d.key} aria-label={d.label} ref={d.key === today ? todaySection : undefined} tabIndex={d.key === today ? -1 : undefined}>
           <h2 className={cn("mb-1.5 px-1 text-[13px] font-semibold uppercase tracking-[0.04em]", d.overdue ? "text-bad" : (d.label === "Today" || d.label === todayLabel) ? "text-brand-hover" : "text-subtle")}>
             {d.label}{d.items.length > 0 && <span className="ml-1.5 font-normal normal-case tracking-normal text-subtle">{d.items.length}</span>}
           </h2>

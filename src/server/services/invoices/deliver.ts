@@ -29,6 +29,7 @@ export function publicView(f: Found) {
     lines: f.lines.map((l) => ({ description: l.description, quantityMilli: l.quantityMilli, unitCents: l.unitCents, gstFree: l.gstFree, netCents: l.netCents, gstCents: l.gstCents, totalCents: l.totalCents })),
     seller: { name: s.businessName, abn: s.abn ? formatAbn(s.abn) : null, address: s.address, email: s.email, phone: s.phone, footer: s.footer },
     pay: d.kind === "invoice" && (s.bsb || s.accountNumber || s.payNote) ? { bankName: s.bankName, accountName: s.accountName || s.businessName, bsb: s.bsb ? formatBsb(s.bsb) : null, accountNumber: s.accountNumber, note: s.payNote } : null,
+    onlinePay: d.kind === "invoice" && s.onlinePayEnabled ? { enabled: true, testMode: Boolean(s.stripeTestMode) } : null,
   };
 }
 export type PublicInvoice = ReturnType<typeof publicView>;

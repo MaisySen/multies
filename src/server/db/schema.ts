@@ -1110,6 +1110,7 @@ export const projectStatusCounts = sqliteTable("project_status_counts", {
   projectId: text("project_id").notNull(),
   status: text("status", { enum: ["todo", "doing", "done"] }).notNull(),
   n: integer("n").notNull().default(0),
+  visibleN: integer("visible_n").notNull().default(0),
 }, (t) => [primaryKey({ columns: [t.orgId, t.projectId, t.status] })]);
 
 export const taskComments = sqliteTable("task_comments", {
@@ -1164,8 +1165,18 @@ export const docs = sqliteTable("docs", {
   position: real("position").notNull().default(0),
   /** R89: "doc", or "whiteboard" for a doc that is one board (set by the server from the content, never sent). R125: "table" for a table doc (set at create, never changed). R129: "course" for a course doc. */
   kind: text("kind", { enum: ["doc", "whiteboard", "table", "course"] }).notNull().default("doc"), // R129: course
+  accessScope: text("access_scope", { enum: ["org", "restricted"] }).notNull().default("org"),
   ...suiteCols(),
 }, (t) => [index("docs_org_idx").on(t.orgId, t.updatedAt)]);
+
+export const docShares = sqliteTable("doc_shares", {
+  docId: text("doc_id").notNull().references(() => docs.id, { onDelete: "cascade" }),
+  orgId: text("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  role: text("role", { enum: ["viewer", "editor"] }).notNull().default("viewer"),
+  createdBy: text("created_by").notNull(),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.docId, t.userId] }), index("doc_shares_user_idx").on(t.orgId, t.userId)]);
 
 /**
  * R39: page history. A saved state of a doc (title and Tiptap JSON) from before an editing session, a named version, or the
@@ -1904,15 +1915,17 @@ export const schedulingPages = sqliteTable("scheduling_pages", {
   timezone: text("timezone").notNull(),
   /** JSON { mon: [["09:00","17:00"]], tue: [...], ... }; a missing or empty day is closed. */
   hours: text("hours").notNull(),
+  questions: text("questions").notNull().default("[]"),
   slotMin: integer("slot_min").notNull().default(30),
   bufferMin: integer("buffer_min").notNull().default(0),
   maxDaysAhead: integer("max_days_ahead").notNull().default(30),
   minNoticeMin: integer("min_notice_min").notNull().default(120),
   video: integer("video", { mode: "boolean" }).notNull().default(true),
   enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  removedAt: ts("removed_at"),
   createdAt: createdAt(),
   updatedAt: ts("updated_at").notNull().$defaultFn(() => new Date()),
-}, (t) => [uniqueIndex("scheduling_pages_slug_uq").on(t.slug), uniqueIndex("scheduling_pages_user_uq").on(t.orgId, t.userId)]);
+}, (t) => [uniqueIndex("scheduling_pages_slug_uq").on(t.slug), uniqueIndex("scheduling_pages_user_uq").on(t.orgId, t.userId).where(sql`${t.removedAt} is null`)]);
 
 /** A guest's booking on a scheduling page. `slotKey` is set while confirmed, so a slot books once. */
 export const bookings = sqliteTable("bookings", {
@@ -1925,6 +1938,7 @@ export const bookings = sqliteTable("bookings", {
   name: text("name").notNull(),
   email: text("email").notNull(),
   note: text("note").notNull().default(""),
+  answers: text("answers").notNull().default("[]"),
   status: text("status", { enum: ["confirmed", "cancelled"] }).notNull().default("confirmed"),
   slotKey: integer("slot_key"),
   cancelTokenHash: text("cancel_token_hash").notNull(),
@@ -4125,6 +4139,9 @@ export const invoiceSettings = sqliteTable("invoice_settings", {
   nextBill: integer("next_bill").notNull().default(1),
   remindBeforeDays: integer("remind_before_days").notNull().default(3),
   remindAfterDays: integer("remind_after_days").notNull().default(7),
+  onlinePayEnabled: boolInt("online_pay_enabled").notNull().default(false),
+  stripeAccountId: text("stripe_account_id"),
+  stripeTestMode: boolInt("stripe_test_mode").notNull().default(false),
   updatedAt: ts("updated_at").notNull().$defaultFn(() => new Date()),
 });
 export const invoiceItems = sqliteTable("invoice_items", {
@@ -4202,9 +4219,14 @@ export const invoicePayments = sqliteTable("invoice_payments", {
   paidOn: text("paid_on").notNull(),
   method: text("method").notNull().default("bank"),
   reference: text("reference"),
+  checkoutSessionId: text("checkout_session_id"),
   createdBy: text("created_by").notNull(),
   createdAt: createdAt(),
-}, (t) => [index("invoice_payments_doc_idx").on(t.docId), index("invoice_payments_org_idx").on(t.orgId, t.paidOn)]);
+}, (t) => [
+  index("invoice_payments_doc_idx").on(t.docId),
+  index("invoice_payments_org_idx").on(t.orgId, t.paidOn),
+  uniqueIndex("invoice_payments_session_uq").on(t.checkoutSessionId).where(sql`${t.checkoutSessionId} IS NOT NULL`),
+]);
 export const invoiceRepeats = sqliteTable("invoice_repeats", {
   id: text("id").primaryKey(),
   orgId: text("org_id").notNull(),
@@ -4280,6 +4302,7 @@ export const timePolls = sqliteTable("time_polls", {
   timezone: text("timezone").notNull(),
   video: integer("video", { mode: "boolean" }).notNull().default(true),
   status: text("status", { enum: ["open", "closed"] }).notNull().default("open"),
+  editRevision: integer("edit_revision").notNull().default(0),
   winnerOptionId: text("winner_option_id"),
   meetingId: text("meeting_id"),
   deadlineAt: ts("deadline_at"),

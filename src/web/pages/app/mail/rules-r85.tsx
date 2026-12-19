@@ -172,7 +172,7 @@ function RuleRow({ rule, box, replyName, onToggle, onEdit, onLog, onDelete, onRu
 function RuleEditor({ draft, setDraft, mailboxes, onClose }: { draft: Draft; setDraft: (d: Draft) => void; mailboxes: MailboxOverview[]; onClose: () => void }) {
   const qc = useQueryClient();
   const [test, setTest] = useState<TestResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; action?: number } | null>(null);
   const splits = useSplits(draft.mailboxId, true);
   const tabs = splits.data?.tabs ?? [];
   const replies = useSavedReplies();
@@ -193,7 +193,13 @@ function RuleEditor({ draft, setDraft, mailboxes, onClose }: { draft: Draft; set
   });
   const submit = () => {
     const parsed = MailRuleInput.safeParse(draft);
-    if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? "Check the rule."); return; }
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const action = issue?.path[0] === "actions" && typeof issue.path[1] === "number" ? issue.path[1] : undefined;
+      setError({ message: issue?.message ?? "Check the rule.", action });
+      if (action !== undefined) document.querySelector<HTMLInputElement>(`[data-rule-action-setting="${action}"]`)?.focus();
+      return;
+    }
     save.mutate();
   };
   const condsOk = draft.conditions.length > 0 && draft.conditions.every((c) => !ruleFieldNeedsValue(c.field) || c.value.trim());
@@ -246,8 +252,8 @@ function RuleEditor({ draft, setDraft, mailboxes, onClose }: { draft: Draft; set
           </div>
           {test && (
             <div className="mt-3 rounded-xl border border-line bg-fill/40 p-3" data-testid="rule-test-result" role="status">
-              <p className="text-[13px] font-medium">{test.matched ? `${test.matched} of the last ${test.scanned} messages match` : `None of the last ${test.scanned} messages match`}</p>
-              {test.matched === 0 && <p className="mt-0.5 text-[12px] text-subtle">Try a shorter word, or match any condition instead of all.</p>}
+              <p className="text-[13px] font-medium">{test.scanned === 0 ? "No Inbox messages to test yet." : test.matched ? `${test.matched} of the last ${test.scanned} messages match` : `None of the last ${test.scanned} messages match`}</p>
+              {test.scanned > 0 && test.matched === 0 && <p className="mt-0.5 text-[12px] text-subtle">Try a shorter word, or match any condition instead of all.</p>}
               {test.sample.length > 0 && (
                 <ul className="mt-2 space-y-1.5">
                   {test.sample.slice(0, 5).map((m) => (
@@ -261,7 +267,7 @@ function RuleEditor({ draft, setDraft, mailboxes, onClose }: { draft: Draft; set
               {test.matched > 5 && <p className="mt-1.5 text-[12px] text-subtle">and {test.matched - 5} more.</p>}
             </div>
           )}
-          {!test && <p className="mt-2 text-[12px] text-subtle">The test reads your last {RULE_TEST_SCAN} Inbox messages and changes nothing.</p>}
+          {!test && <p className="mt-2 text-[12px] text-subtle">The test checks up to {RULE_TEST_SCAN} recent Inbox messages and changes nothing.</p>}
         </section>
 
         <section aria-labelledby="rule-then">
@@ -274,7 +280,8 @@ function RuleEditor({ draft, setDraft, mailboxes, onClose }: { draft: Draft; set
                   {RULE_ACTIONS.map((k) => <option key={k} value={k} disabled={k !== a.kind && once(k) && used.has(k)}>{RULE_ACTION_LABEL[k]}</option>)}
                 </Select>
                 <div className="order-last w-full sm:order-none sm:w-auto sm:flex-1">
-                  <ActionConfig a={a} i={i} onChange={(x) => setAction(i, x)} tabs={tabs} replies={replies.data?.snippets ?? []} projects={(projects.data ?? []).filter((p) => !p.archived)} />
+                  <ActionConfig a={a} i={i} error={error?.action === i ? error.message : undefined} onChange={(x) => setAction(i, x)} tabs={tabs} replies={replies.data?.snippets ?? []} projects={(projects.data ?? []).filter((p) => !p.archived)} />
+                  {error?.action === i && <p id={`rule-action-error-${i}`} className="mt-1 text-[12px] text-bad" role="alert">{error.message}</p>}
                 </div>
                 <div className="flex shrink-0 items-center">
                   <Button variant="ghost" size="icon" onClick={() => moveAction(i, -1)} disabled={i === 0} aria-label={`Move action ${i + 1} up`}><IconArrowUp className="h-4 w-4" /></Button>
@@ -292,7 +299,7 @@ function RuleEditor({ draft, setDraft, mailboxes, onClose }: { draft: Draft; set
           <Switch checked={draft.enabled} onChange={(v) => set({ enabled: v })} label="Rule on" />
           <span>Rule on<span className="block text-[12px] text-subtle">Turn it off to keep the rule without running it.</span></span>
         </label>
-        {error && <p className="text-[13px] text-bad" role="alert">{error}</p>}
+        {error && error.action === undefined && <p className="text-[13px] text-bad" role="alert">{error.message}</p>}
       </div>
       {/* The buttons stay on screen while the form scrolls, above the home bar on a phone. */}
       <div className="sticky bottom-0 z-10 -mx-6 -mb-5 mt-5 flex justify-end gap-2 border-t border-line bg-elevated px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]" data-testid="rule-editor-actions">
@@ -303,19 +310,20 @@ function RuleEditor({ draft, setDraft, mailboxes, onClose }: { draft: Draft; set
   );
 }
 
-function ActionConfig({ a, i, onChange, tabs, replies, projects }: { a: MailRuleActionT; i: number; onChange: (a: MailRuleActionT) => void; tabs: { id: string; name: string }[]; replies: { id: string; name: string }[]; projects: { id: string; name: string }[] }) {
+function ActionConfig({ a, i, error, onChange, tabs, replies, projects }: { a: MailRuleActionT; i: number; error?: string; onChange: (a: MailRuleActionT) => void; tabs: { id: string; name: string }[]; replies: { id: string; name: string }[]; projects: { id: string; name: string }[] }) {
   const label = `Action ${i + 1} setting`;
+  const field = { "aria-label": label, "aria-invalid": !!error, "aria-describedby": error ? `rule-action-error-${i}` : undefined, "data-rule-action-setting": i };
   switch (a.kind) {
-    case "label": return <Input aria-label={label} value={a.label} maxLength={LABEL_MAX} onChange={(e) => onChange({ ...a, label: e.target.value })} placeholder="Label name" />;
+    case "label": return <Input {...field} value={a.label} maxLength={LABEL_MAX} onChange={(e) => onChange({ ...a, label: e.target.value })} placeholder="Label name" />;
     case "move_to_tab": return tabs.length
-      ? <Select aria-label={label} value={a.tab} onChange={(e) => onChange({ ...a, tab: e.target.value })}>{tabs.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select>
+      ? <Select {...field} value={a.tab} onChange={(e) => onChange({ ...a, tab: e.target.value })}>{tabs.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select>
       : <p className="text-[12px] text-subtle">Inbox tabs are off. Turn them on in Mail to use this.</p>;
-    case "forward": return <Input aria-label={label} type="email" value={a.to} onChange={(e) => onChange({ ...a, to: e.target.value })} placeholder="name@example.com" />;
+    case "forward": return <Input {...field} type="email" value={a.to} onChange={(e) => onChange({ ...a, to: e.target.value })} placeholder="name@example.com" />;
     case "auto_reply": return replies.length
-      ? <Select aria-label={label} value={a.snippetId} onChange={(e) => onChange({ ...a, snippetId: e.target.value })}><option value="">Choose a saved reply</option>{replies.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
+      ? <Select {...field} value={a.snippetId} onChange={(e) => onChange({ ...a, snippetId: e.target.value })}><option value="">Choose a saved reply</option>{replies.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
       : <p className="text-[12px] text-subtle">No saved replies yet. Make one from the reply box in Mail.</p>;
     case "create_task": return (
-      <Select aria-label={label} value={a.projectId ?? ""} onChange={(e) => onChange({ ...a, projectId: e.target.value || undefined })}>
+      <Select {...field} value={a.projectId ?? ""} onChange={(e) => onChange({ ...a, projectId: e.target.value || undefined })}>
         <option value="">My tasks</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </Select>
     );

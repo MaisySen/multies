@@ -17,6 +17,7 @@ import { docLinks, docs, projects, tasks } from "../../db/schema";
 import { HttpError, notFound } from "../../lib/errors";
 import { cachedWriteBudget } from "../write-budget";
 import { assertWritable, type SuiteActor } from "./common";
+import { assertDocEdit, assertDocView, filterAccessibleDocs } from "./doc-access";
 import { inIds } from "../../lib/sql-chunks";
 
 export const MAX_DEPTH = 6;
@@ -121,14 +122,14 @@ function hostsOf(deps: Deps): string[] {
 
 // ---------------------------------------------------------------- tree
 
-export interface TreeRow { id: string; title: string; parentId: string | null; position: number; projectId: string | null; updatedAt: Date; kind?: string | null }
+export interface TreeRow { id: string; orgId?: string; title: string; parentId: string | null; position: number; projectId: string | null; updatedAt: Date; kind?: string | null; accessScope?: string | null; createdByType?: string | null; createdById?: string | null }
 export interface TreeNode { id: string; title: string; parentId: string | null; position: number; projectId: string | null; updatedAt: string; depth: number; children: TreeNode[]; /** R89: shown only when not a plain doc (F13b: tables and courses too, for Move to trash). */ kind?: "whiteboard" | "table" | "course" }
 
 /** Who is reading: a workspace member or key (orgId), or a guest limited to one project. */
-export interface DocViewer { orgId: string; projectId?: string }
+export interface DocViewer { orgId: string; projectId?: string; actor?: SuiteActor }
 
 async function treeRows(deps: Deps, v: DocViewer): Promise<TreeRow[]> {
-  return deps.db.select({ id: docs.id, title: docs.title, parentId: docs.parentId, position: docs.position, projectId: docs.projectId, updatedAt: docs.updatedAt, kind: docs.kind })
+  return deps.db.select({ id: docs.id, orgId: docs.orgId, title: docs.title, parentId: docs.parentId, position: docs.position, projectId: docs.projectId, updatedAt: docs.updatedAt, kind: docs.kind, accessScope: docs.accessScope, createdByType: docs.createdByType, createdById: docs.createdById })
     .from(docs).where(and(eq(docs.orgId, v.orgId), isNull(docs.deletedAt), v.projectId ? eq(docs.projectId, v.projectId) : undefined))
     .orderBy(desc(docs.updatedAt)).limit(MAX_TREE);
 }
@@ -156,8 +157,11 @@ function createsLoop(nodes: Map<string, { parentId: string | null }>, id: string
 }
 
 export async function getDocTree(deps: Deps, v: DocViewer) {
-  const rows = await treeRows(deps, v);
-  return { tree: buildTree(rows), count: rows.length, truncated: rows.length >= MAX_TREE, maxDepth: MAX_DEPTH };
+  const allRows = await treeRows(deps, v);
+  const rows = v.actor
+    ? await filterAccessibleDocs(deps, v.actor, allRows.map((r) => ({ ...r, orgId: r.orgId ?? v.orgId })))
+    : allRows;
+  return { tree: buildTree(rows), count: rows.length, truncated: allRows.length >= MAX_TREE, maxDepth: MAX_DEPTH };
 }
 
 /** Depth of a page from the top (a top level page is 1). */
@@ -207,6 +211,7 @@ export async function moveDoc(deps: Deps, actor: SuiteActor, id: string, input: 
   const map = new Map(rows.map((r) => [r.id, r]));
   const doc = map.get(id);
   if (!doc) throw notFound("Doc");
+  await assertDocEdit(deps, actor, { ...doc, orgId: doc.orgId ?? actor.orgId });
   const ref = input.beforeId ?? input.afterId;
   const refRow = ref ? map.get(ref) : undefined;
   if (ref && (!refRow || ref === id)) throw notFound("Sibling page");
@@ -296,8 +301,9 @@ export function snippetFor(body: unknown, target: DocLinkRef, fallback = ""): st
 /** Docs that link to a doc, task or project, newest first, within what the viewer can open. */
 export async function getBacklinks(deps: Deps, v: DocViewer, target: DocLinkRef) {
   if (target.type === "doc") {
-    const d = await deps.db.select({ id: docs.id, projectId: docs.projectId }).from(docs).where(and(eq(docs.id, target.id), eq(docs.orgId, v.orgId), isNull(docs.deletedAt))).get();
+    const d = await deps.db.select({ id: docs.id, orgId: docs.orgId, projectId: docs.projectId, accessScope: docs.accessScope, createdByType: docs.createdByType, createdById: docs.createdById }).from(docs).where(and(eq(docs.id, target.id), eq(docs.orgId, v.orgId), isNull(docs.deletedAt))).get();
     if (!d || (v.projectId && d.projectId !== v.projectId)) throw notFound("Doc");
+    if (v.actor) await assertDocView(deps, v.actor, d);
   } else if (target.type === "task") {
     const t = await deps.db.select({ id: tasks.id, projectId: tasks.projectId }).from(tasks).where(and(eq(tasks.id, target.id), eq(tasks.orgId, v.orgId))).get();
     if (!t || (v.projectId && t.projectId !== v.projectId)) throw notFound("Task");
@@ -305,10 +311,11 @@ export async function getBacklinks(deps: Deps, v: DocViewer, target: DocLinkRef)
     const p = await deps.db.select({ id: projects.id }).from(projects).where(and(eq(projects.id, target.id), eq(projects.orgId, v.orgId))).get();
     if (!p || (v.projectId && p.id !== v.projectId)) throw notFound("Project");
   }
-  const rows = await deps.db.select({ id: docs.id, title: docs.title, content: docs.content, plainText: docs.plainText, projectId: docs.projectId, parentId: docs.parentId, updatedAt: docs.updatedAt })
+  const rawRows = await deps.db.select({ id: docs.id, orgId: docs.orgId, title: docs.title, content: docs.content, plainText: docs.plainText, projectId: docs.projectId, parentId: docs.parentId, updatedAt: docs.updatedAt, accessScope: docs.accessScope, createdByType: docs.createdByType, createdById: docs.createdById })
     .from(docLinks).innerJoin(docs, eq(docs.id, docLinks.sourceDocId))
     .where(and(eq(docLinks.targetType, target.type), eq(docLinks.targetId, target.id), eq(docLinks.orgId, v.orgId), eq(docs.orgId, v.orgId), isNull(docs.deletedAt), v.projectId ? eq(docs.projectId, v.projectId) : undefined))
     .orderBy(desc(docs.updatedAt), asc(docs.id)).limit(100);
+  const rows = v.actor ? await filterAccessibleDocs(deps, v.actor, rawRows) : rawRows;
   return {
     backlinks: rows.map((r) => {
       let body: unknown = null;

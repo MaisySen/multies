@@ -39,7 +39,7 @@ const BASE = "/app/contacts/invoices";
 interface Settings {
   businessName: string; abn: string | null; gstRegistered: boolean; priceMode: PriceMode; currency: string; termsDays: number; address: string | null; email: string | null;
   phone: string | null; bankName: string | null; bsb: string | null; accountNumber: string | null; accountName: string | null; payNote: string | null; footer: string | null;
-  prefixInvoice: string | null; prefixQuote: string | null; prefixCredit: string | null; remindBeforeDays: number; remindAfterDays: number; ready: boolean;
+  prefixInvoice: string | null; prefixQuote: string | null; prefixCredit: string | null; remindBeforeDays: number; remindAfterDays: number; onlinePayEnabled?: boolean; stripeAccountId?: string | null; stripeTestMode?: boolean; ready: boolean;
 }
 interface DocRow {
   id: string; kind: DocKind; number: string | null; status: string; state: string; title: string; buyerName: string | null; buyerEmail: string | null; issueDate: string | null;
@@ -418,11 +418,13 @@ function ReportsTab() {
 // ---------- settings ----------
 function SettingsDialog({ initial, onClose }: { initial: Settings; onClose: () => void }) {
   const qc = useQueryClient();
-  const [f, setF] = useState({ ...initial, abn: initial.abn ? formatAbn(initial.abn) : "", bsb: initial.bsb ? formatBsb(initial.bsb) : "", termsDays: String(initial.termsDays) });
+  const [f, setF] = useState({ ...initial, abn: initial.abn ? formatAbn(initial.abn) : "", bsb: initial.bsb ? formatBsb(initial.bsb) : "", termsDays: String(initial.termsDays), onlinePayEnabled: Boolean(initial.onlinePayEnabled), stripeAccountId: initial.stripeAccountId ?? "", stripeTestMode: Boolean(initial.stripeTestMode) });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const abnBad = !!f.abn.trim() && !abnValid(f.abn);
+  const abnNeeded = f.gstRegistered && !f.abn.trim();
   const bsbBad = !!f.bsb.trim() && !bsbValid(f.bsb);
   const accBad = !!(f.accountNumber ?? "").trim() && !accountValid(f.accountNumber);
+  const stripeAcctBad = !!f.stripeAccountId.trim() && !/^acct_[A-Za-z0-9_]{6,64}$/.test(f.stripeAccountId.trim());
   const days = Number(f.termsDays);
   const daysBad = !/^\d{1,3}$/.test(f.termsDays) || days > 365;
   const save = useMutation({
@@ -432,10 +434,11 @@ function SettingsDialog({ initial, onClose }: { initial: Settings; onClose: () =
       accountNumber: f.accountNumber?.trim() || null, accountName: f.accountName?.trim() || null, payNote: f.payNote?.trim() || null, footer: f.footer?.trim() || null,
       prefixInvoice: f.prefixInvoice?.trim() || null, prefixQuote: f.prefixQuote?.trim() || null, prefixCredit: f.prefixCredit?.trim() || null,
       remindBeforeDays: f.remindBeforeDays, remindAfterDays: f.remindAfterDays,
+      onlinePayEnabled: f.onlinePayEnabled, stripeAccountId: f.stripeAccountId.trim() || null, stripeTestMode: f.stripeTestMode,
     }),
     onSuccess: () => { toast.success("Invoice settings saved"); void qc.invalidateQueries({ queryKey: ["invoices"] }); onClose(); }, onError: showError,
   });
-  const bad = abnBad || bsbBad || accBad || daysBad || (f.gstRegistered && !!f.businessName.trim() && !f.abn.trim() && false);
+  const bad = abnBad || abnNeeded || bsbBad || accBad || daysBad;
   return (
     <Dialog open onClose={onClose} title="Invoice settings" description="What every invoice and quote shows. Only owners and admins can change these." className="sm:max-w-xl"
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => save.mutate()} disabled={bad || save.isPending}>Save settings</Button></>}>
@@ -443,7 +446,7 @@ function SettingsDialog({ initial, onClose }: { initial: Settings; onClose: () =
         <section className="space-y-3">
           <h3 className="text-[13px] font-semibold">Your business</h3>
           <Field label="Business name">{(p) => <Input {...p} value={f.businessName} maxLength={200} onChange={(e) => set("businessName", e.target.value)} />}</Field>
-          <Field label="ABN" hint="11 digits. Shown on every tax invoice." error={abnBad ? "That ABN does not look right. Check the 11 digits." : undefined}>{(p) => <Input {...p} inputMode="numeric" value={f.abn} maxLength={20} onChange={(e) => set("abn", e.target.value)} />}</Field>
+          <Field label="ABN" hint={f.gstRegistered ? "11 digits. Required when registered for GST." : "Optional when not registered for GST."} error={abnBad ? "That ABN does not look right. Check the 11 digits." : abnNeeded ? "Enter your ABN before saving GST registration." : undefined}>{(p) => <Input {...p} required={f.gstRegistered} inputMode="numeric" value={f.abn} maxLength={20} onChange={(e) => set("abn", e.target.value)} />}</Field>
           <Switch checked={f.gstRegistered} onChange={(v) => set("gstRegistered", v)} label="Registered for GST (invoices become tax invoices and show GST)" />
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Prices you type">{(p) => <Select {...p} value={f.priceMode} onChange={(e) => set("priceMode", e.target.value as PriceMode)}><option value="exclusive">Exclude GST</option><option value="inclusive">Include GST</option></Select>}</Field>
@@ -457,7 +460,30 @@ function SettingsDialog({ initial, onClose }: { initial: Settings; onClose: () =
         </section>
         <section className="space-y-3">
           <h3 className="text-[13px] font-semibold">How customers pay you</h3>
-          <p className="text-[12.5px] text-muted">Shown on invoices so customers can pay by bank transfer. You record payments yourself when they arrive.</p>
+          <p className="text-[12.5px] text-muted">Multies shows bank transfer instructions and optional online card checkout via Stripe on every invoice link.</p>
+          <div className="rounded-lg border border-line p-3 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[13px] font-medium">Online card payments</p>
+                <p className="text-[12px] text-muted">Let buyers pay issued invoices online by card from the invoice link.</p>
+              </div>
+              <Switch checked={f.onlinePayEnabled} onChange={(v) => set("onlinePayEnabled", v)} label="Online card payments" />
+            </div>
+            {f.onlinePayEnabled && (
+              <div className="grid gap-3 sm:grid-cols-2 pt-1">
+                <Field label="Stripe Connect account ID" hint="Optional acct_... for direct payouts" error={stripeAcctBad ? "Enter a valid Stripe account ID starting with acct_." : undefined}>
+                  {(p) => <Input {...p} placeholder="acct_..." value={f.stripeAccountId} maxLength={80} onChange={(e) => set("stripeAccountId", e.target.value)} />}
+                </Field>
+                <div className="flex items-center justify-between gap-3 pt-5">
+                  <div>
+                    <p className="text-[13px] font-medium">Test mode</p>
+                    <p className="text-[12px] text-muted">Simulate card checkout without charging a real card.</p>
+                  </div>
+                  <Switch checked={f.stripeTestMode} onChange={(v) => set("stripeTestMode", v)} label="Stripe test mode" />
+                </div>
+              </div>
+            )}
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Account name">{(p) => <Input {...p} value={f.accountName ?? ""} maxLength={100} onChange={(e) => set("accountName", e.target.value)} />}</Field>
             <Field label="Bank" hint="Optional">{(p) => <Input {...p} value={f.bankName ?? ""} maxLength={100} onChange={(e) => set("bankName", e.target.value)} />}</Field>
@@ -535,6 +561,8 @@ function DraftEditor({ doc }: { doc: DocFull }) {
   const [lines, setLines] = useState<EditLine[]>(doc.lines.length ? doc.lines.map(toEdit) : [{ key: `n${keySeq++}`, description: "", qty: "1", price: "", gstFree: false, itemId: null }]);
   const [dirty, setDirty] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const setupNeeded = doc.problems.some((p) => p.code === "supplier_name" || p.code === "supplier_abn");
   const upd = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => { setF((x) => ({ ...x, [k]: v })); setDirty(true); };
   const updLine = (key: string, p: Partial<EditLine>) => { setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l))); setDirty(true); };
   const parsed = lines.map((l) => ({ description: l.description, quantityMilli: parseQty(l.qty), unitCents: parseMoney(l.price || "0"), gstFree: l.gstFree, itemId: l.itemId }));
@@ -648,19 +676,21 @@ function DraftEditor({ doc }: { doc: DocFull }) {
               <h2 className="mb-1.5 text-[13px] font-semibold">Before you issue it</h2>
               <ul className="list-disc space-y-1 pl-4 text-[12.5px] text-muted">{doc.problems.map((p) => <li key={p.code}>{p.text}</li>)}</ul>
               {dirty && <p className="mt-2 text-[12px] text-subtle">Save to check again.</p>}
+              {setupNeeded && canManage && s && <Button size="sm" variant="secondary" className="mt-3" onClick={() => setSetupOpen(true)}>Open invoice settings</Button>}
             </Card>
           )}
           <div className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:border-t max-lg:border-line max-lg:bg-surface max-lg:p-3">
             <div className="flex flex-wrap gap-2 lg:flex-col">
               <span className="text-sm font-semibold tabular-nums lg:hidden">{money(totals.totalCents, f.currency)}</span>
               <Button variant="secondary" className="max-lg:ml-auto lg:w-full" onClick={() => save.mutate()} disabled={!linesOk || abnBad || emailBad || save.isPending || !dirty}>{dirty ? "Save draft" : "Saved"}</Button>
-              {canManage ? <Button className="lg:w-full" onClick={() => issue.mutate()} disabled={!linesOk || abnBad || emailBad || issue.isPending}><IconCheck className="h-4 w-4" />{doc.kind === "bill" ? "Save bill" : `Issue ${word}`}</Button>
+              {canManage ? <Button className="lg:w-full" onClick={() => issue.mutate()} disabled={!linesOk || abnBad || emailBad || issue.isPending || setupNeeded}><IconCheck className="h-4 w-4" />{doc.kind === "bill" ? "Save bill" : `Issue ${word}`}</Button>
                 : <p className="w-full text-[12px] text-muted">An owner or admin issues it once your draft is ready.</p>}
               <Button variant="ghost" className="lg:w-full" onClick={() => setConfirmDelete(true)}><IconTrash className="h-4 w-4" />Delete draft</Button>
             </div>
           </div>
         </aside>
       </div>
+      {setupOpen && s && <SettingsDialog initial={s} onClose={() => setSetupOpen(false)} />}
       <ConfirmDialog open={confirmDelete} onClose={() => setConfirmDelete(false)} onConfirm={() => del.mutate()} title="Delete this draft?" description="It has no number yet, so nothing is skipped in your numbering." busy={del.isPending} />
     </div>
   );
@@ -751,7 +781,7 @@ function IssuedView({ doc }: { doc: DocFull }) {
               )}
             </Card>
           )}
-          {doc.related.length > 0 && <Card className="p-4"><h2 className="mb-2 text-[13px] font-semibold">Credit notes</h2><ul className="text-sm">{doc.related.map((r) => <li key={r.id} className="flex justify-between gap-2 py-1"><Link to={`${BASE}/${r.id}`} className="text-fg underline underline-offset-2 hover:no-underline">{r.number ?? "Draft"}</Link><span className="tabular-nums">{money(r.totalCents, doc.currency)}</span></li>)}</ul></Card>}
+          {doc.kind === "invoice" && doc.related.length > 0 && <Card className="p-4"><h2 className="mb-2 text-[13px] font-semibold">Credit notes</h2><ul className="text-sm">{doc.related.map((r) => <li key={r.id} className="flex justify-between gap-2 py-1"><Link to={`${BASE}/${r.id}`} className="text-fg underline underline-offset-2 hover:no-underline">{r.number ?? "Draft"}</Link><span className="tabular-nums">{money(r.totalCents, doc.currency)}</span></li>)}</ul></Card>}
         </aside>
       </div>
       {dialog === "send" && <SendDialog doc={doc} onClose={() => setDialog(null)} onDone={refresh} />}

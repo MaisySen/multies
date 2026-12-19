@@ -35,6 +35,7 @@ function OverviewClassic({ embedded }: { embedded?: boolean }) {
   const me = useMe();
   const { data, isPending, error, refetch } = useDashboard();
   const first = displayFirstName(me.data?.user.name, me.data?.user.email); // R41 (MB-224)
+  const reservedSeats = data?.usage.pendingSeatInvites ?? 0;
   const tours = useToursMe(); // R130: the new checklist replaces Get set up while TOURS_R130 is on
   return (
     <>
@@ -46,9 +47,9 @@ function OverviewClassic({ embedded }: { embedded?: boolean }) {
           {data.usage.domains === 0 && <FreeAddressCard />}
           {!tours.on && !data.onboarding.dismissed && !Object.values(data.onboarding.steps).every(Boolean) ? <GettingStarted data={data} /> : null}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-5">
-            <Stat icon={<IconGlobe />} label="Domains" value={`${data.domains.filter((d) => d.status === "verified").length}/${data.usage.domains}`} sub={`verified, plan allows ${data.plan.limits.domains}`} used={data.usage.domains} max={data.plan.limits.domains} />
+            <Stat icon={<IconGlobe />} label="Domains" value={`${data.usage.domains} / ${data.plan.limits.domains}`} sub="used" note={data.usage.domains > 0 ? `${data.domains.filter((d) => d.status === "verified").length} verified` : "No custom domains yet"} used={data.usage.domains} max={data.plan.limits.domains} />
             <Stat icon={<IconTeam />} label="Mailboxes" value={formatCount(data.usage.mailboxes)} sub={`of ${data.plan.limits.mailboxes}`} used={data.usage.mailboxes} max={data.plan.limits.mailboxes} />
-            <Stat icon={<IconUserRound />} label="People" value={formatCount(data.team.members)} sub={`of ${data.plan.limits.seats} seats`} used={data.team.members} max={data.plan.limits.seats}
+            <Stat icon={<IconUserRound />} label="People" value={formatCount(data.team.members)} sub={`${data.team.members + reservedSeats} of ${data.plan.limits.seats} seats used${reservedSeats ? ` · ${reservedSeats} invited` : ""}`} used={data.team.members + reservedSeats} max={data.plan.limits.seats}
               note={<span className="inline-flex items-center gap-1"><IconAgent className="h-3.5 w-3.5" aria-hidden="true" />{data.team.agents === 1 ? "1 AI agent" : `${data.team.agents} AI agents`}, no seat used</span>} />
             <Stat icon={<IconMention />} label="Aliases" value={formatCount(data.usage.aliases)} sub={`of ${data.plan.limits.aliases.toLocaleString(LOCALE)}`} used={data.usage.aliases} max={data.plan.limits.aliases} />
             <Stat icon={<IconSend />} label="Sent today" value={formatCount(data.sentToday)} sub={`of ${data.plan.limits.dailySends.toLocaleString(LOCALE)}`} used={data.sentToday} max={data.plan.limits.dailySends} />
@@ -56,7 +57,7 @@ function OverviewClassic({ embedded }: { embedded?: boolean }) {
           <div className="grid gap-4 lg:grid-cols-3">
             <Card className="p-5 lg:col-span-2">
               <div className="flex items-center justify-between">
-                <div><h2 className="text-sm font-semibold">Mail flow</h2><p className="text-xs text-subtle">Last 14 days</p></div>
+                <div><h2 className="text-sm font-semibold">Mail flow</h2><p className="text-xs text-subtle">{data.series.length >= 14 ? "Last 14 days" : "Since this workspace was created"}</p></div>
                 <div className="flex gap-4 text-xs text-muted">
                   <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm bg-brand" />Inbound</span>
                   <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm bg-ok/80" />Outbound</span>
@@ -105,7 +106,7 @@ function OverviewClassic({ embedded }: { embedded?: boolean }) {
 
 function Stat({ icon, label, value, sub, used, max, note }: { icon: React.ReactNode; label: string; value: string; sub: string; used: number; max: number; note?: React.ReactNode }) {
   return (
-    <Card className="p-4 sm:p-5">
+    <Card className="p-4 sm:p-5" role="group" aria-label={label}>
       <div className="flex items-center gap-2 text-[13px] text-muted [&_svg]:h-4 [&_svg]:w-4">{icon}{label}</div>
       <div className="mt-3 flex items-baseline gap-1.5"><span className="text-2xl font-semibold tabular-nums tracking-tight">{value}</span><span className="text-xs text-subtle">{sub}</span></div>
       <Meter value={used} max={max} className="mt-4" />
@@ -119,7 +120,7 @@ function FlowChart({ series }: { series: Dashboard["series"] }) {
   const total = series.reduce((n, s) => n + s.inbound + s.outbound, 0);
   return (
     <div className="mt-6">
-      <div className="flex h-44 items-end gap-1.5 sm:gap-2.5" role="img" aria-label={`${total} deliveries over the last 14 days`}>
+      <div className="flex h-44 items-end gap-1.5 sm:gap-2.5" role="img" aria-label={`${total} deliveries across ${series.length} ${series.length === 1 ? "day" : "days"}`}>
         {series.map((s) => (
           <div key={s.day} className="group relative flex h-full flex-1 items-end justify-center gap-0.5">
             <div className="w-full max-w-3 rounded-t bg-brand transition-opacity group-hover:opacity-80" style={{ height: `${(s.inbound / max) * 100}%`, minHeight: s.inbound ? 3 : 0 }} />
@@ -131,7 +132,7 @@ function FlowChart({ series }: { series: Dashboard["series"] }) {
         ))}
       </div>
       <div className="mt-2 flex justify-between text-[11px] text-subtle">
-        <span>{new Date(series[0].day + "T12:00:00Z").toLocaleDateString(LOCALE, { month: "short", day: "numeric", timeZone: "UTC" })}</span>
+        {series.length > 1 && <span>{new Date(series[0].day + "T12:00:00Z").toLocaleDateString(LOCALE, { month: "short", day: "numeric", timeZone: "UTC" })}</span>}
         <span>Today</span>
       </div>
       {total === 0 && <p className="mt-3 text-center text-xs text-subtle">No mail yet. Deliveries will appear here as they happen.</p>}

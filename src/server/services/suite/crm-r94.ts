@@ -363,6 +363,7 @@ export const SegmentFilters = (f: Record<string, unknown>): ContactSegmentFilter
   if (typeof f.q === "string" && f.q.trim()) out.q = f.q.trim().slice(0, 100);
   if (typeof f.companyId === "string" && f.companyId) out.companyId = f.companyId;
   if (f.source === "mail" || f.source === "manual" || f.source === "import" || f.source === "agent") out.source = f.source;
+  if (f.membership === "lead" || f.membership === "contact") out.membership = f.membership;
   if (f.noCompany === true || f.noCompany === "1" || f.noCompany === "true") out.noCompany = true;
   if (f.hasOpenDeal === true || f.hasOpenDeal === "1" || f.hasOpenDeal === "true") out.hasOpenDeal = true;
   const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) && x > 0 && x <= 3650 ? Math.round(x) : undefined; };

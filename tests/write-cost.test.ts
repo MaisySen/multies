@@ -1273,7 +1273,7 @@ it("AIS1: an agent key's thread read is one audit row an hour per key; reading a
   const u = new Client(ctx.app);
   await u.signup();
   await verifiedDomain(ctx, u, "acme.io");
-  const made = await u.post("/api/agents", { name: "Reader", localPart: "reader" });
+  const made = await u.post("/api/agents", { createKey: true, name: "Reader", localPart: "reader" });
   const agentId = made.body.agent.id as string;
   const keyA = made.body.apiKey.secret as string;
   const keyB = (await u.post(`/api/agents/${agentId}/keys`, { name: "Second key" })).body.secret as string;

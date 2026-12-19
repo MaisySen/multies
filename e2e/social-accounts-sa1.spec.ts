@@ -29,7 +29,8 @@ test("SA1 connect the same LinkedIn twice: one row with its name, page note, axe
   await page.goto("/app/social/accounts");
   await expect(page.getByTestId("connect-linkedin-note")).toContainText("needs LinkedIn's approval for page access");
 
-  await page.getByTestId("connect-linkedin").getByRole("button", { name: /Connect LinkedIn/ }).click();
+  await page.getByTestId("connect-linkedin").getByRole("link", { name: /Connect LinkedIn/ }).click();
+  await page.getByRole("dialog", { name: "Connect LinkedIn" }).getByRole("button", { name: "Continue to sign-in" }).click();
   await expect(page).toHaveURL(/\/app\/social\/accounts(\?|$)/);
   await expect(page.getByText("LinkedIn connected as Ada")).toBeVisible();
   const rows = page.getByTestId("social-account-linkedin");
@@ -38,7 +39,8 @@ test("SA1 connect the same LinkedIn twice: one row with its name, page note, axe
   await expect(rows.getByTestId("linkedin-page-note")).toBeVisible();
 
   // The same account again: still one row, and the toast says its sign in was refreshed.
-  await page.getByTestId("connect-linkedin").getByRole("button", { name: /Connect LinkedIn/ }).click();
+  await page.getByTestId("connect-linkedin").getByRole("link", { name: /Connect LinkedIn/ }).click();
+  await page.getByRole("dialog", { name: "Connect LinkedIn" }).getByRole("button", { name: "Continue to sign-in" }).click();
   await expect(page.getByText(/was already connected\. Its sign in is refreshed\./)).toBeVisible();
   await page.reload();
   await expect(rows).toHaveCount(1);

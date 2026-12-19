@@ -12,6 +12,7 @@ import { api } from "@/web/lib/api";
 import { useMe } from "@/web/lib/queries";
 import { showError } from "@/web/lib/show-error";
 import { initials, timeAgo } from "@/web/lib/format";
+import { LoadFailure } from "@/web/components/load-error-t1g";
 import { Button } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/web/components/ui/input";
@@ -54,6 +55,7 @@ import {
   buildWhatsAppUrl,
   followUpPresets,
   formatFollowUpLabel,
+  formatLeadPhone,
   humanLeadSource,
   humanLeadStage,
   humanLeadState,
@@ -446,16 +448,15 @@ export function LeadInboxPage() {
 
   const leadsQuery = useQuery({
     queryKey: ["crm-leads", filterQueryString],
-    queryFn: async () => {
-      try {
-        return await api.get<{ contacts: LeadRecord[]; total: number }>(
-          `/crm/leads/contacts?${filterQueryString}`,
-        );
-      } catch {
-        const qs = search.trim() ? `?q=${encodeURIComponent(search.trim())}&limit=200` : "?limit=200";
-        return api.get<{ contacts: LeadRecord[]; total: number }>(`/contacts${qs}`);
-      }
-    },
+    queryFn: () =>
+      api.get<{ contacts: LeadRecord[]; total: number }>(`/crm/leads/contacts?${filterQueryString}`),
+  });
+
+  const selectedLeadQuery = useQuery({
+    queryKey: ["crm-leads", "detail", selectedLeadId],
+    enabled: !!selectedLeadId,
+    retry: false,
+    queryFn: () => api.get<{ contact: LeadRecord }>(`/crm/leads/contacts/${encodeURIComponent(selectedLeadId!)}`),
   });
 
   const stagesQuery = useQuery({
@@ -514,7 +515,7 @@ export function LeadInboxPage() {
       contactIds: string[];
       action: "round_robin_reassign" | "mark_uncontacted" | "add_group" | "archive";
       groupId?: string;
-    }) => api.post<{ ok: true; updated: number }>("/crm/leads/contacts/bulk", payload),
+    }) => api.post<{ ok: true; updated: number; failed: number }>("/crm/leads/contacts/bulk", payload),
     onSuccess: (res, vars) => {
       const labelMap: Record<typeof vars.action, string> = {
         round_robin_reassign: "reassigned via round-robin",
@@ -522,7 +523,8 @@ export function LeadInboxPage() {
         add_group: "added to group",
         archive: "archived",
       };
-      toast.success(`${res.updated} leads ${labelMap[vars.action]}.`);
+      if (res.updated) toast.success(`${res.updated} leads ${labelMap[vars.action]}.`);
+      if (res.failed) toast.message(vars.action === "mark_uncontacted" ? `${res.failed} leads kept their recorded outreach.` : `${res.failed} leads could not be updated.`);
       setCheckedIds([]);
       void qc.invalidateQueries({ queryKey: ["crm-leads"] });
       void qc.invalidateQueries({ queryKey: ["crm-leads-stats-by-source"] });
@@ -644,6 +646,7 @@ export function LeadInboxPage() {
       toast.success(`Updated stage for ${vars.ids.length} leads.`);
       setCheckedIds([]);
       void qc.invalidateQueries({ queryKey: ["crm-leads"] });
+      void qc.invalidateQueries({ queryKey: ["crm-leads-stats-by-source"] });
     },
     onError: (err) => showError(err as Error),
   });
@@ -665,20 +668,12 @@ export function LeadInboxPage() {
   });
 
   const bulkMarkContactedMutation = useMutation({
-    mutationFn: async (ids: string[]) => {
-      await Promise.all(
-        ids.map((id) =>
-          api.post(`/crm/leads/contacts/${encodeURIComponent(id)}/activity`, {
-            kind: "call",
-            summary: "Marked contacted in bulk action.",
-          }),
-        ),
-      );
-    },
-    onSuccess: (_d, ids) => {
-      toast.success(`Marked ${ids.length} leads as contacted.`);
+    mutationFn: (contactIds: string[]) => api.post<{ updated: number }>("/crm/leads/contacts/bulk", { contactIds, action: "mark_contacted" }),
+    onSuccess: ({ updated }) => {
+      toast.success(`Marked ${updated} leads as contacted.`);
       setCheckedIds([]);
       void qc.invalidateQueries({ queryKey: ["crm-leads"] });
+      void qc.invalidateQueries({ queryKey: ["crm-leads-stats-by-source"] });
     },
     onError: (err) => showError(err as Error),
   });
@@ -727,7 +722,7 @@ export function LeadInboxPage() {
   const uncontactedLeads = useMemo(
     () =>
       allLeads.filter(
-        (c) => humanLeadState(c.leadState, c.firstResponseAt, c.messageCount).isUncontacted,
+        (c) => humanLeadState(c.leadState, c.firstResponseAt, c.leadStatus).isUncontacted,
       ),
     [allLeads],
   );
@@ -755,10 +750,10 @@ export function LeadInboxPage() {
   const selectedLead = useMemo(() => {
     if (selectedLeadId) {
       const exact = allLeads.find((c) => c.id === selectedLeadId);
-      if (exact) return exact;
+      return exact ?? selectedLeadQuery.data?.contact ?? null;
     }
     return filteredLeads[0] ?? null;
-  }, [allLeads, filteredLeads, selectedLeadId]);
+  }, [allLeads, filteredLeads, selectedLeadId, selectedLeadQuery.data]);
 
   const checkedSet = useMemo(() => new Set(checkedIds), [checkedIds]);
   const selectedDialerContacts = useMemo(
@@ -1336,10 +1331,10 @@ export function LeadInboxPage() {
         }
         overflowMenu={
           <Menu
-            label="More lead actions"
+            label="More leads workspace actions"
             align="end"
             trigger={
-              <Button variant="secondary" size="icon" aria-label="More lead actions">
+              <Button variant="secondary" size="icon" aria-label="More leads workspace actions">
                 <IconMore className="h-4 w-4" />
               </Button>
             }
@@ -1368,6 +1363,8 @@ export function LeadInboxPage() {
         {/* Main Content */}
         {tab === "dedupe" ? (
           <DedupeReviewCard reviewContactId={searchParams.get("review")} />
+        ) : leadsQuery.isError ? (
+          <LoadFailure block error={leadsQuery.error} onRetry={() => leadsQuery.refetch()} />
         ) : viewMode === "table" ? (
           /* Table View using Multies tableStyles */
           <div data-testid="lead-inbox-table">
@@ -1425,10 +1422,10 @@ export function LeadInboxPage() {
                       const state = humanLeadState(
                         lead.leadState,
                         lead.firstResponseAt,
-                        lead.messageCount,
+                        lead.leadStatus,
                       );
                       const displayName =
-                        lead.name?.trim() || lead.phoneE164 || lead.phone || lead.email || "Lead";
+                        lead.name?.trim() || formatLeadPhone(lead.phoneE164 || lead.phone) || lead.email || "Lead";
                       const fu = formatFollowUpLabel(lead.followUpAt);
                       return (
                         <tr
@@ -1465,7 +1462,7 @@ export function LeadInboxPage() {
                             </button>
                           </td>
                           <td className={cn(tableStyles.td, "text-xs tabular-nums text-muted")}>
-                            {lead.phoneE164 || lead.phone || ""}
+                            {formatLeadPhone(lead.phoneE164 || lead.phone)}
                           </td>
                           <td className={cn(tableStyles.td, "text-xs text-muted")}>
                             {lead.email || ""}
@@ -1584,10 +1581,10 @@ export function LeadInboxPage() {
                     const state = humanLeadState(
                       lead.leadState,
                       lead.firstResponseAt,
-                      lead.messageCount,
+                      lead.leadStatus,
                     );
                     const displayName =
-                      lead.name?.trim() || lead.phoneE164 || lead.phone || lead.email || "Lead";
+                      lead.name?.trim() || formatLeadPhone(lead.phoneE164 || lead.phone) || lead.email || "Lead";
                     const sourceLabel = humanLeadSource(lead.leadSource || lead.source);
                     const stageLabel = humanLeadStage(lead.leadStatus, stages);
                     const fu = formatFollowUpLabel(lead.followUpAt);
@@ -1686,6 +1683,15 @@ export function LeadInboxPage() {
               {selectedLead ? (
                 <LeadDetailPanel
                   contact={selectedLead}
+                  onRemoved={() => {
+                    setSelectedLeadId(null);
+                    setCheckedIds((ids) => ids.filter((id) => id !== selectedLead.id));
+                    setSearchParams((current) => {
+                      const next = new URLSearchParams(current);
+                      next.delete("contact");
+                      return next;
+                    }, { replace: true });
+                  }}
                   onUpdated={() => {
                     void qc.invalidateQueries({ queryKey: ["crm-leads"] });
                   }}

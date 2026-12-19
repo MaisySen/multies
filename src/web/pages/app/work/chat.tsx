@@ -1,12 +1,12 @@
 /** Team chat: channels and direct messages, threads, @mentions, files, and links into tasks and mail. */
 import { NoChatArt } from "@/web/components/illustrations";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, Fragment, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { CatchupCard } from "@/web/components/catchup-card"; // R31
 import { chatPollMs, useLiveChat, useOutbox } from "@/web/lib/live-chat"; // R32
 import { ChatLiveLine } from "./chat-live-r32"; // R32
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconAgent, IconAttachment, IconBack, IconBlock, IconChat, IconClose, IconDocs, IconFlag, IconHash, IconInbox, IconLink, IconLock, IconMail, IconMore, IconPin, IconPinOff, IconPlus, IconSend, IconTasks, IconTeam, IconGlobe, IconVideo, IconVolume } from "@/web/components/ui/icon";
+import { IconAgent, IconAttachment, IconBack, IconBlock, IconChat, IconClose, IconDocs, IconEdit, IconFlag, IconHash, IconInbox, IconLink, IconLock, IconMail, IconMore, IconPin, IconPinOff, IconPlus, IconSend, IconTasks, IconTeam, IconGlobe, IconVideo, IconVolume } from "@/web/components/ui/icon";
 import { ChatLangLazy } from "@/web/components/lang-tools-r116-lazy"; // R116
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
@@ -34,6 +34,7 @@ import { AnnouncementsFeed, AnnouncementsNav, ChatPlusAdd, MoveToTopic, PollCard
 import { LoadError } from "@/web/components/load-error-t1g"; // T1G (T1-8)
 import { useMentionPicker, useMentionsOn } from "@/web/components/mentions-td5"; // TD5
 import { extractMultiesJoinLinks, LinkedText } from "@/web/components/linked-text";
+import { splitChatInline } from "@/web/lib/chat-inline";
 import { rewriteTaskRefsOutsideUrls } from "@/shared/linkify";
 import { getCallSession } from "@/web/lib/call-session-meet";
 import { CallButton, CallCard, ChatSearch, JumpToUnread, ReactionPicker, Reactions, flashMessage, parseCallCard, useFirstUnread, type ChatSearchResult, type Reaction } from "./chat-r20";
@@ -43,6 +44,7 @@ import "@/web/i18n/w2/en-chat"; // R104B
 
 export interface ChatChannel {
   id: string; kind: "channel" | "dm"; name: string; topic: string; private: boolean; projectId: string | null; guestAccess: boolean; archived: boolean; joined: boolean;
+  canManage?: boolean;
   members: { id: string; name: string; email: string; blockedByMe?: boolean }[]; unread: number; mentions: number; lastMessageAt: string | null; lastMessage: { id: string; preview: string; authorName: string } | null;
 }
 export interface ChatMessage {
@@ -78,18 +80,33 @@ function Body({ m }: { m: ChatMessage }) {
       </div>
     );
   }
-  const parts = m.body.split(on ? TOKEN_RE_TD5 : TOKEN_RE);
-  const joinLinks = extractMultiesJoinLinks(m.body);
+  const formatted = splitChatInline(m.body);
+  const joinLinks = [...new Map(formatted.filter((p) => p.kind !== "code")
+    .flatMap((p) => extractMultiesJoinLinks(p.text)).map((l) => [l.path, l])).values()];
+  const renderText = (text: string) => text.split(on ? TOKEN_RE_TD5 : TOKEN_RE).map((p, i) => {
+    const mention = p.match(/^<@(member|agent):(.+)>$/);
+    if (mention) {
+      const who = m.mentions.find((x) => x.type === mention[1] && x.id === mention[2]);
+      return <span key={i} className="rounded bg-brand/15 px-1 font-medium text-brand-hover">@{who?.name ?? "someone"}</span>;
+    }
+    if (/^<!(channel|here)>$/.test(p)) return <span key={i} className="rounded bg-warn/15 px-1 font-medium text-warn">@channel</span>;
+    const link = on ? p.match(/^<#(task|thread|doc|project|contact|deal|meeting|form|invoice):(.+)>$/) : p.match(/^<#(task|thread|doc):(.+)>$/);
+    if (link) {
+      const l = m.links.find((x) => x.type === link[1] && (x.id === link[2] || x.ref === link[2]));
+      return l ? <LinkChip key={i} l={l} /> : <span key={i}>{link[1]}</span>;
+    }
+    return <LinkedText key={i} text={p} />;
+  });
   return (
     <div>
       <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">
-        {parts.map((p, i) => {
-          const mention = p.match(/^<@(member|agent):(.+)>$/);
-          if (mention) { const who = m.mentions.find((x) => x.type === mention[1] && x.id === mention[2]); return <span key={i} className="rounded bg-brand/15 px-1 font-medium text-brand-hover">@{who?.name ?? "someone"}</span>; }
-          if (/^<!(channel|here)>$/.test(p)) return <span key={i} className="rounded bg-warn/15 px-1 font-medium text-warn">@channel</span>;
-          const link = on ? p.match(/^<#(task|thread|doc|project|contact|deal|meeting|form|invoice):(.+)>$/) : p.match(/^<#(task|thread|doc):(.+)>$/);
-          if (link) { const l = m.links.find((x) => x.type === link[1] && (x.id === link[2] || x.ref === link[2])); return l ? <LinkChip key={i} l={l} /> : <span key={i}>{link[1]}</span>; }
-          return <LinkedText key={i} text={p} />;
+        {formatted.map((p, i) => {
+          if (p.kind === "code") return <code key={i} className="rounded bg-fill px-1 font-mono text-[13px]">{p.text}</code>;
+          const content = renderText(p.text);
+          if (p.kind === "bold") return <strong key={i}>{content}</strong>;
+          if (p.kind === "italic") return <em key={i}>{content}</em>;
+          if (p.kind === "strike") return <s key={i}>{content}</s>;
+          return <Fragment key={i}>{content}</Fragment>;
         })}
       </p>
       {joinLinks.length > 0 && (
@@ -220,10 +237,10 @@ function Message({ m, onThread, onTask, onTriage, onEdit, onDelete, onPin, onRea
       </div>
       {compact && sheet && !m.deleted && <MessageActionSheet open onClose={() => setSheet(false)} author={m.author.name} excerpt={preview(m)} actions={actions} onAction={runAction} onReact={onReact} />}
       {!m.deleted && !compact && (
-        <div className="flex items-start gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+        <div className="flex shrink-0 items-start gap-1">
           <ReactionPicker onPick={onReact} />
           {!inThread && <Button variant="ghost" size="sm" onClick={onThread} aria-label={tr("chat.reply_in_thread")}><IconChat className="h-4 w-4" /></Button>}
-          <Menu trigger={<button type="button" aria-label={tr("chat.more_message_actions")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-elevated hover:text-fg"><IconMore className="h-4 w-4" aria-hidden /></button>}>
+          <Menu withinViewport trigger={<button type="button" aria-label={tr("chat.more_message_actions")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-elevated hover:text-fg"><IconMore className="h-4 w-4" aria-hidden /></button>}>
             {langOn && <MenuItem onSelect={() => setLangReq({ kind: "translate", n: Date.now() })} icon={<IconGlobe className="h-4 w-4" />}>{tr("chat.translate")}</MenuItem>}
             {langOn && <MenuItem onSelect={() => setLangReq({ kind: "read", n: Date.now() })} icon={<IconVolume className="h-4 w-4" />}>{tr("chat.read_aloud")}</MenuItem>}
             <MenuItem onSelect={onTask} icon={<IconTasks className="h-4 w-4" />}>{tr("chat.make_task")}</MenuItem>
@@ -231,7 +248,7 @@ function Message({ m, onThread, onTask, onTriage, onEdit, onDelete, onPin, onRea
             {onPin && !m.parentId && <MenuItem onSelect={onPin} icon={m.pinnedAt ? <IconPinOff className="h-4 w-4" /> : <IconPin className="h-4 w-4" />}>{m.pinnedAt ? tr("chat.unpin") : tr("chat.pin_to_channel")}</MenuItem>}
             {onMove && !m.parentId && !m.deleted && <MenuItem onSelect={onMove} icon={<IconHash className="h-4 w-4" />}>{tr("chat.move_to_topic")}</MenuItem>}
             {mine && <MenuItem onSelect={onEdit}>{tr("chat.edit")}</MenuItem>}
-            <MenuItem onSelect={onDelete} danger>{tr("chat.delete")}</MenuItem>
+            {(mine || role === "owner" || role === "admin") && <MenuItem onSelect={onDelete} danger>{tr("chat.delete")}</MenuItem>}
             {onReport && !mine && <MenuItem onSelect={onReport} icon={<IconFlag className="h-4 w-4" />}>{tr("chat.report_message")}</MenuItem>}
             {onBlock && !mine && <MenuItem onSelect={onBlock} icon={<IconBlock className="h-4 w-4" />} danger>{tr("chat.block_name", { name: m.author.name })}</MenuItem>}
           </Menu>
@@ -298,11 +315,13 @@ const toBase64 = (file: File) => new Promise<string>((resolve, reject) => {
 });
 
 /** The box people type in: "@" opens a picker; names become mention tokens on send, task refs become links. */
-function Composer({ people, placeholder, onSend, testId, onType }: { people: Person[]; placeholder: string; onSend: (body: string, files: File[]) => Promise<void>; testId?: string; onType?: () => void }) {
+function Composer({ people, placeholder, onSend, testId, onType }: { people: Person[]; placeholder: string; onSend: (body: string, files: File[], clientMsgId: string) => Promise<void>; testId?: string; onType?: () => void }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [picked, setPicked] = useState<Person[]>([]);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const attempt = useRef<{ body: string; files: File[]; id: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   // R25 (DF-10): no keyboard hints on touch screens or phone widths, and a real project key as the sample.
   const projects = useProjects();
@@ -317,15 +336,36 @@ function Composer({ people, placeholder, onSend, testId, onType }: { people: Per
   const query = on ? undefined : text.match(/(?:^|\s)@([\w.-]*)$/)?.[1];
   const matches = query === undefined ? [] : people.filter((p) => !p.paused && p.name.toLowerCase().includes(query.toLowerCase())).slice(0, 6);
   const pick = (p: Person) => { setText((t) => t.replace(/@([\w.-]*)$/, `@${p.name} `)); setPicked((l) => [...l.filter((x) => x.id !== p.id), p]); };
+  const format = (marker: string) => {
+    const input = inputRef.current;
+    if (!input || busy) return;
+    const { selectionStart: start, selectionEnd: end } = input;
+    attempt.current = null;
+    setText((t) => `${t.slice(0, start)}${marker}${t.slice(start, end)}${marker}${t.slice(end)}`);
+    requestAnimationFrame(() => { input.focus(); input.setSelectionRange(start + marker.length, end + marker.length); });
+  };
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
-    if (!text.trim() && !files.length) return;
+    if (sending.current || (!text.trim() && !files.length)) return;
     let body = on ? picker.toTokens(text) : text;
     for (const p of [...picked].sort((a, b) => b.name.length - a.name.length)) body = body.split(`@${p.name}`).join(`<@${p.id}>`);
     if (/(^|\s)@(channel|here)\b/.test(body)) body = body.replace(/(^|\s)@(channel|here)\b/g, "$1<!channel>");
     body = rewriteTaskRefsOutsideUrls(body);
+    const previous = attempt.current;
+    const id = previous && previous.body === body && previous.files === files ? previous.id : newClientMsgId();
+    attempt.current = { body, files, id };
+    sending.current = true;
     setBusy(true);
-    try { await onSend(body, files); setText(""); setFiles([]); setPicked([]); picker.reset(); } catch (err) { showError(err as Error); } finally { setBusy(false); }
+    try {
+      await onSend(body, files, id);
+      attempt.current = null;
+      setText(""); setFiles([]); setPicked([]); picker.reset();
+    } catch (err) {
+      showError(err as Error);
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
   };
   return (
     <form onSubmit={submit} className="relative shrink-0 border-t border-line p-3 max-sm:px-2 max-sm:py-1.5">
@@ -335,16 +375,32 @@ function Composer({ people, placeholder, onSend, testId, onType }: { people: Per
           {matches.map((p) => <li key={p.id}><button type="button" role="option" aria-selected={false} onClick={() => pick(p)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] hover:bg-hover"><Avatar label={initials(p.name)} className="h-5 w-5 text-[9px]" />{p.name}{(p.type === "agent" || p.isAgent) && <span className="inline-flex items-center gap-0.5 text-subtle" data-testid="mention-agent-badge"><IconAgent className="h-3 w-3" aria-hidden />{tr("mail.agent")}</span>}</button></li>)}
         </ul>
       )}
-      {files.length > 0 && <div className="mb-2 flex flex-wrap gap-2">{files.map((f, i) => <span key={i} className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-[12px]">{f.name}<button type="button" aria-label={tr("chat.remove_name", { name: f.name })} onClick={() => setFiles((l) => l.filter((_, j) => j !== i))} className="inline-flex min-h-6 min-w-6 items-center justify-center rounded text-muted hover:text-fg max-sm:min-h-11 max-sm:min-w-11"><IconClose className="h-3 w-3" aria-hidden /></button></span>)}</div>}
+      {files.length > 0 && <div className="mb-2 flex flex-wrap gap-2">{files.map((f, i) => <span key={i} className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-0.5 text-[12px]">{f.name}<button type="button" aria-label={tr("chat.remove_name", { name: f.name })} disabled={busy} onClick={() => setFiles((l) => l.filter((_, j) => j !== i))} className="inline-flex min-h-6 min-w-6 items-center justify-center rounded text-muted hover:text-fg max-sm:min-h-11 max-sm:min-w-11"><IconClose className="h-3 w-3" aria-hidden /></button></span>)}</div>}
       <div className="flex items-end gap-2">
         <label className="sr-only" htmlFor={`${testId ?? "composer"}-input`}>{tr("compose.message")}</label>
-        <textarea ref={inputRef} id={`${testId ?? "composer"}-input`} data-testid={testId} value={text} onChange={(e) => { setText(e.target.value); if (e.target.value) onType?.(); if (on) requestAnimationFrame(picker.sync); }} rows={1} placeholder={placeholder}
+        <textarea ref={inputRef} id={`${testId ?? "composer"}-input`} data-testid={testId} value={text} readOnly={busy} onChange={(e) => { attempt.current = null; setText(e.target.value); if (e.target.value) onType?.(); if (on) requestAnimationFrame(picker.sync); }} rows={1} placeholder={placeholder}
           onClick={on ? picker.sync : undefined} aria-activedescendant={on ? picker.activeId : undefined} aria-autocomplete={on ? "list" : undefined}
-          onKeyDown={(e) => { if (on && picker.onKeyDown(e)) return; if (e.key === "Enter" && !e.shiftKey && !matches.length) { e.preventDefault(); void submit(); } if (e.key === "Tab" && matches.length) { e.preventDefault(); pick(matches[0]); } }}
-          className="max-h-40 min-h-10 flex-1 resize-y rounded-lg border border-line bg-surface px-3 py-2 text-sm max-sm:min-h-11 max-sm:resize-none max-sm:rounded-[22px] max-sm:px-4 max-sm:py-2.5 max-sm:text-[16px] focus:border-brand/70 focus:outline-none focus:ring-4 focus:ring-brand/15" />
-        <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => setFiles((l) => [...l, ...Array.from(e.target.files ?? [])].slice(0, 5))} />
-        <Button variant="ghost" size="icon" type="button" aria-label={tr("chat.attach_a_file")} onClick={() => fileRef.current?.click()}><IconAttachment className="h-4 w-4" /></Button>
-        <Button type="submit" size="icon" aria-label={tr("common.send")} loading={busy} data-testid={testId === "chat-composer" ? "chat-send" : undefined} className="max-sm:rounded-full"><IconSend className="h-4 w-4" /></Button>
+          onKeyDown={(e) => { if (e.nativeEvent.isComposing || busy) return; if (on && picker.onKeyDown(e)) return; if (e.key === "Enter" && !e.shiftKey && !matches.length) { e.preventDefault(); void submit(); } if (e.key === "Tab" && matches.length) { e.preventDefault(); pick(matches[0]); } }}
+          className="max-h-40 min-h-10 min-w-0 flex-1 resize-y rounded-lg border border-line bg-surface px-3 py-2 text-sm max-sm:min-h-11 max-sm:resize-none max-sm:rounded-[22px] max-sm:px-4 max-sm:py-2.5 max-sm:text-[16px] focus:border-brand/70 focus:outline-none focus:ring-4 focus:ring-brand/15" />
+        <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => {
+          const selected = Array.from(e.target.files ?? []);
+          e.target.value = "";
+          setFiles((list) => {
+            const next = [...list];
+            for (const f of selected) {
+              if (next.length >= 5) break;
+              if (!next.some((old) => old.name === f.name && old.size === f.size && old.type === f.type && old.lastModified === f.lastModified)) next.push(f);
+            }
+            return next.length === list.length ? list : next;
+          });
+        }} />
+        {!busy && <Menu label={tr("chat.format_message")} withinViewport align="end" trigger={<Button variant="ghost" size="icon" type="button" aria-label={tr("chat.format_message")}><span aria-hidden className="text-xs font-semibold">Aa</span></Button>}>
+          <MenuItem onSelect={() => format("**")}>{tr("chat.format_bold")}</MenuItem>
+          <MenuItem onSelect={() => format("*")}>{tr("chat.format_italic")}</MenuItem>
+          <MenuItem onSelect={() => format("`")}>{tr("chat.format_code")}</MenuItem>
+        </Menu>}
+        <Button variant="ghost" size="icon" type="button" aria-label={tr("chat.attach_a_file")} disabled={busy} onClick={() => fileRef.current?.click()}><IconAttachment className="h-4 w-4" /></Button>
+        <Button type="submit" size="icon" aria-label={tr("common.send")} loading={busy} disabled={!text.trim() && !files.length} data-testid={testId === "chat-composer" ? "chat-send" : undefined} className="max-sm:rounded-full"><IconSend className="h-4 w-4" /></Button>
       </div>
       <p className="mt-1 text-[11.5px] text-subtle max-sm:sr-only" data-testid="composer-hint">{hint}</p>
     </form>
@@ -374,13 +430,16 @@ export function ChatPage() {
   const [topicId, setTopicId] = useState<string | null>(null);
   const [moving, setMoving] = useState<ChatMessage | null>(null);
   const [creating, setCreating] = useState<"channel" | "dm" | null>(null);
+  const [editingChannel, setEditingChannel] = useState<ChatChannel | null>(null);
+  const [channelBusy, setChannelBusy] = useState(false);
   // R32: live chat over a socket; while it is open the polls below slow to a 60 second safety net.
   const live = useLiveChat(myId);
   const outboxItems = useOutbox(live.outbox);
-  const channels = useQuery({ queryKey: ["chat", "channels"], refetchInterval: chatPollMs(live.live, 15_000), queryFn: async () => (await api.get<{ channels: ChatChannel[] }>("/chat/channels")).channels });
+  const channels = useQuery({ queryKey: ["chat", "channels"], refetchInterval: chatPollMs(live.live, 15_000), queryFn: async () => (await api.get<{ channels: ChatChannel[] }>("/chat/channels?archived=1")).channels });
   const people = useQuery({ queryKey: ["chat", "people"], staleTime: 120_000, queryFn: async () => (await api.get<{ people: Person[] }>("/chat/people")).people });
   const list = channels.data ?? [];
-  const current = list.find((c) => c.id === channelId) ?? (channelId ? undefined : list.find((c) => c.name === "general") ?? list[0]);
+  const activeChannels = list.filter((c) => !c.archived);
+  const current = list.find((c) => c.id === channelId) ?? (channelId ? undefined : activeChannels.find((c) => c.name === "general") ?? activeChannels[0]);
   // R49: on a phone, Back lands on the channel list (?list=1) instead of bouncing straight into a channel.
   const listParam = params.get("list");
   useEffect(() => { if (chatTab === "team" && !annView && current && shouldOpenDefaultChannel({ channelId, hasDefault: true, listParam, phone: isPhoneWidth() })) navigate(`/app/chat/${current.id}`, { replace: true }); }, [chatTab, channelId, current, navigate, listParam, annView]);
@@ -403,6 +462,12 @@ export function ChatPage() {
     return [...byId.values()].filter((m) => m.topicId === topicId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }, [topicId, topicMsgs.data, messages.data]);
   const topicName = topicId ? qc.getQueryData<Topic[]>(["chat-plus", "topics", current?.id])?.find((t) => t.id === topicId)?.name : undefined;
+  const [showThreads, setShowThreads] = useState(false);
+  const recentThreads = useQuery({
+    queryKey: ["chat", "threads"], enabled: showThreads && chatTab === "team",
+    queryFn: () => api.get<{ threads: { id: string; channelId: string; preview: string | null }[] }>("/chat/threads"),
+    refetchInterval: visible ? 15_000 : false,
+  });
   const thread = useQuery({
     queryKey: ["chat", "thread", threadId], enabled: !!threadId, refetchInterval: visible ? chatPollMs(live.live, 4000) : false,
     queryFn: () => api.get<{ message: ChatMessage; replies: ChatMessage[] }>(`/chat/messages/${threadId}/thread`),
@@ -418,20 +483,46 @@ export function ChatPage() {
   const firstUnread = useFirstUnread(currentId);
   const unreadChecked = !firstUnread.isPending;
   useEffect(() => {
-    if (!currentId || !lastId || !unreadChecked) return;
+    if (!currentId || !current?.joined || !lastId || !unreadChecked) return;
     void api.post(`/chat/channels/${currentId}/read`, {}).then(() => qc.invalidateQueries({ queryKey: ["chat", "channels"] })).catch(() => undefined);
-  }, [currentId, lastId, qc, unreadChecked]);
+  }, [currentId, current?.joined, lastId, qc, unreadChecked]);
   const bottom = useRef<HTMLDivElement>(null);
   const scrollBox = useRef<HTMLDivElement>(null);
   const scrollContent = useRef<HTMLDivElement>(null);
 
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["chat", "messages"] }), qc.invalidateQueries({ queryKey: ["chat", "thread"] }), qc.invalidateQueries({ queryKey: ["chat", "channels"] }), qc.invalidateQueries({ queryKey: ["chat", "pins"] })]);
-  const send = (parentId?: string) => async (body: string, files: File[]) => {
+  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["chat", "messages"] }), qc.invalidateQueries({ queryKey: ["chat", "thread"] }), qc.invalidateQueries({ queryKey: ["chat", "threads"] }), qc.invalidateQueries({ queryKey: ["chat", "channels"] }), qc.invalidateQueries({ queryKey: ["chat", "pins"] })]);
+  const send = (parentId?: string) => async (body: string, files: File[], clientMsgId: string) => {
     // R33: text goes through the outbox (client id, held until the socket's hello, ack, one retry).
-    if (!files.length) { live.outbox.enqueue({ channelId: current!.id, parentId: parentId ?? null, body, topicId: parentId ? null : topicId }); return; }
+    if (!files.length) { live.outbox.enqueue({ channelId: current!.id, parentId: parentId ?? null, body, topicId: parentId ? null : topicId, clientMsgId }); return; }
     const attachments = await Promise.all(files.map(async (f) => ({ filename: f.name, contentType: f.type || undefined, contentBase64: await toBase64(f) })));
-    await api.post(`/chat/channels/${current!.id}/messages`, { body, parentId, topicId: parentId ? undefined : topicId ?? undefined, attachments: attachments.length ? attachments : undefined, clientMsgId: newClientMsgId() });
-    await refresh();
+    await api.post(`/chat/channels/${current!.id}/messages`, { body, parentId, topicId: parentId ? undefined : topicId ?? undefined, attachments: attachments.length ? attachments : undefined, clientMsgId });
+    void refresh();
+  };
+  const channelAction = async (channel: ChatChannel, action: "join" | "leave" | "archive" | "restore") => {
+    if (channelBusy) return;
+    setChannelBusy(true);
+    try {
+      if (action === "leave" && !(await confirm({
+        title: tr("chat.leave_channel"),
+        description: tr(channel.private ? "chat.leave_private_description" : "chat.leave_public_description"),
+        confirmLabel: tr("chat.leave_channel"),
+      }))) return;
+      if (action === "archive" && !(await confirm({
+        title: tr("chat.archive_channel"),
+        description: tr("chat.archive_description"),
+        confirmLabel: tr("chat.archive_channel"),
+      }))) return;
+      if (action === "join" || action === "leave") {
+        await api.post(`/chat/channels/${channel.id}/${action}`, {});
+        if (action === "leave" && channel.private) {
+          qc.setQueryData<ChatChannel[]>(["chat", "channels"], (old) => old?.filter((c) => c.id !== channel.id));
+          navigate("/app/chat?list=1");
+        }
+      } else {
+        await api.patch(`/chat/channels/${channel.id}`, { archived: action === "archive" });
+      }
+      await refresh();
+    } catch (e) { showError(e as Error); } finally { setChannelBusy(false); }
   };
   const makeTask = async (m: ChatMessage) => {
     try { const r = await api.post<{ task: { id: string; ref: string } }>(`/chat/messages/${m.id}/task`, {}); await refresh(); navigate(`/app/tasks?task=${r.task.id}`); } catch (e) { showError(e as Error); }
@@ -485,7 +576,7 @@ export function ChatPage() {
   const hiddenHere = !!current?.members?.some((x) => x.blockedByMe) || (messages.data ?? []).some(fromBlocked);
   const reportable = (m: ChatMessage) => m.author.type === "member" && !!m.author.id && m.author.id !== myId;
   const reportCtx = (): "chat" | "dm" => (current?.kind === "dm" ? "dm" : "chat");
-  const row = (m: ChatMessage, inThread = false) => fromBlocked(m) ? null : (
+  const row = (m: ChatMessage, inThread = false) => fromBlocked(m) || (m.deleted && (m.parentId || (!inThread && !m.replyCount))) ? null : (
     <Message key={m.id} m={m} inThread={inThread} mine={m.author.type === "member" && m.author.id === myId}
       onReport={reportable(m) ? () => moderation.report({ targetType: "message", messageId: m.id, userId: m.author.id!, name: m.author.name, context: reportCtx() }) : undefined}
       onBlock={reportable(m) ? () => void moderation.block(m.author.id!, m.author.name) : undefined}
@@ -493,7 +584,8 @@ export function ChatPage() {
       onMove={plus.on && current?.kind === "channel" && !inThread && ((m.author.type === "member" && m.author.id === myId) || isAdmin) ? () => setMoving(m) : undefined}
       onPin={current?.kind === "channel" ? () => void togglePin(m) : undefined} onReact={(e) => void react(m, e)} myId={myId} role={me.data?.organization?.role} />
   );
-  const chans = list.filter((c) => c.kind === "channel");
+  const chans = activeChannels.filter((c) => c.kind === "channel");
+  const archived = list.filter((c) => c.kind === "channel" && c.archived);
   const dms = list.filter((c) => c.kind === "dm");
   const navItem = (c: ChatChannel, icon: ReactNode) => (
     <li key={c.id}>
@@ -560,10 +652,31 @@ export function ChatPage() {
             <div className="mb-1 flex items-center justify-between px-2"><h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("chat.channels")}</h2>
               <Button variant="ghost" size="icon" aria-label={tr("chat.new_channel")} onClick={() => setCreating("channel")}><IconPlus className="h-4 w-4" /></Button></div>
             {channels.isError && !channels.data ? <LoadError compact onRetry={() => channels.refetch()} /> : channels.isPending ? <Skeleton className="h-24" /> : <ul className="space-y-0.5">{chans.map((c) => navItem(c, c.private ? <IconLock className="h-3.5 w-3.5" aria-hidden /> : <IconHash className="h-3.5 w-3.5" aria-hidden />))}</ul>}
+            {archived.length > 0 && <details open={current?.archived || undefined} className="mt-2 px-2">
+              <summary className="cursor-pointer rounded-md py-2 text-[13px] font-medium text-muted">{tr("chat.archived_channels")}</summary>
+              <ul className="space-y-0.5">{archived.map((c) => navItem(c, <IconHash className="h-3.5 w-3.5" aria-hidden />))}</ul>
+            </details>}
+            <details open={showThreads} onToggle={(e) => setShowThreads(e.currentTarget.open)} className="mt-3 px-2">
+              <summary className="cursor-pointer rounded-md py-2 text-[13px] font-medium text-muted">{tr("chat.threads")}</summary>
+              {showThreads && (recentThreads.isPending ? <Skeleton className="h-12" />
+                : recentThreads.isError ? <LoadError compact onRetry={() => recentThreads.refetch()} />
+                : !recentThreads.data?.threads.length ? <p className="px-1 text-[12.5px] text-subtle">{tr("chat.no_threads_yet")}</p>
+                : <ul className="space-y-0.5" aria-label={tr("chat.threads")}>{recentThreads.data.threads.map((t) => (
+                  <li key={t.id}>
+                    <Link to={`/app/chat/${t.channelId}?thread=${t.id}`} aria-current={threadId === t.id ? "page" : undefined} className="block rounded-md px-2 py-1.5 text-[13px] text-muted hover:bg-hover hover:text-fg" data-testid="chat-thread-nav">
+                      <span className="block truncate">{t.preview === null ? tr("chat.message_deleted") : t.preview || tr("chat.attachment")}</span>
+                      <span className="block truncate text-xs text-subtle">{list.find((c) => c.id === t.channelId)?.name}</span>
+                    </Link>
+                  </li>
+                ))}</ul>)}
+            </details>
             <div className="mb-1 mt-4 flex items-center justify-between px-2"><h2 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("notifcat.direct_messages")}</h2>
               <Button variant="ghost" size="icon" aria-label={tr("chat.new_direct_message")} onClick={() => setCreating("dm")}><IconPlus className="h-4 w-4" /></Button></div>
             <ul className="space-y-0.5">{dms.map((c) => navItem(c, <IconTeam className="h-3.5 w-3.5" aria-hidden />))}</ul>
-            {!dms.length && <p className="px-2 text-[12.5px] text-subtle">{tr("chat.no_direct_messages_yet")}</p>}
+            {channels.isSuccess && !dms.length && <div className="px-2 text-[12.5px] text-subtle">
+              <p>{tr("chat.no_direct_messages_yet")}</p>
+              <button type="button" className="min-h-10 text-brand-hover underline" onClick={() => setCreating("dm")}>{tr("chat.start_direct_message")}</button>
+            </div>}
           </>
         )}
       </nav>
@@ -603,21 +716,29 @@ export function ChatPage() {
                     </Menu>
                   );
                 })()}
+                {current.kind === "channel" && (current.canManage || current.joined || !current.archived) && (
+                  <Menu withinViewport trigger={<button type="button" data-testid="chat-channel-options" aria-label={tr("chat.channel_options")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-elevated hover:text-fg max-sm:h-11 max-sm:w-11"><IconMore className="h-4 w-4" aria-hidden /></button>}>
+                    {current.canManage && <MenuItem onSelect={() => setEditingChannel(current)} disabled={channelBusy} icon={<IconEdit className="h-4 w-4" />}>{tr("chat.edit_channel")}</MenuItem>}
+                    {current.canManage && <MenuItem onSelect={() => void channelAction(current, current.archived ? "restore" : "archive")} disabled={channelBusy}>{tr(current.archived ? "chat.restore_channel" : "chat.archive_channel")}</MenuItem>}
+                    {current.joined ? <MenuItem onSelect={() => void channelAction(current, "leave")} disabled={channelBusy}>{tr("chat.leave_channel")}</MenuItem>
+                      : !current.archived && !current.private && <MenuItem onSelect={() => void channelAction(current, "join")} disabled={channelBusy}>{tr("chat.join_channel")}</MenuItem>}
+                  </Menu>
+                )}
                 <CallHeaderStatus channelId={current.id} />
                 <ChatSearch channelId={current.id} onOpen={openResult} />
                 {!current.archived && <CallButton channelId={current.id} onStarted={refresh} />}
               </div>
             </header>
-            {plus.on && current.kind === "channel" && <TopicBar channelId={current.id} topicId={topicId} onPick={setTopicId} canAdmin={isAdmin} />}
+            {plus.on && current.kind === "channel" && <TopicBar channelId={current.id} topicId={topicId} onPick={setTopicId} canAdmin={isAdmin && !current.archived} />}
             <PinnedBar pins={pins.data ?? []} onOpen={openPin} onUnpin={(m) => void togglePin(m)} />
             <div ref={scrollBox} className="flex-1 overflow-y-auto px-2 py-2" data-testid="chat-scroll">
               <div ref={scrollContent}>
               <CatchupCard key={`catchup-${current.id}`} type="channel" id={current.id} />
               <JumpToUnread key={current.id} first={firstUnread.data} onJump={(id) => { stick.release(); if (!flashMessage(id)) openThread({ id } as ChatMessage); }} />
               {messages.isError && !messages.data ? <LoadError onRetry={() => messages.refetch()} /> : messages.isPending ? <Skeleton className="h-40" /> : !shown?.length ? pendingFor(outboxItems, current.id, null).length ? null : topicId ? (
-                <EmptyState icon={<IconChat />} title={tr("chat.no_messages_in_this_topic_yet")} body="Write the first one below. It goes into this topic." />
+                <EmptyState icon={<IconChat />} title={tr("chat.no_messages_in_this_topic_yet")} body={current.archived ? tr("chat.archived_no_posting") : "Write the first one below. It goes into this topic."} />
               ) : (
-                <EmptyState icon={<IconChat />} art={<NoChatArt />} title={tr("chat.nothing_here_yet")} body="Say hello. Mention people with @, link a task with its ref, or turn any message into a task." />
+                <EmptyState icon={<IconChat />} art={<NoChatArt />} title={tr("chat.nothing_here_yet")} body={current.archived ? tr("chat.archived_no_posting") : current.kind === "dm" ? tr("chat.dm_say_hello") : "Say hello. Mention people with @, link a task with its ref, or turn any message into a task."} />
               ) : <ul>{hiddenHere && <BlockedHiddenRow />}{shown.map((m) => row(m))}</ul>}
               <PendingBubbles outbox={live.outbox} channelId={current.id} parentId={null} authorName={me.data?.user.name ?? undefined} />
               <div ref={bottom} />
@@ -631,7 +752,7 @@ export function ChatPage() {
               </div>
             )}
             {moving && <MoveToTopic open messageId={moving.id} channelId={moving.channelId} current={moving.topicId ?? null} onClose={() => setMoving(null)} onMoved={() => { setMoving(null); void refresh(); void qc.invalidateQueries({ queryKey: ["chat-plus"] }); void qc.invalidateQueries({ queryKey: ["chat", "topic-messages"] }); }} />}
-            <Composer testId="chat-composer" people={people.data ?? []} placeholder={current.kind === "channel" ? tr("chat.message_name", { name: current.name }) : tr("chat.message_name_2", { name: current.name })} onSend={send()} onType={() => live.onType(current.id)} />
+            {current.archived ? <p className="border-t border-line p-3 text-sm text-muted">{tr("chat.archived_no_posting")}</p> : <Composer key={`${current.id}:${topicId ?? ""}`} testId="chat-composer" people={people.data ?? []} placeholder={current.kind === "channel" ? tr("chat.message_name", { name: current.name }) : tr("chat.message_name_2", { name: current.name })} onSend={send()} onType={() => live.onType(current.id)} />}
           </>
         ) : !channels.isPending && <EmptyState icon={<IconChat />} art={<NoChatArt />} title={tr("chat.pick_a_channel")} body="Choose a channel or start a direct message." className="m-auto" />}
       </section>
@@ -646,13 +767,38 @@ export function ChatPage() {
             {current && <PendingBubbles outbox={live.outbox} channelId={current.id} parentId={threadId} authorName={me.data?.user.name ?? undefined} />}
           </div>
           {current && <ChatLiveLine store={live.typing} channelId={current.id} degraded={false} parentId={threadId} />}
-          {current && <Composer testId="thread-composer" people={people.data ?? []} placeholder={tr("chat.reply_in_thread")} onSend={send(threadId)} onType={() => live.onType(current.id)} />}
+          {current && !current.archived && thread.data?.message.channelId === current.id && <Composer key={`${current.id}:${threadId}`} testId="thread-composer" people={people.data ?? []} placeholder={tr("chat.reply_in_thread")} onSend={send(threadId)} onType={() => live.onType(current.id)} />}
         </aside>
       )}
+      {editingChannel && <EditChannel channel={editingChannel} onClose={() => setEditingChannel(null)} onSaved={() => { setEditingChannel(null); void refresh(); }} />}
       <NewChannel open={creating === "channel"} onClose={() => setCreating(null)} onMade={(id) => { setCreating(null); void qc.invalidateQueries({ queryKey: ["chat", "channels"] }); navigate(`/app/chat/${id}`); }} />
-      <NewDm open={creating === "dm"} people={(people.data ?? []).filter((p) => p.type === "member" && p.id !== `member:${myId}`)} onClose={() => setCreating(null)}
+      <NewDm open={creating === "dm"} myId={myId} loading={people.isPending} failed={people.isError && !people.data} onRetry={() => void people.refetch()} people={(people.data ?? []).filter((p) => p.type === "member" && p.id !== `member:${myId}`)} onClose={() => setCreating(null)}
         onMade={(id) => { setCreating(null); void qc.invalidateQueries({ queryKey: ["chat", "channels"] }); navigate(`/app/chat/${id}`); }} />
     </div>
+  );
+}
+
+function EditChannel({ channel, onClose, onSaved }: { channel: ChatChannel; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(channel.name);
+  const [topic, setTopic] = useState(channel.topic);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api.patch(`/chat/channels/${channel.id}`, { name, topic });
+      onSaved();
+    } catch (err) { showError(err as Error); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open onClose={onClose} title={tr("chat.edit_channel")} returnFocus={() => document.querySelector("[data-testid=chat-channel-options]")}>
+      <form onSubmit={submit} className="space-y-4">
+        <Field label={tr("common.name")}>{(p) => <Input {...p} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} required />}</Field>
+        <Field label={tr("chat.topic_optional")}>{(p) => <Input {...p} value={topic} maxLength={250} onChange={(e) => setTopic(e.target.value)} />}</Field>
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button type="submit" loading={busy}>{tr("common.save")}</Button></div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -681,25 +827,32 @@ function NewChannel({ open, onClose, onMade }: { open: boolean; onClose: () => v
   );
 }
 
-function NewDm({ open, onClose, onMade, people }: { open: boolean; onClose: () => void; onMade: (id: string) => void; people: Person[] }) {
+function NewDm({ open, onClose, onMade, people, loading, failed, onRetry, myId }: { open: boolean; myId?: string; onClose: () => void; onMade: (id: string) => void; people: Person[]; loading: boolean; failed: boolean; onRetry: () => void }) {
   const [sel, setSel] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault(); if (!sel.length) return; setBusy(true);
-    try { const r = await api.post<{ channel: { id: string } }>("/chat/dms", { userIds: sel.map((s) => s.replace(/^member:/, "")) }); setSel([]); onMade(r.channel.id); }
+  const start = async (ids: string[]) => {
+    if (!ids.length || busy) return;
+    setBusy(true);
+    try { const r = await api.post<{ channel: { id: string } }>("/chat/dms", { userIds: ids.map((s) => s.replace(/^member:/, "")) }); setSel([]); onMade(r.channel.id); }
     catch (err) { showError(err as Error); } finally { setBusy(false); }
   };
   const sorted = useMemo(() => [...people].sort((a, b) => a.name.localeCompare(b.name)), [people]);
   return (
     <Dialog open={open} onClose={onClose} title={tr("chat.new_direct_message")}>
-      <form onSubmit={submit} className="space-y-3 px-6 pb-6 pt-4">
-        {!sorted.length ? <p className="text-[13.5px] text-muted">{tr("chat.invite_teammates_in_settings_team_to_message_the")}</p> : (
+      <form onSubmit={(e) => { e.preventDefault(); void start(sel); }} className="space-y-3 px-6 pb-6 pt-4">
+        {loading ? <Skeleton className="h-12" /> : failed ? <LoadError compact onRetry={onRetry} /> : !sorted.length ? (
+          <div className="space-y-2">
+            <p className="text-[13.5px] text-muted">{tr("chat.invite_teammates_in_settings_team_to_message_the")}</p>
+            <Link to="/app/settings/team" onClick={onClose} className="inline-flex min-h-10 items-center text-sm text-brand-hover underline">{tr("chat.open_team_settings")}</Link>
+          </div>
+        ) : (
           <fieldset className="max-h-64 space-y-1 overflow-y-auto"><legend className="sr-only">{tr("nav.people")}</legend>
             {sorted.map((p) => <label key={p.id} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[13.5px] hover:bg-hover">
               <input type="checkbox" checked={sel.includes(p.id)} onChange={(e) => setSel((l) => (e.target.checked ? [...l, p.id] : l.filter((x) => x !== p.id)))} />{p.name}<span className="text-subtle">{p.email}</span></label>)}
           </fieldset>
         )}
-        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button><Button type="submit" loading={busy} disabled={!sel.length}>{tr("tours.start")}</Button></div>
+        {myId && <Button variant="secondary" type="button" disabled={busy} onClick={() => void start([myId])}>{tr("chat.message_yourself")}</Button>}
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>{tr("common.cancel")}</Button>{sorted.length > 0 && <Button type="submit" loading={busy} disabled={!sel.length}>{tr("tours.start")}</Button>}</div>
       </form>
     </Dialog>
   );

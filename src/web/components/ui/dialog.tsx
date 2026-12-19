@@ -70,8 +70,8 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
       role={open ? "dialog" : undefined}
       aria-modal={open ? "true" : undefined}
       // R41: only this dialog's own close counts; React passes a nested dialog's close (a picker sheet over a form) up
-      // the tree, which used to close the form too.
-      onClose={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      // the tree. A queued close from an effect cleanup cannot close a dialog that has already reopened.
+      onClose={(e) => { if (e.target === e.currentTarget && !e.currentTarget.open) onClose(); }}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}
       aria-labelledby={titleId}
       aria-describedby={open && description ? descriptionId : undefined}

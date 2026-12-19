@@ -139,10 +139,11 @@ test("resources: a member books but cannot add or change resources", async ({ br
 test("time poll: guests answer without an account, the host picks the winner and a meeting is made", async ({ page, browser }) => {
   test.setTimeout(120_000);
   await demo(page);
-  const a = nextWeekday(10, 2), b = nextWeekday(14, 2), c = nextWeekday(10, 3);
+  const a = nextWeekday(10, 2), b = nextWeekday(14, 2), c = nextWeekday(16, 2);
   const r = await page.request.post("/api/booking/polls", { data: { title: "Planning lunch", durationMin: 60, timezone: tz, options: [a, b, c].map((d) => d.toISOString()) } });
   expect(r.status(), await r.text()).toBe(201);
   const poll = (await r.json()).poll as { id: string; token?: string; url?: string; options: { id: string }[] };
+  expect(poll.options).toHaveLength(3);
   const url = poll.url ?? `/book/poll/${poll.token}`;
   // A guest answers on a phone, logged out.
   const guest = await anon(browser, 390);
@@ -169,12 +170,34 @@ test("time poll: guests answer without an account, the host picks the winner and
   // The host sees the answer and picks the best time.
   await page.goto("/app/scheduling?tab=polls");
   await expect(page.getByTestId("polls-tab")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: /Planning lunch.*3 times.*1 answer/ })).toBeVisible();
   await page.getByText("Planning lunch").first().click();
   const detail = page.getByTestId("poll-detail");
   await expect(detail).toContainText("Kim Guest", { timeout: 15_000 });
   await detail.getByRole("button", { name: "Pick" }).first().click();
   await page.getByRole("button", { name: /^Pick this time/ }).click();
   await expect(detail.getByRole("button", { name: "Pick" })).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("publishes an existing draft from the UI and exposes its public page", async ({ page }) => {
+  await demo(page);
+  const start = nextWeekday(18, 3), end = nextWeekday(20, 3);
+  const created = await page.request.post("/api/booking/events", { data: {
+    title: "Draft to publish", startsAt: start.toISOString(), endsAt: end.toISOString(), timezone: tz, status: "draft",
+  } });
+  expect(created.status()).toBe(201);
+  const { event } = await created.json();
+  const publicApi = `/api/pub/booking/events/${event.slug}`;
+  expect((await page.request.get(publicApi)).status()).toBe(404);
+  await page.goto("/app/booking?tab=events");
+  await expect(page).toHaveURL(/\/app\/scheduling\?tab=events/);
+  await page.getByRole("button", { name: /Draft to publish/ }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const update = page.waitForResponse((r) => r.url().endsWith(`/api/booking/events/${event.id}`) && r.request().method() === "PATCH");
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  expect((await (await update).json()).event.status).toBe("published");
+  await expect(page.getByRole("link", { name: "Open the event page" })).toBeVisible();
+  expect((await page.request.get(publicApi)).status()).toBe(200);
 });
 
 test("free event: RSVP logged out gets a QR ticket, a full event offers the waitlist, the door checks people in", async ({ page, browser }) => {
@@ -300,4 +323,123 @@ test("shots: resources, polls, events and the public pages at 1280 and 390, ligh
   await page.waitForTimeout(800);
   await run("forest");
   void browser;
+});
+
+test("booking lifecycle: guests see pause, can book after resume, and lose the old page after confirmed removal", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await demo(page);
+  const slug = `page-qa-${Math.random().toString(36).slice(2, 9)}`;
+  const made = await page.request.put("/api/scheduling/page", { data: { slug, title: "Booking lifecycle", timezone: tz, minNoticeMin: 0 } });
+  expect(made.status(), await made.text()).toBe(200);
+  await page.goto("/app/scheduling");
+  const guest = await anon(browser);
+  await page.getByRole("button", { name: "Pause bookings", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Resume bookings", exact: true })).toBeVisible();
+  await guest.goto(`/book/${slug}`);
+  await expect(guest.getByText("Bookings are paused", { exact: true })).toBeVisible();
+  await expect(guest.getByText("Pick a day", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Resume bookings", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Pause bookings", exact: true })).toBeVisible();
+  await guest.getByRole("button", { name: "Check again" }).click();
+  await expect(guest.getByText("Pick a day", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Remove booking page", exact: true }).click();
+  const confirmation = page.getByRole("alertdialog").or(page.getByRole("dialog", { name: "Remove this booking page?" }));
+  await expect(confirmation).toContainText("Existing bookings, meetings and guest cancellation links will stay.");
+  await confirmation.getByRole("button", { name: "Remove page", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Create booking page" })).toBeVisible();
+  await guest.reload();
+  await expect(guest.getByText("This booking page isn't available", { exact: true })).toBeVisible();
+  await guest.context().close();
+});
+
+test("poll lifecycle: an unanswered option can change; after voting, only poll copy is editable", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await demo(page);
+  const first = nextWeekday(10, 2);
+  const second = nextWeekday(14, 2);
+  const made = await page.request.post("/api/booking/polls", { data: { title: "Poll for editing", timezone: tz, options: [first, second].map((d) => d.toISOString()) } });
+  expect(made.status(), await made.text()).toBe(201);
+  const poll = (await made.json()).poll;
+  await page.goto("/app/scheduling?tab=polls");
+  await page.getByRole("button", { name: /Poll for editing.*2 times/ }).click();
+  await page.getByRole("button", { name: "Edit poll", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit time poll" });
+  await editor.getByLabel("Description (optional)").fill("Please bring notes");
+  await editor.getByRole("button", { name: "Remove time 2" }).click();
+  await editor.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("button", { name: /Poll for editing.*1 time/ })).toBeVisible();
+  const guest = await anon(browser);
+  await guest.goto(new URL(poll.url).pathname);
+  await expect(guest.getByTestId("poll-option")).toHaveCount(1);
+  await guest.getByLabel("Your name").fill("Poll lifecycle guest");
+  await guest.getByRole("radiogroup").first().getByRole("radio").first().click();
+  await guest.getByRole("button", { name: "Send answers" }).click();
+  await expect(guest.getByText(/thank|saved|answers are in/i).first()).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: /Poll for editing.*1 time.*1 answer/ }).click();
+  await page.getByRole("button", { name: "Edit poll", exact: true }).click();
+  await expect(editor.getByText(/the times and meeting details are locked/)).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Add a time" })).toHaveCount(0);
+  await editor.getByLabel("Title").fill("Edited title");
+  await editor.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByTestId("poll-detail")).toContainText("Poll lifecycle guest");
+  await guest.reload();
+  await expect(guest.getByRole("heading", { name: "Edited title" })).toBeVisible();
+  await guest.context().close();
+});
+
+test("booking setup adds a public place and optional questions before creating the page", async ({ page, browser }) => {
+  test.skip(!!process.env.E2E_BASE_URL, "Local test data only");
+  await demo(page);
+  await page.goto("/app/meetings");
+  await page.locator(".ds-page-header").getByRole("link", { name: "Booking page", exact: true }).click();
+  const booking = page.getByRole("tabpanel");
+  await expect(booking.getByLabel("Meeting place address")).toBeVisible();
+  await booking.getByLabel("Link", { exact: true }).fill(`qa-questions-${Date.now()}`);
+  await booking.getByLabel("Title", { exact: true }).fill("QA booking questions");
+  await booking.getByLabel("Time zone").selectOption({ label: "America/New York" });
+  await expect(booking.getByLabel("Time zone")).toHaveValue("America/New_York");
+  await booking.getByLabel("Notice").selectOption("0");
+  await booking.getByLabel("Meeting place address").fill("1 Example Street, Sydney");
+  await booking.getByRole("button", { name: "Add question" }).click();
+  await booking.getByLabel("Question 1", { exact: true }).fill("What should we cover?");
+  await booking.getByRole("button", { name: "Create booking page" }).click();
+  await expect(booking.getByTestId("address-text")).toHaveText("1 Example Street, Sydney");
+  const href = await booking.getByTestId("booking-link").getAttribute("href");
+  const guest = await anon(browser);
+  await guest.goto(new URL(href!).pathname);
+  await expect(guest.getByTestId("book-location")).toContainText("1 Example Street, Sydney");
+  const time = guest.getByRole("button", { name: /^\d{1,2}:\d\d(?:\s[AP]M)?$/i }).first();
+  await time.click();
+  await guest.getByLabel("Name", { exact: true }).fill("QA booking guest");
+  await guest.getByLabel("Email", { exact: true }).fill("qa-booking@example.test");
+  await guest.getByLabel("What should we cover?").fill("A synthetic guest answer");
+  await guest.getByRole("button", { name: "Confirm booking" }).click();
+  await expect(guest.getByRole("heading", { name: "You're booked" })).toBeVisible();
+  await page.reload();
+  await page.getByText("Guest answers (1)").click();
+  await expect(page.getByText("A synthetic guest answer")).toBeVisible();
+  await guest.context().close();
+});
+
+test("event cancellation and resource archive explain their consequences before confirming", async ({ page }) => {
+  test.skip(!!process.env.E2E_BASE_URL, "Local test data only");
+  await demo(page);
+  const r = await page.request.post("/api/booking/events", { data: {
+    title: "QA cancellation confirmation", startsAt: nextWeekday(17, 4).toISOString(),
+    endsAt: nextWeekday(19, 4).toISOString(), timezone: tz, capacity: 4, status: "published",
+  } });
+  expect(r.ok(), await r.text()).toBe(true);
+  await page.goto("/app/scheduling?tab=events");
+  await page.getByRole("button", { name: /QA cancellation confirmation/ }).click();
+  await page.getByRole("button", { name: "Cancel event", exact: true }).click();
+  const cancel = page.getByRole("dialog", { name: "Cancel this event?" });
+  await expect(cancel).toContainText("Everyone going or waiting gets an email");
+  await cancel.getByRole("button", { name: "Cancel", exact: true }).click();
+  const room = await page.request.post("/api/booking/resources", { data: { name: "QA archive room", kind: "room", timezone: tz, days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] } });
+  expect(room.ok(), await room.text()).toBe(true);
+  await page.goto("/app/scheduling?tab=resources");
+  await page.getByRole("button", { name: "Edit QA archive room" }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Archive QA archive room?" })).toContainText("Bookings already made stay as they are");
 });

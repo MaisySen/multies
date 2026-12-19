@@ -22,6 +22,7 @@ import {
 import { isRobotSender } from "@/shared/mail-splits";
 import { assertOpen, callerWho, canOpen, personalInfo, personalOwnerState, personalOwnership, whoCanOpen, type Need } from "../mail-access-priv1a";
 import { NOT_FORWARDED_TO_AGENT, withheldRow } from "../agents/platform-mail";
+import { PENDING_FROM } from "./pending-from";
 
 export interface RuleActor { orgId: string; userId: string; role?: AuthContext["role"]; agentId?: string | null; scope?: string; email?: string; name?: string }
 const DAY = 86_400_000;
@@ -413,7 +414,11 @@ export async function runOnRecent(deps: Deps, a: RuleActor, scope: string[] | nu
 /** Labels on threads in the person's mailboxes, with how many threads carry each. */
 export async function listLabels(deps: Deps, orgId: string, scope: string[] | null) {
   const rows = await deps.db.select({ label: mailThreadLabels.label, n: sql<number>`count(*)` }).from(mailThreadLabels)
-    .where(and(eq(mailThreadLabels.orgId, orgId), scope ? inIds(mailThreadLabels.mailboxId, scope) : undefined))
+    .where(and(eq(mailThreadLabels.orgId, orgId), scope ? inIds(mailThreadLabels.mailboxId, scope) : undefined,
+      // A label counts once for each thread with at least one visible, non-trash message in this mailbox copy.
+      // Retain the label on the trashed message's thread so restoring that message restores its label too.
+      sql`exists (select 1 from messages m where m.org_id = ${mailThreadLabels.orgId} and m.mailbox_id = ${mailThreadLabels.mailboxId}
+        and m.thread_id = ${mailThreadLabels.threadId} and m.folder <> 'trash' and m.from_address <> ${PENDING_FROM})`))
     .groupBy(mailThreadLabels.label).orderBy(asc(mailThreadLabels.label)).limit(200);
   return rows.map((r) => ({ label: r.label, threads: Number(r.n) }));
 }

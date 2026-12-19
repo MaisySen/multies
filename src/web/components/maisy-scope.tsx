@@ -6,7 +6,7 @@ const modes = [
   {
     id: "workspace",
     label: "Workspace",
-    help: "Use accessible records and review suggested actions.",
+    help: "Use an AI model with accessible workspace records. Suggested changes require your review.",
   },
   {
     id: "local",

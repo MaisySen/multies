@@ -133,31 +133,32 @@ export async function createMeetingRoom(
   const title = input.title.trim().slice(0, 120);
   if (!title) throw badRequest("Give this room a name.");
   const unit = await assertUnitIfSet(deps, actor.orgId, input.unitId);
-  const slug = cleanRoomSlug(input.slug?.trim() || title);
-  const existing = await deps.db
-    .select({ id: meetingRooms.id })
-    .from(meetingRooms)
-    .where(and(eq(meetingRooms.orgId, actor.orgId), eq(meetingRooms.slug, slug)))
-    .get();
-  if (existing) throw conflict(`A room with slug "${slug}" already exists.`);
+  const customSlug = input.slug?.trim();
+  const base = cleanRoomSlug(customSlug || title);
   const id = newId("mtr");
   const now = deps.now().getTime();
   const roomName = `rm-${actor.orgId.slice(-8)}-${id}`;
-  await deps.db.insert(meetingRooms).values({
-    id,
-    orgId: actor.orgId,
-    unitId: unit?.id ?? null,
-    slug,
-    title,
-    description: (input.description ?? "").trim().slice(0, 500),
-    roomName,
-    guestLobby: input.guestLobby ?? true,
-    active: true,
-    createdBy: actor.userId || null,
-    createdAt: now,
-    updatedAt: now,
-  });
-  return getMeetingRoom(deps, actor.orgId, id);
+  // Keep an explicitly requested link or reject it. For automatic links, use the title
+  // when available and then a stable suffix; the unique index arbitrates concurrent creates.
+  const fallback = `${base.slice(0, 43).replace(/-+$/, "")}-${id.slice(4)}`;
+  for (const slug of customSlug ? [base] : [base, fallback]) {
+    const inserted = await deps.db.insert(meetingRooms).values({
+      id,
+      orgId: actor.orgId,
+      unitId: unit?.id ?? null,
+      slug,
+      title,
+      description: (input.description ?? "").trim().slice(0, 500),
+      roomName,
+      guestLobby: input.guestLobby ?? true,
+      active: true,
+      createdBy: actor.userId || null,
+      createdAt: now,
+      updatedAt: now,
+    }).onConflictDoNothing({ target: [meetingRooms.orgId, meetingRooms.slug] }).returning({ id: meetingRooms.id });
+    if (inserted.length) return getMeetingRoom(deps, actor.orgId, id);
+  }
+  throw conflict(customSlug ? `A room with slug "${base}" already exists.` : "Couldn't choose a unique room link. Try again.");
 }
 
 export async function updateMeetingRoom(

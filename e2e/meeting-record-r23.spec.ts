@@ -5,7 +5,7 @@ import { SHOTS_ROOT } from "./support/shots";
 /**
  * Round 23 (R23.2) end to end: recording a call and its transcript on the workspace's own AI key.
  * Headless Chromium has no LiveKit room here (no keys locally), so this drives the parts that need no
- * media: the setup prompt without a key (it links to Settings > AI), then, with a key, chunks uploaded
+ * media: the setup prompt without a key (it links to Settings > General > AI), then, with a key, chunks uploaded
  * through the same route the room's recorder uses, the transcript and summary on the meeting page,
  * and the summary posted once in the call's channel. The AI providers are answered by the local
  * stand in (AI_FAKE=1 on the localhost E2E server only).
@@ -49,11 +49,11 @@ async function record(chunks: number, durationSec: number) {
   return (await stop.json()) as { recording: { status: string; summary: string }; posted: { type: string } | null };
 }
 
-test("without a key, the meeting page shows the setup prompt and it opens Settings > AI", async () => {
+test("without a key, the meeting page shows the setup prompt and it opens Settings > General > AI", async () => {
   await page.goto(`/app/meetings/${meetingId}`);
   const section = page.getByTestId("recording-section");
   await expect(section).toBeVisible();
-  await expect(section.getByTestId("record-setup")).toContainText("Recording and transcripts need an AI key that can turn speech into text. Add one in Settings > AI."); // POL1: no provider names on the page
+  await expect(section.getByTestId("record-setup")).toContainText("Recording and transcripts need an AI key that can turn speech into text. Add one in Settings > General > AI."); // POL1: no provider names on the page
   const link = section.getByTestId("record-setup-link");
   await expect(link).toHaveAttribute("href", "/app/settings#ai");
   // Starting without a key is refused with the code the room's Record button opens the prompt on.

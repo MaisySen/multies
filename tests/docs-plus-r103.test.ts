@@ -25,7 +25,7 @@ time = 12</pre>
 <footer><p>Copyright Harbour 2026 and a long footer paragraph that should never be part of the clip.</p></footer></body></html>`;
 
 const dohAnswer = (ips: string[]) => new Response(JSON.stringify({ Status: 0, Answer: ips.map((data) => ({ type: data.includes(":") ? 28 : 1, data })) }), { headers: { "content-type": "application/dns-json" } });
-const DNS: Record<string, string[]> = { "harbour.example.org": ["93.184.216.34"], "rebind.example.org": ["10.0.0.5"], "v6.example.org": ["fd00::1"], "plain.example.org": ["93.184.216.35"], "big.example.org": ["93.184.216.36"], "hop.example.org": ["93.184.216.37"] };
+const DNS: Record<string, string[]> = { "harbour.example.org": ["93.184.216.34"], "rebind.example.org": ["10.0.0.5"], "v6.example.org": ["fd00::1"], "plain.example.org": ["93.184.216.35"], "big.example.org": ["93.184.216.36"], "hop.example.org": ["93.184.216.37"], "multies.si": ["93.184.216.38"] };
 const calls: string[] = [];
 const fakeFetch = (async (input: RequestInfo | URL) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -37,6 +37,7 @@ const fakeFetch = (async (input: RequestInfo | URL) => {
     const ips = (DNS[name] ?? []).filter((ip) => (type === "AAAA") === ip.includes(":"));
     return dohAnswer(ips);
   }
+  if (u.hostname === "multies.si") return new Response("Connection timed out", { status: 522 });
   if (u.hostname === "harbour.example.org") return new Response(ARTICLE, { headers: { "content-type": "text/html; charset=utf-8" } });
   if (u.hostname === "plain.example.org") return new Response("Hello world.\n\nThis is a plain text page with enough words to be saved as a clip, and more words here to pass the bar.", { headers: { "content-type": "text/plain" } });
   if (u.hostname === "big.example.org") return new Response("x".repeat(3_000_000), { headers: { "content-type": "text/html" } });
@@ -160,7 +161,7 @@ async function addMember(role: "member" | "admin") {
 
 describe("link library and clipper (API)", () => {
   beforeAll(async () => {
-    ctx = await makeTestApp({ DOCS_PLUS_R103: "on", TRUST_PROXY: "true" }, { fetch: fakeFetch });
+    ctx = await makeTestApp({ DOCS_PLUS_R103: "on", TRUST_PROXY: "true", POLISH_POL1: "on" }, { fetch: fakeFetch });
     owner = new Client(ctx.app);
     await owner.signup("olive@harbour.test", "Olive Owner", "Harbour Coffee");
     ownerId = (await owner.get("/api/account/me")).body.user.id;
@@ -201,6 +202,32 @@ describe("link library and clipper (API)", () => {
     expect((await admin.del(`/api/docs-plus/links/${ownerLink.id}`)).status).toBe(200);
     expect((await member.del(`/api/docs-plus/links/${priv.body.link.id}`)).status).toBe(200);
     expect((await member.get("/api/docs-plus/links")).body.links).toHaveLength(1);
+  });
+
+  it("keeps the original link when its clipped doc goes to Trash and offers the doc again after restore", async () => {
+    const url = "https://harbour.example.org/trash-roundtrip";
+    const { doc, link } = (await owner.post("/api/docs-plus/clip", { url })).body;
+    const listLink = async () => (await owner.get("/api/docs-plus/links?clipped=1")).body.links.find((l: { id: string }) => l.id === link.id);
+    expect(await listLink()).toMatchObject({ url, docId: doc.id, docUnavailable: false });
+    expect((await owner.del(`/api/docs/${doc.id}`)).status).toBe(200);
+    expect(await listLink()).toMatchObject({ url, docId: null, docUnavailable: true });
+    expect((await owner.get(`/api/docs/${doc.id}`)).status).toBe(404);
+    expect((await owner.patch(`/api/docs-plus/links/${link.id}`, { tags: ["later"] })).body.link).toMatchObject({ url, docId: null, docUnavailable: true });
+    expect((await owner.post(`/api/docs/${doc.id}/restore`, {})).status).toBe(200);
+    expect(await listLink()).toMatchObject({ url, docId: doc.id, docUnavailable: false });
+  });
+
+  it("does not turn a same-site 522 into a blank doc; the bookmark can still be saved", async () => {
+    const url = "https://multies.si/fixture-522";
+    const r = await owner.post("/api/docs-plus/clip", { url, tags: ["retry"] });
+    expect(r.status).toBe(422);
+    expect(r.body.error).toMatchObject({ code: "http_error", message: expect.stringContaining("522") });
+    expect((await owner.get("/api/docs-plus/links?q=fixture-522")).body.links).toEqual([]);
+    const fetchCount = calls.length;
+    const bookmark = await owner.post("/api/docs-plus/links", { url, tags: ["retry"], skipPreview: true });
+    expect(bookmark.status).toBe(201);
+    expect(calls).toHaveLength(fetchCount);
+    expect(bookmark.body.link).toMatchObject({ url, docId: null, docUnavailable: false, tags: ["retry"] });
   });
 
   it("clips a public page into Web clips and refuses private ones", async () => {

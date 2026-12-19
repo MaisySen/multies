@@ -6,13 +6,14 @@ import { useQuery } from "@tanstack/react-query";
 import { BrandTile } from "@/web/components/ui/brand-icons";
 import { IconAgent, IconArrowLeft, IconAttachment, IconInbox, IconReply, IconSettings, IconUser } from "@/web/components/ui/icon";
 import { Button, ButtonLink } from "@/web/components/ui/button";
+import { MailScopeNav } from "./mail/mail-scope-nav";
 import { Compose, type ComposeDraft } from "./mail/compose";
 import { useReopenedDrafts } from "@/web/lib/undo-send";
 import { replyDraftFor } from "./inbox-reply";
 import { forgetOpenReply, openReplyDraft } from "@/web/lib/draft-autosave"; // R67 (MB-244)
 import { api } from "@/web/lib/api";
 import { qk, useMailboxes } from "@/web/lib/queries";
-import type { MailboxOverview } from "@/web/lib/types";
+import type { MailboxOverview, Message } from "@/web/lib/types";
 import { canReplyIn } from "@/web/lib/mail-level-priv1b"; // PRIV1b (P66)
 import { Badge, Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
 import { LoadError, LoadFailure } from "@/web/components/load-error-t1g";
@@ -43,7 +44,7 @@ interface ThreadMessage {
 }
 interface Thread { id: string; mailboxId: string; subject: string; messages: ThreadMessage[]; pendingApprovals: Approval[] }
 
-/** The shared inbox: every thread across the mailboxes you can open, agents' work labelled. */
+/** Team mailbox threads, with agent work labelled. */
 export function TeamInboxPage() {
   const [params, setParams] = useSearchParams();
   const selected = params.get("thread");
@@ -59,7 +60,7 @@ export function TeamInboxPage() {
   const tv = useTicketView();
   const tlist = useTickets(ticketsMode, tv.query);
   const openTicket = (t: Ticket) => setParams(t.kind === "mail" ? { thread: t.refId } : t.kind === "chat" ? { conv: t.refId } : { ticket: t.id }, { replace: false });
-  const threads = useQuery({ queryKey: ["team-inbox", "list", iv.query], queryFn: () => api.get<{ data: ThreadSummary[] }>(`/agents/threads${iv.query}`), refetchInterval: 20_000 });
+  const threads = useQuery({ queryKey: ["team-inbox", "list", iv.query], queryFn: () => api.get<{ data: ThreadSummary[] }>(`/agents/threads${iv.query}&shared=1`), refetchInterval: 20_000 });
   const noteCounts = useNoteCounts(threads.data?.data.map((t) => t.id) ?? []);
   const mailboxes = useMailboxes();
   const agents = useAgents();
@@ -83,10 +84,7 @@ export function TeamInboxPage() {
         title="Shared mail"
         actions={(
           <div className="flex flex-wrap items-center gap-2">
-            <div role="tablist" aria-label="Mail view" className="inline-flex rounded-lg bg-fill p-0.5" data-testid="mail-scope-tabs">
-              <Link to="/app/mail" role="tab" aria-selected={false} className="inline-flex items-center justify-center rounded-md px-3 py-1 text-[12.5px] font-medium text-muted hover:text-fg max-sm:min-h-11">Personal</Link>
-              <span role="tab" aria-selected className="inline-flex items-center justify-center rounded-md bg-surface px-3 py-1 text-[12.5px] font-medium text-fg shadow-card max-sm:min-h-11">Shared</span>
-            </div>
+            <MailScopeNav current="shared" />
             {chatOn && (
               <ButtonLink to="/app/chat?tab=customers" variant="outline" size="sm" data-testid="shared-customer-chats-link">
                 <BrandTile brand="whatsapp" size="xs" rounded="full" />
@@ -157,7 +155,7 @@ export function TeamInboxPage() {
 }
 
 function ThreadView({ id, onBack, canReply, own, onReply, helpdesk }: { id: string; onBack: () => void; canReply: (mailboxId: string) => boolean; own: string[]; onReply: (d: ComposeDraft) => void; helpdesk?: boolean }) {
-  const thread = useQuery({ queryKey: ["team-inbox", id], queryFn: () => api.get<Thread>(`/agents/threads/${id}`) });
+  const thread = useQuery({ queryKey: ["team-inbox", id], queryFn: () => api.get<Thread>(`/agents/threads/${id}?shared=1`) });
   // R67 (MB-244): a reply that was open here when the page reloaded opens again, with its saved draft.
   const resumed = useRef<string | null>(null);
   const data = thread.data;
@@ -167,9 +165,9 @@ function ThreadView({ id, onBack, canReply, own, onReply, helpdesk }: { id: stri
     if (!draftId || resumed.current === draftId) return;
     resumed.current = draftId;
     const base = replyDraftFor(data, own, false);
-    api.get<{ message: { id: string; folder: string; threadId: string; mailboxId: string; to: { address: string }[]; cc: { address: string }[]; subject: string; text: string } }>(`/mail/messages/${draftId}`).then(({ message: dm }) => {
+    api.get<{ message: Message }>(`/mail/messages/${draftId}`).then(({ message: dm }) => {
       if (dm.folder !== "drafts" || dm.threadId !== data.id) { forgetOpenReply(data.id); return; }
-      onReply({ ...base, mailboxId: dm.mailboxId, to: dm.to.map((a) => a.address).join(", "), cc: dm.cc.map((a) => a.address).join(", "), subject: dm.subject, text: dm.text, draftId: dm.id, resumed: true });
+      onReply({ ...base, mailboxId: dm.mailboxId, to: dm.to.map((a) => a.address).join(", "), cc: dm.cc.map((a) => a.address).join(", "), bcc: dm.bcc.map((a) => a.address).join(", "), subject: dm.subject, text: dm.text, html: dm.html ?? undefined, inReplyToId: dm.inReplyToId ?? base.inReplyToId, draftId: dm.id, resumed: true });
     }, () => forgetOpenReply(data.id));
   }, [data, canReply, own, onReply]);
   if (thread.isPending) {

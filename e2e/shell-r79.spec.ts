@@ -10,6 +10,37 @@ test.beforeEach(async ({ page }) => {
   await expect(page).toHaveURL(/\/app/, { timeout: 20_000 });
 });
 
+test("notification bell and Alt+T open Notifications", async ({ page }) => {
+  const bell = page.getByTestId("topbar-notifications");
+  await expect(bell).toBeVisible();
+  await expect(bell).toHaveAttribute("aria-keyshortcuts", "Alt+T");
+  await bell.click();
+  await expect(page).toHaveURL(/\/app\/notifications$/);
+  await page.goto("/app/my-work");
+  await page.locator("main#main").focus();
+  await page.keyboard.press("Alt+t");
+  await expect(page).toHaveURL(/\/app\/notifications$/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app/my-work");
+  await expect(bell).toBeVisible();
+  await bell.click();
+  await expect(page).toHaveURL(/\/app\/notifications$/);
+});
+
+test("account menu opens Multies support on desktop and mobile", async ({ page }) => {
+  const dialog = page.getByRole("dialog", { name: "Multies help & support" });
+  await page.getByTestId("sidebar-account").first().click();
+  await page.getByTestId("menu-multies-support").click();
+  await expect(dialog.getByRole("link", { name: "Contact Multies support" })).toHaveAttribute("href", "/contact");
+  await expect(dialog.getByRole("link", { name: "Check service status" })).toHaveAttribute("href", "/status");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId("topbar-account").click();
+  await page.getByTestId("menu-multies-support").click();
+  await expect(dialog.getByRole("link", { name: "Email support" })).toHaveAttribute("href", /^mailto:/);
+});
+
 test("rail, sidebar fold with the shortcut and stays folded after a reload", async ({ page }) => {
   await expect(page.getByTestId("icon-rail")).toBeVisible();
   await expect(page.getByTestId("context-sidebar")).toBeVisible();

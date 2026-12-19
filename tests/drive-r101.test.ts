@@ -4,7 +4,7 @@ import { makeTestApp, Client } from "./helpers";
 import { driveItems } from "@/server/db/schema";
 import { purgeExpired } from "@/server/services/suite/drive-r101";
 import { DRIVE_CHUNK, cleanName, cleanTags, inlineSafe, parseRange, previewKind, uniqueName } from "@/shared/drive";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 /** R101 Files plus: the drive (spaces, folders, versions, stars, trash, shares, zip manifest) and the brand library. Made up fixtures only. */
 let ctx: Awaited<ReturnType<typeof makeTestApp>>;
@@ -89,6 +89,33 @@ describe("R101 drive", () => {
     await setup({});
     expect((await owner.get("/api/drive/list?view=team")).status).toBe(404);
     expect((await owner.get("/api/config")).body.filesPlus).toBeFalsy();
+  });
+
+  it("acknowledges a durable upload and new version if document indexing cannot queue", async () => {
+    await setup({ FILES_PLUS_R101: "on", DOC_INBOX_R102: "on" });
+    await ctx.db.run(sql.raw("create trigger qa_doc_inbox_error before insert on doc_inbox begin select raise(abort, 'QA queue down'); end"));
+    const uploaded = await upload(owner, "indexed.pdf", "original");
+    expect(uploaded.status).toBe(200);
+    const id = uploaded.body.item.id;
+    expect(text((await content(owner, id)).bytes)).toBe("original");
+    expect((await newVersion(owner, id, "updated")).status).toBe(200);
+    expect(text((await content(owner, id)).bytes)).toBe("updated");
+    expect((await list(owner, "team")).body.items).toHaveLength(1);
+  });
+
+  it("recovers only a committed upload from the uploader’s scoped receipt", async () => {
+    const receipt = crypto.randomUUID();
+    const url = `/api/drive/uploads/${receipt}`;
+    const other = await teammate("reader@acme.io");
+    await upload(owner, "receipt.txt", "older file");
+    expect((await owner.get(url)).status).toBe(404);
+    const saved = await upload(owner, "receipt.txt", "new file", { receipt });
+    expect(saved.status).toBe(200);
+    expect((await owner.get(url)).body.item).toMatchObject({ id: saved.body.item.id, name: "receipt (2).txt" });
+    expect((await other.client.get(url)).status).toBe(404);
+    expect((await owner.get("/api/drive/uploads/not-a-uuid")).status).toBe(422);
+    expect((await owner.post("/api/drive/trash", { ids: [saved.body.item.id] })).status).toBe(200);
+    expect((await owner.get(url)).status).toBe(404);
   });
 
   it("signals the flag in config and needs a session", async () => {

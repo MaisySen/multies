@@ -16,6 +16,7 @@ export type PaletteActionKind = "navigate" | "shortcuts" | "theme" | "external";
 export interface PaletteAction { id: string; label: string; icon: PaletteIcon; kind: PaletteActionKind; to?: string; keywords?: string[]; flag?: CommandFlag; toolFeature?: string[] }
 
 export const PALETTE_PAGES: PalettePage[] = [
+  { id: "p-multies-support", label: "Help and support", to: "/support", icon: IconMessageCircle, keywords: ["multies support", "help with Multies", "contact support", "troubleshooting"] },
   { id: "p-my-work", label: "My Work", to: "/app/my-work", icon: IconToday, keywords: ["today", "due", "home", "mentions"] },
   { id: "p-overview", label: "Overview", to: "/app", icon: IconDashboard, keywords: ["dashboard", "home"] },
   { id: "p-lobby", label: "Company lobby", to: "/app/lobby", icon: IconMegaphone, keywords: ["announcements", "lobby", "company", "spaces"] },
@@ -26,7 +27,7 @@ export const PALETTE_PAGES: PalettePage[] = [
   { id: "p-tasks", label: "Tasks", to: "/app/tasks", icon: IconTasks, keywords: ["board", "list", "kanban", "projects", "todo"] },
   { id: "p-triage", label: "Triage", to: "/app/triage", icon: IconTodo, keywords: ["intake", "requests"] },
   { id: "p-docs", label: "Docs", to: "/app/docs", icon: IconDocs, keywords: ["documents", "notes", "wiki", "pages"] },
-  { id: "p-help-center", label: "Help center", to: "/app/docs/help-center", icon: IconDocs, keywords: ["knowledge base", "faq", "questions", "answers", "public help", "articles"], flag: "helpCenter" }, // R122
+  { id: "p-help-center", label: "Customer help centre", to: "/app/docs/help-center", icon: IconDocs, keywords: ["knowledge base", "faq", "questions", "answers", "public help", "articles"], flag: "helpCenter" }, // R122
   { id: "p-sites", label: "Sites", to: "/app/docs/sites", icon: IconDocs, keywords: ["website", "web page", "page builder", "landing page", "publish", "comments"], flag: "sites" }, // R123
   { id: "p-blog", label: "Blog", to: "/app/docs/sites?tab=blog", icon: IconBook, keywords: ["posts", "articles", "newsletter", "subscribers", "rss"], flag: "blog" }, // R124
   { id: "p-my-learning", label: "My learning", to: "/app/docs/learning", icon: IconBook, keywords: ["courses", "training", "lessons", "certificate", "quiz"], flag: "coursesR129" }, // R129

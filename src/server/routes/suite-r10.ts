@@ -12,7 +12,7 @@ import { HttpError } from "../lib/errors";
 import { fromB64 } from "../lib/crypto";
 import {
   addMembers, channelMessages, chatPeople, createChannel, deleteMessage, editMessage, getChannel, getMessage, getThread, guestChannels, guestMessages, guestPost, guestThread,
-  joinChannel, leaveChannel, listChannels, listPins, markRead, pinMessage, messageToTask, openDm, postMessageAcked, readChatFile, readSignedChatFile, unreadSummary, updateChannel, type GuestViewer,
+  joinChannel, leaveChannel, listChannels, listPins, markRead, pinMessage, recentThreads, messageToTask, openDm, postMessageAcked, readChatFile, readSignedChatFile, unreadSummary, updateChannel, type GuestViewer,
 } from "../services/suite/chat";
 import { ackFor } from "../services/suite/chat-ack-r33";
 import { deleteTemplate, getTemplate, listTemplates, saveTemplate, useTemplate } from "../services/suite/templates";
@@ -37,6 +37,7 @@ const Health = z.enum(["on_track", "at_risk", "off_track"]).nullable().optional(
 export const GoalCreate = z.object({ name: z.string().trim().min(1).max(200), description: z.string().max(5000).optional(), ownerId: z.string().max(64).nullable().optional(), parentId: z.string().max(64).nullable().optional(), unitId: z.string().max(64).nullable().optional(), start: z.string().max(40).nullable().optional(), due: z.string().max(40).nullable().optional(), health: Health, keyResults: z.array(KrCreate).max(20).optional() });
 export const GoalPatch = GoalCreate.partial().omit({ keyResults: true }).extend({ archived: z.boolean().optional() });
 export const TemplateSave = z.object({ kind: z.enum(["project", "task", "doc"]), fromProjectId: z.string().max(64).optional(), fromTaskId: z.string().max(64).optional(), fromDocId: z.string().max(64).optional(),
+  docSnapshot: z.object({ title: z.string().max(200), content: z.record(z.string(), z.unknown()) }).optional(),
   /** From scratch: { project: { name, description?, color? }, tasks: [...] }, a task { title, notes?, subtasks?, ... } or a doc { title, text }. */
   data: z.record(z.string(), z.unknown()).optional(), name: z.string().max(120).optional(), description: z.string().max(500).optional(), category: z.string().max(40).optional() });
 export const TemplateUse = z.object({ name: z.string().max(120).optional(), projectId: z.string().max(64).optional(), startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
@@ -64,6 +65,7 @@ export function chatRoutes() {
     // A signed, short-lived file link (see signedFileUrl) needs no session.
     .get("/files/:id/download", async (c) => download(await readSignedChatFile(c.var.deps, c.req.param("id"), c.req.query("exp"), c.req.query("sig"))))
     .use("*", requireAuth)
+    .get("/threads", async (c) => c.json({ threads: await recentThreads(c.var.deps, c.var.auth) }))
     .get("/channels", async (c) => c.json({ channels: await listChannels(c.var.deps, c.var.auth, { includeArchived: c.req.query("archived") === "1" }) }))
     .post("/channels", async (c) => c.json({ channel: await createChannel(c.var.deps, c.var.auth, await parseBody(c, ChannelCreate)) }, 201))
     .post("/dms", async (c) => {

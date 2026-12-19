@@ -157,6 +157,24 @@ describe("R95 time and timesheets", () => {
     expect(stopped.seconds).toBe(300);
   });
 
+  it("keeps seconds for short timers in task, Timesheet and CSV", async () => {
+    const t = await task("Short timer");
+    const start = (await c.post("/api/time/start", { taskId: t.id })).body.entry;
+    const at = (ms: number) => new Date(Date.parse(start.startedAt) + ms).toISOString();
+    clock += 15_000;
+    const stopped = await c.post("/api/time/stop", { at: at(12_000) });
+    expect(stopped.body.entry.seconds).toBe(12);
+
+    const quick = (await c.post("/api/time/start", { taskId: t.id })).body.entry;
+    const quickStop = new Date(Date.parse(quick.startedAt) + 200).toISOString();
+    expect((await c.post("/api/time/stop", { at: quickStop })).body.entry.seconds).toBe(1);
+
+    expect((await c.get(`/api/tasks/${t.id}`)).body.time.totalSeconds).toBe(13);
+    expect((await c.get("/api/time/timesheet?from=2026-11-01&to=2026-11-08")).body.total).toBe(13);
+    const csv = (await c.get("/api/time/export.csv?from=2026-11-01&to=2026-11-08")).body as string;
+    expect(csv.split("\r\n").filter(Boolean).slice(1).map((r) => r.split(",").at(-1)).sort()).toEqual(["0.0003", "0.0033"]);
+  });
+
   it("member submits; the week locks; admin approves or returns; members can't approve", async () => {
     const m = await teammate();
     const t = await task("Build");

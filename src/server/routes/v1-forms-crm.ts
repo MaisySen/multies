@@ -32,6 +32,7 @@ import {
   resolveDedupeReview,
 } from "../services/crm/dedupe";
 import { ingestLead } from "../services/crm/intake";
+import { leadMembershipSql } from "../services/crm/lead-membership";
 import { sendOmnichannelOutreach } from "../services/crm/outreach";
 import {
   enrollContactInSequence,
@@ -656,6 +657,7 @@ export function v1FormsCrmRoutes() {
           and(
             eq(contacts.orgId, c.var.auth.orgId),
             isNull(contacts.deletedAt),
+            leadMembershipSql(c.var.auth.orgId),
             leadState ? eq(contacts.leadState, leadState) : undefined,
             leadStatus ? eq(contacts.leadStatus, leadStatus) : undefined,
           ),
@@ -771,6 +773,7 @@ export function v1FormsCrmRoutes() {
             eq(contacts.orgId, c.var.auth.orgId),
             eq(contacts.id, leadId),
             isNull(contacts.deletedAt),
+            leadMembershipSql(c.var.auth.orgId),
           ),
         )
         .get();

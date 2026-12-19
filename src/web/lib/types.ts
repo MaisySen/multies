@@ -257,6 +257,7 @@ export interface Message extends MessageListItem {
   replyTo: string | null;
   text: string;
   html: string | null;
+  inReplyToId?: string | null;
   messageIdHeader: string | null;
   authResults: AuthResults | null;
   sizeBytes: number;
@@ -303,7 +304,7 @@ export interface AuditEntry {
 
 export interface Dashboard {
   plan: Plan;
-  usage: { domains: number; mailboxes: number; aliases: number };
+  usage: { domains: number; mailboxes: number; aliases: number; pendingSeatInvites?: number };
   domains: { id: string; name: string; status: Domain["status"]; lastCheckedAt: string | null }[];
   storageBytes: number;
   sentToday: number;

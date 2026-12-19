@@ -219,7 +219,7 @@ export interface SocialPostView {
   /** R117 (composer v2, drafts and approvals, evergreen). Optional: older servers do not send them. */
   format?: "text" | "image" | "carousel" | "video" | "story" | null;
   texts?: Record<string, string> | null;
-  extras?: { firstComment?: string | null; poll?: { question: string; options: string[]; days: number } | null; linkCard?: boolean } | null;
+  extras?: { draftNetworks?: string[]; firstComment?: string | null; poll?: { question: string; options: string[]; days: number } | null; linkCard?: boolean } | null;
   images?: { mediaId: string; url: string }[];
   campaign?: string | null;
   evergreen?: boolean;

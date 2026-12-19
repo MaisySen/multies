@@ -3,11 +3,12 @@
  * time slots shown as dashed free slots (click to fill), drag a post that has not gone out to another day or slot
  * (with Undo, and a Move dialog for the keyboard), filters by account, campaign and status. Phones get a day list.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { api, errorMessage } from "@/web/lib/api";
+import { useMe } from "@/web/lib/queries";
 import { cn } from "@/web/lib/cn";
 import { Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
 import { Button } from "@/web/components/ui/button";
@@ -201,7 +202,20 @@ export function SlotsDialog({ open, onClose, accounts }: { open: boolean; onClos
 
 /* ---------------------------------------------------------------- planner */
 
-type View = "week" | "month" | "list";
+const PLANNER_VIEWS = ["week", "month", "list"] as const;
+type View = typeof PLANNER_VIEWS[number];
+const parseView = (value: string | null) => PLANNER_VIEWS.find((v) => v === value);
+function dateParam(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function parseAnchor(value: string | null) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  const date = new Date(`${value}T00:00:00`);
+  return dateParam(date) === value ? date : undefined;
+}
+function readPlanner(key: string | undefined): URLSearchParams {
+  try { return new URLSearchParams(key ? sessionStorage.getItem(key) ?? "" : ""); } catch { return new URLSearchParams(); }
+}
 
 export function PlannerV2({ canManage, accounts }: { canManage: boolean; accounts: { id: string; name: string }[] }) {
   const posts = useSocialPosts();
@@ -210,10 +224,25 @@ export function PlannerV2({ canManage, accounts }: { canManage: boolean; account
   undo.current = (v) => move.mutate(v);
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const view: View = (["week", "month", "list"] as const).find((v) => v === params.get("view")) ?? "week";
-  const setView = (v: View) => setParams((p) => { const n = new URLSearchParams(p); n.set("view", v); return n; }, { replace: true });
-  const [slotsOpen, setSlotsOpen] = useState(params.get("slots") === "1");
-  const [anchor, setAnchor] = useState(() => new Date());
+  const me = useMe().data;
+  const preferenceKey = me?.organization?.id ? `social-planner:${me.user.id}:${me.organization.id}` : undefined;
+  const saved = readPlanner(preferenceKey);
+  const view = parseView(params.get("view")) ?? parseView(saved.get("view")) ?? "week";
+  const anchor = parseAnchor(params.get("date")) ?? parseAnchor(saved.get("date")) ?? new Date();
+  const anchorParam = dateParam(anchor);
+  useEffect(() => {
+    if (!preferenceKey) return;
+    try { sessionStorage.setItem(preferenceKey, new URLSearchParams({ view, date: anchorParam }).toString()); } catch { /* URL navigation still works */ }
+  }, [preferenceKey, view, anchorParam]);
+  const patchParams = (update: (next: URLSearchParams) => void) => setParams((p) => {
+    const next = new URLSearchParams(p);
+    update(next);
+    return next;
+  }, { replace: true });
+  const setView = (v: View) => patchParams((p) => { p.set("view", v); });
+  const setAnchor = (date: Date) => patchParams((p) => { p.set("date", dateParam(date)); });
+  const openSlots = () => patchParams((p) => { p.set("slots", "1"); });
+  const slotsOpen = canManage && params.get("slots") === "1";
   const [filters, setFilters] = useState<Filters>({ account: "", campaign: "", status: "" });
   const [moving, setMoving] = useState<SocialPostView | null>(null);
   const [dropDay, setDropDay] = useState<string | null>(null);
@@ -263,7 +292,8 @@ export function PlannerV2({ canManage, accounts }: { canManage: boolean; account
 
   const label = view === "month" ? anchor.toLocaleDateString(undefined, { month: "long", year: "numeric" })
     : `${ws.toLocaleDateString(undefined, { day: "numeric", month: "short" })} to ${addDays(ws, 6).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
-  const step = (n: number) => setAnchor((a) => (view === "month" ? new Date(a.getFullYear(), a.getMonth() + n, 1) : addDays(a, 7 * n)));
+  const step = (n: number) => setAnchor(view === "month" ? new Date(anchor.getFullYear(), anchor.getMonth() + n, 1) : addDays(anchor, 7 * n));
+  const inlineSlots = canManage && view !== "list" && !posts.isPending && !posts.isError && slots.isSuccess && !rules.length;
   const tab = "inline-flex min-h-9 items-center rounded-md px-3 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 max-sm:min-h-11";
 
   const dayCell = (d: Date, compact: boolean, stacked = false) => {
@@ -297,7 +327,7 @@ export function PlannerV2({ canManage, accounts }: { canManage: boolean; account
     <div data-testid="planner-v2">
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="inline-flex gap-1 rounded-lg bg-fill p-1" role="group" aria-label="View" data-testid="planner-views">
-          {(["week", "month", "list"] as const).map((v) => (
+          {PLANNER_VIEWS.map((v) => (
             <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={cn(tab, view === v ? "bg-surface text-fg shadow-card" : "text-muted hover:text-fg")} data-testid={`view-${v}`}>
               {v === "week" ? "Week" : v === "month" ? "Month" : "List"}
             </button>
@@ -323,7 +353,7 @@ export function PlannerV2({ canManage, accounts }: { canManage: boolean; account
           <div className="w-40"><Select aria-label="Status" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} className="h-9 w-auto max-w-[12rem] text-sm">
             <option value="">Every status</option><option value="scheduled">Scheduled</option><option value="drafts">Drafts and waiting</option><option value="sent">Sent</option><option value="failed">Failed</option>
           </Select></div>
-          {canManage && <Button variant="outline" size="sm" onClick={() => setSlotsOpen(true)} data-testid="open-slots"><IconClock className="h-4 w-4" aria-hidden />Time slots</Button>}
+          {canManage && !inlineSlots && <Button variant="outline" size="sm" onClick={openSlots} data-testid="open-slots"><IconClock className="h-4 w-4" aria-hidden />Time slots</Button>}
         </div>
       </div>
 
@@ -341,8 +371,8 @@ export function PlannerV2({ canManage, accounts }: { canManage: boolean; account
               <EmptyState icon={<IconCalendarDays />} title="No posts match" body="No posts match the filters you picked. Clear them to see your schedule again." action={<Button variant="outline" onClick={clearFilters}>Clear filters</Button>} />
             </Card>
           )}
-          {!rules.length && canManage && view !== "list" && (
-            <p className="mb-3 rounded-lg bg-fill px-3 py-2.5 text-[13px] text-muted" data-testid="no-slots">Add weekly time slots and free ones show here as dashed boxes. <button type="button" className="font-medium text-fg underline underline-offset-2 max-sm:-my-3 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" onClick={() => setSlotsOpen(true)} data-testid="no-slots-set">Set time slots</button></p>
+          {inlineSlots && (
+            <p className="mb-3 rounded-lg bg-fill px-3 py-2.5 text-[13px] text-muted" data-testid="no-slots">Add weekly time slots and free ones show here as dashed boxes. <button type="button" className="font-medium text-fg underline underline-offset-2 max-sm:-my-3 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" onClick={openSlots} data-testid="no-slots-set">Set time slots</button></p>
           )}
           {view === "week" && (<>
             <div className="hidden gap-2 lg:grid lg:grid-cols-7" data-testid="planner-grid">
@@ -410,7 +440,7 @@ export function PlannerV2({ canManage, accounts }: { canManage: boolean; account
           })()}
         </>)}
       <MoveDialog post={moving} rules={rules} posts={all} onClose={() => setMoving(null)} onMove={(iso) => { if (moving) move.mutate({ id: moving.id, runAt: iso, from: moving.runAt }); setMoving(null); }} />
-      <SlotsDialog open={slotsOpen} onClose={() => { setSlotsOpen(false); if (params.get("slots")) setParams((p) => { const n = new URLSearchParams(p); n.delete("slots"); return n; }, { replace: true }); }} accounts={accounts} />
+      <SlotsDialog open={slotsOpen} onClose={() => patchParams((p) => { p.delete("slots"); })} accounts={accounts} />
     </div>
   );
 }

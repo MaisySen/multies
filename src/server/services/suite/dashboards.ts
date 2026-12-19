@@ -208,7 +208,7 @@ export async function createDashboard(deps: Deps, actor: SuiteActor, input: { na
   const now = deps.now();
   const id = opts.id ?? sortableId("dsh", now.getTime());
   // A dashboard made by an agent key (no person behind it) is shared, or nobody could open it.
-  const shared = input.shared ?? !!starter;
+  const shared = input.shared ?? false;
   await deps.db.insert(dashboards).values({
     id, orgId: actor.orgId, name, ownerUserId: personOf(actor) || null, shared: shared || !personOf(actor),
     layout: JSON.stringify({ widgets }), ...createdBy(actor), createdAt: now, updatedAt: now, version: 1,
@@ -323,7 +323,7 @@ export function taskConds(c: Ctx, w: Widget): SQL[] {
   }
   if (f.label) conds.push(containsText(tasks.labels, JSON.stringify(f.label).slice(1, -1)));
   if (f.q) conds.push(containsAny([tasks.title, tasks.notes], f.q));
-  if (f.due === "overdue") conds.push(sql`${tasks.dueAt} < ${c.todayStart}`, ne(tasks.status, "done"));
+  if (f.due === "overdue") conds.push(sql`${tasks.dueAt} < ${c.now}`, ne(tasks.status, "done"));
   else if (f.due === "week") conds.push(sql`${tasks.dueAt} >= ${c.weekStart} and ${tasks.dueAt} < ${c.weekEnd}`);
   else if (f.due === "none") conds.push(isNull(tasks.dueAt));
   return conds.filter(Boolean) as SQL[];
@@ -404,8 +404,8 @@ async function due(c: Ctx, w: Widget) {
   const where = and(...conds);
   const [agg, rows] = await Promise.all([
     c.deps.db.select({
-      overdue: sql<number>`sum(case when ${tasks.dueAt} < ${c.todayStart} then 1 else 0 end)`,
-      week: sql<number>`sum(case when ${tasks.dueAt} >= ${c.todayStart} then 1 else 0 end)`,
+      overdue: sql<number>`sum(case when ${tasks.dueAt} < ${c.now} then 1 else 0 end)`,
+      week: sql<number>`sum(case when ${tasks.dueAt} >= ${c.now} then 1 else 0 end)`,
     }).from(tasks).where(where).get(),
     c.deps.db.select({ id: tasks.id, number: tasks.number, title: tasks.title, projectId: tasks.projectId, dueAt: tasks.dueAt, type: tasks.assigneeType, aid: tasks.assigneeId, priority: tasks.priority })
       .from(tasks).where(where).orderBy(asc(tasks.dueAt), asc(tasks.id)).limit(LIST_CAP),
@@ -415,7 +415,7 @@ async function due(c: Ctx, w: Widget) {
     overdue: Number(agg?.overdue ?? 0), dueThisWeek: Number(agg?.week ?? 0),
     tasks: rows.map((t) => ({
       id: t.id, ref: `${c.projects.get(t.projectId)?.key ?? "TSK"}-${t.number}`, title: t.title, due: t.dueAt ? t.dueAt.toISOString() : null,
-      overdue: !!t.dueAt && t.dueAt.getTime() < c.todayStart, priority: t.priority,
+      overdue: !!t.dueAt && t.dueAt.getTime() < c.now, priority: t.priority,
       assignee: t.type && t.aid ? names.get(`${t.type}:${t.aid}`) ?? null : null,
     })),
   };

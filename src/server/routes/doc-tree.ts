@@ -26,9 +26,9 @@ export const DocMove = z.object({
 export function docTreeRoutes() {
   return new Hono<AppEnv>()
     .use("*", requireAuth)
-    .get("/tree", async (c) => c.json(await getDocTree(c.var.deps, { orgId: c.var.auth.orgId })))
+    .get("/tree", async (c) => c.json(await getDocTree(c.var.deps, { orgId: c.var.auth.orgId, actor: c.var.auth })))
     .patch("/:id/move", async (c) => c.json(await moveDoc(c.var.deps, c.var.auth, c.req.param("id"), await parseBody(c, DocMove))))
-    .get("/:id/backlinks", async (c) => c.json(await getBacklinks(c.var.deps, { orgId: c.var.auth.orgId }, { type: "doc", id: c.req.param("id") })));
+    .get("/:id/backlinks", async (c) => c.json(await getBacklinks(c.var.deps, { orgId: c.var.auth.orgId, actor: c.var.auth }, { type: "doc", id: c.req.param("id") })));
 }
 
 export function taskBacklinkRoutes() {
@@ -36,7 +36,7 @@ export function taskBacklinkRoutes() {
     .use("/:id/backlinks", requireAuth)
     .get("/:id/backlinks", async (c) => {
       const orgId = c.var.auth.orgId;
-      return c.json(await getBacklinks(c.var.deps, { orgId }, { type: "task", id: await resolveTaskId(c.var.deps, orgId, c.req.param("id")) }));
+      return c.json(await getBacklinks(c.var.deps, { orgId, actor: c.var.auth }, { type: "task", id: await resolveTaskId(c.var.deps, orgId, c.req.param("id")) }));
     });
 }
 

@@ -121,7 +121,24 @@ export default function CommandPalette({ open, onOpenChange, onSignOut, page, on
   const palette = COMMANDS.filter((c) => inPalette(c) && flagOn(c, config.data)); // R59: switch-gated pages (chat channels)
   const contextual = palette.filter((c) => c.when && c.when({ focus }) && (c.scope !== "task" || !!task));
   const actions = palette.filter((c) => !c.when && c.group !== "Go to").map(toItem);
-  const pages = palette.filter((c) => !c.when && c.group === "Go to").map(toItem);
+  const pageCommands = palette.filter((c) => !c.when && c.group === "Go to");
+  const pages = pageCommands.map(toItem);
+  const pageSections = new Map<string, Item[]>();
+  const pageGroupNames: Record<string, string> = {
+    mail: "Mail", inbox: "Mail", docs: "Docs and sites", files: "Docs and sites", forms: "Docs and sites",
+    settings: "Settings and admin", contacts: "Contacts and sales", leads: "Contacts and sales",
+    tasks: "Tasks and projects", portfolio: "Tasks and projects", goals: "Tasks and projects", time: "Tasks and projects",
+    chat: "Chat and meetings", meetings: "Chat and meetings", scheduling: "Chat and meetings",
+    ai: "AI and automation", agents: "AI and automation", automations: "AI and automation", "ai-control": "AI and automation",
+    social: "Social", tools: "Tools",
+  };
+  for (const [i, command] of pageCommands.entries()) {
+    const key = (command.to ?? "").split(/[/?]/)[2] ?? "";
+    const title = pageGroupNames[key] ?? "Workspace";
+    const list = pageSections.get(title) ?? [];
+    list.push(pages[i]!);
+    pageSections.set(title, list);
+  }
   // R87: team go links (go/name), when Tools > Links is on.
   const goLinks = useGoLinks(open && !!config.data?.tools && !!config.data?.toolFeatures?.includes("links"));
   const askOn = !!config.data?.askR110; // R110
@@ -221,6 +238,8 @@ export default function CommandPalette({ open, onOpenChange, onSignOut, page, on
     </Command.Group>
   );
 
+  const hasLocalMatches = [...pages, ...actions, ...contextual.map(toItem), ...goItems, ...records]
+    .some(({ id, label, keywords }) => paletteScore(`${label}|${id}`, search, keywords) > 0);
   const taskTitle = task ? `${task.ref} ${task.title}` : "";
   // R67 (MB-254): Enter pressed while the results for the words just typed are still on their way waits for them, then
   // opens the top result, so it never opens a row left over from the previous words.
@@ -287,7 +306,7 @@ export default function CommandPalette({ open, onOpenChange, onSignOut, page, on
         <>
           {r98 && content.active && r98s.error && <SearchError onRetry={r98s.retry} error={r98s.error} />}
           {r98 && content.active && !r98s.error && r98s.data?.corrected && !strict && <Corrected corrected={r98s.data.corrected} typed={parsed.text} onStrict={() => setStrict(true)} />}
-          {r98 && !typed && content.active && !content.loading && !r98s.error && !hits.length && !r98s.data?.groups.length && (
+          {r98 && !typed && content.active && !content.loading && !r98s.error && !hasLocalMatches && !hits.length && !r98s.data?.groups.length && (
             <NoResults search={parsed.text} filtered={hasFilters(effective)} onClear={() => { setFilters(NO_FILTERS); setSearch(parsed.text); }} />
           )}
         </>
@@ -329,7 +348,9 @@ export default function CommandPalette({ open, onOpenChange, onSignOut, page, on
             {r98 && <TopHits hits={hits} search={search} onOpen={openResult} />}
             <ContentGroups state={shown as typeof legacy} search={search} onOpen={openResult} />
             {group(<Heading icon={IconCommand}>Actions</Heading>, actions)}
-            {!search.trim() && group(<Heading icon={IconArrowRight}>Go to</Heading>, pages)}
+            {!search.trim() && [...pageSections].map(([title, items]) => (
+              <div key={title} className="contents">{group(<Heading icon={IconArrowRight}>{title}</Heading>, items)}</div>
+            ))}
             {group(<Heading icon={IconLink}>Go links</Heading>, goItems, "palette-go-links")}
             {group(<Heading icon={IconGlobe}>Domains and mailboxes</Heading>, records)}
             {/* TD1: items that match by meaning or close words, not listed above (ASK_TD1). */}

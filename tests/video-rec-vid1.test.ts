@@ -225,9 +225,10 @@ describe("VID1 recording state machine", () => {
     FakeRecorder.last!.emit(600); await tick();
     FakeRecorder.last!.emit(600); await tick();
     expect(events.filter((e) => e.type === "warn")).toHaveLength(1);
-    FakeRecorder.last!.emit(2000); await tick(); await tick();
+    FakeRecorder.last!.emit(2000);
+    // Wait for the automatic save; do not depend on timers or call stop to drive it.
+    await expect.poll(() => r.state).toBe("saved");
     expect(events.some((e) => e.type === "limit")).toBe(true);
-    expect(r.state).toBe("saved");
     const saved = await r.stop();
     expect(saved.reason).toBe("limit");
     expect(saved.blob!.size).toBeGreaterThanOrEqual(3800);

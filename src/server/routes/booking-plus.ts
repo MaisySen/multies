@@ -23,7 +23,7 @@ import { RateLimiter } from "../lib/rate-limit";
 import type { SuiteActor } from "../services/suite/common";
 import { issueChallenge, requireShield } from "../services/spam-shield";
 import { bookResource, cancelResourceBooking, checkInResource, dayGrid, decideResourceBooking, listResources, resourceInbox, saveResource } from "../services/booking/resources";
-import { castVote, createPoll, deletePoll, editVote, listPolls, pickWinner, pollDetail, publicPoll, setPollOpen } from "../services/booking/polls";
+import { castVote, createPoll, deletePoll, editVote, listPolls, pickWinner, pollDetail, publicPoll, setPollOpen, updatePoll } from "../services/booking/polls";
 import { attendeesCsv, cancelEvent, cancelTicket, checkInTicket, deleteEvent, eventDetail, listEvents, publicEvent, publicTicket, rsvp, saveEvent, ticketQrPng } from "../services/booking/events";
 import { POLL_ANSWERS, RESOURCE_KINDS, WEEK_DAYS } from "@/shared/booking-plus";
 
@@ -48,6 +48,9 @@ const PollBody = z.object({
   title: z.string().max(400), description: z.string().max(4000).optional(), location: z.string().max(400).optional(), durationMin: z.number().int().min(15).max(480).optional(),
   timezone: z.string().max(64).optional(), video: z.boolean().optional(), options: z.array(z.string().max(40)).min(1).max(30), deadlineAt: z.string().max(40).nullable().optional(),
 });
+const PollPatch = z.union([z.object({ open: z.boolean() }).strict(),
+  PollBody.partial().extend({ editRevision: z.number().int().nonnegative().optional() }).strict().refine((p) => Object.keys(p).some((k) => k !== "editRevision"), "Enter a poll change."),
+]);
 const VoteBody = z.object({ name: z.string().max(200), email: z.string().max(300).optional(), answers: z.record(z.string().max(60), z.enum(POLL_ANSWERS)), shield: ShieldBody.optional() });
 const EditVoteBody = VoteBody.extend({ editToken: z.string().max(60) });
 const EventBody = z.object({
@@ -88,7 +91,11 @@ export function bookingPlusRoutes() {
     .get("/polls", async (c) => c.json({ polls: await listPolls(c.var.deps, actor(c)) }))
     .post("/polls", async (c) => c.json(await createPoll(c.var.deps, actor(c), await parseBody(c, PollBody)), 201))
     .get("/polls/:id", async (c) => c.json(await pollDetail(c.var.deps, actor(c), c.req.param("id"))))
-    .patch("/polls/:id", async (c) => c.json(await setPollOpen(c.var.deps, actor(c), c.req.param("id"), (await parseBody(c, z.object({ open: z.boolean() }))).open)))
+    .patch("/polls/:id", async (c) => {
+      const b = await parseBody(c, PollPatch);
+      const id = c.req.param("id");
+      return c.json("open" in b ? await setPollOpen(c.var.deps, actor(c), id, b.open) : await updatePoll(c.var.deps, actor(c), id, b));
+    })
     .delete("/polls/:id", async (c) => c.json(await deletePoll(c.var.deps, actor(c), c.req.param("id"))))
     .post("/polls/:id/pick", async (c) => c.json(await pickWinner(c.var.deps, actor(c), c.req.param("id"), (await parseBody(c, z.object({ optionId: z.string().max(60) }))).optionId)))
     .get("/events", async (c) => c.json({ events: await listEvents(c.var.deps, actor(c)) }))

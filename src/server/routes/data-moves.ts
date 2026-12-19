@@ -10,7 +10,7 @@ import { parseBody, requireAuth } from "../middleware";
 import { HttpError } from "../lib/errors";
 import { idempotency, idempotentRunKeys, sessionIdempotencyScope } from "../lib/idempotency"; // R40 (MB-201), R53
 import { exportWorkspace } from "../services/privacy";
-import { approveExport, exportFinished, exportWithholds, getMove, listMoves, openExport, previewMove, runMove, startExport, undoMove } from "../services/data-move/service";
+import { approveExport, exportFinished, exportWithholds, getMove, listMoves, openExport, previewMove, reopenOwnExport, runMove, startExport, undoMove } from "../services/data-move/service";
 import { WorkImportRun } from "./work-imports";
 import { importMboxBatch, MBOX_BATCH, stopMbox } from "../services/data-move/mbox"; // R40 mbox upload
 import { keepMboxPart } from "../services/data-move/kept-file"; // R43 background finish
@@ -53,6 +53,16 @@ export function dataMoveRoutes() {
     .use("*", requireAuth)
     .use("*", idempotency(sessionIdempotencyScope)) // R40 (MB-201)
     .get("/", async (c) => c.json(await listMoves(c.var.deps, c.var.auth)))
+    .get("/exports/:id/own-download", async (c) => {
+      const { deps, auth } = c.var;
+      const move = await reopenOwnExport(deps, auth, c.req.param("id"));
+      const stream = exportWorkspace(deps, auth, { onDone: (counts) => exportFinished(deps, move.id, counts) });
+      const day = move.createdAt.toISOString().slice(0, 10);
+      return new Response(stream, { headers: {
+        "content-type": "application/zip", "content-disposition": `attachment; filename="workspace-export-${day}.zip"`,
+        "cache-control": "private, no-store", "x-content-type-options": "nosniff",
+      } });
+    })
     .get("/:id", async (c) => c.json(await getMove(c.var.deps, c.var.auth, c.req.param("id"))))
     .post("/exports", async (c) => c.json(await startExport(c.var.deps, c.var.auth)))
     .post("/exports/:id/approve", async (c) => c.json(await approveExport(c.var.deps, c.var.auth, c.req.param("id"))))

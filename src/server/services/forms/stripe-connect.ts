@@ -338,6 +338,7 @@ interface StripeEventPayload {
       payment_intent?: string | { id?: string } | null;
       amount?: number;
       amount_received?: number;
+      amount_total?: number;
       currency?: string;
       metadata?: Record<string, string>;
     };
@@ -390,6 +391,13 @@ export async function reconcileStripeConnectWebhook(
 
   const obj = event.data?.object;
   if (!obj) return { handled: false };
+
+  if (eventType === "checkout.session.completed" && obj.metadata?.kind === "invoice_payment" && obj.metadata?.invoiceDocId) {
+    const { recordOnlineInvoicePayment } = await import("../invoices/stripe-pay");
+    const amt = typeof obj.amount_total === "number" && obj.amount_total > 0 ? Math.round(obj.amount_total) : typeof obj.amount_received === "number" && obj.amount_received > 0 ? Math.round(obj.amount_received) : typeof obj.amount === "number" && obj.amount > 0 ? Math.round(obj.amount) : 0;
+    const rec = await recordOnlineInvoicePayment(deps, obj.metadata.invoiceDocId, amt, String(obj.id ?? ""));
+    return { handled: rec.recorded || Boolean(rec.alreadyRecorded), status: "paid" };
+  }
 
   const paymentIntentId =
     eventType === "charge.refunded"

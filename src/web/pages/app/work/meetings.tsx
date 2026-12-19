@@ -20,7 +20,7 @@ import { Logo } from "@/web/components/logo";
 import { formatCallChatMessage } from "@/web/components/linked-text";
 import { MeetingNotes } from "./meeting-notes";
 import { MeetingSuggestions } from "./meeting-suggest-td3"; // TD3
-import { RecordingLayer, RecordingSection } from "./meeting-recording";
+import { duration as formatElapsed, RecordingLayer, RecordingSection } from "./meeting-recording";
 import { RecoverRecording } from "./video-vid2-ui"; // VID2
 import { PhoneSaves } from "./video-phone-vid3"; // VID3
 import { isPhoneDevice } from "@/web/lib/video-phone-vid3"; // VID3
@@ -46,6 +46,7 @@ import "@/web/i18n/w2/en-meetings"; // R104B
 
 export interface Meeting {
   id: string; title: string; room: string; startsAt: string; durationMin: number; endsAt: string; status: "scheduled" | "ended" | "cancelled";
+  callDurationSec?: number | null;
   source: { type: "thread" | "task" | "contact"; id: string } | null; invitees: string[]; invitesSentAt: string | null; joinUrl: string; guestUrl: string; videoEnabled: boolean; guestsWait?: boolean; /** Review Z8 */ canReopen?: boolean;
   /** A weekly series. In the upcoming list each occurrence is its own entry with the series' id. */
   recurrence: Series | null;
@@ -271,6 +272,7 @@ const PREJOIN_NOTE = "Press Enter to join. If the call is recorded, you see a ba
 const videoOff = () => tr("meetings.video_off");
 
 export function MeetingsPage() {
+  const scheduling = useConfig().data?.scheduling;
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const q = useQuery({ queryKey: ["meetings"], ...quickRetry, queryFn: () => api.get<{ meetings: Meeting[]; videoEnabled: boolean }>("/meetings") });
@@ -297,7 +299,7 @@ export function MeetingsPage() {
   const past = q.data?.meetings.filter((m) => !upcomingIds.has(m.id)) ?? [];
   return (
     <div>
-      <PageHeader title={tr("calendar.meetings")} description={tr("meetings.video_meetings_in_the_browser_started_from_a_thr")} actions={<div className="flex flex-wrap items-center gap-2"><Button variant="secondary" className="max-sm:min-h-11" onClick={() => { setAsWebinar(false); setOpen(true); }} data-testid="meeting-schedule"><IconCalendarClock className="h-4 w-4" />{tr("myday.schedule")}</Button>{webinarOn && <Button variant="secondary" className="max-sm:min-h-11" onClick={() => { setAsWebinar(true); setOpen(true); }} data-testid="meeting-new-webinar"><IconMegaphone className="h-4 w-4" />{tr("meetings.webinar")}</Button>}<Button className="max-sm:min-h-11" onClick={() => { setStarting(true); void startMeetingNow(navigate).finally(() => setStarting(false)); }} loading={starting} data-testid="meeting-start-now"><IconVideo className="h-4 w-4" />{tr("meetings.start_now")}</Button></div>} />
+      <PageHeader title={tr("calendar.meetings")} description={tr("meetings.video_meetings_in_the_browser_started_from_a_thr")} actions={<div className="flex flex-wrap items-center gap-2">{scheduling && <Link className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-line px-3.5 text-sm hover:bg-elevated max-sm:min-h-11" to="/app/scheduling"><IconCalendarClock className="h-4 w-4" aria-hidden />Booking page</Link>}<Button variant="secondary" className="max-sm:min-h-11" onClick={() => { setAsWebinar(false); setOpen(true); }} data-testid="meeting-schedule"><IconCalendarClock className="h-4 w-4" />{tr("myday.schedule")}</Button>{webinarOn && <Button variant="secondary" className="max-sm:min-h-11" onClick={() => { setAsWebinar(true); setOpen(true); }} data-testid="meeting-new-webinar"><IconMegaphone className="h-4 w-4" />{tr("meetings.webinar")}</Button>}<Button className="max-sm:min-h-11" onClick={() => { setStarting(true); void startMeetingNow(navigate).finally(() => setStarting(false)); }} loading={starting} data-testid="meeting-start-now"><IconVideo className="h-4 w-4" />{tr("meetings.start_now")}</Button></div>} />
       <CallMinutesUsage className="-mt-3 mb-4" />
       {q.data && !q.data.videoEnabled && <Card className="mb-4 flex items-start gap-3 p-4 text-[13px] text-muted" data-testid="meetings-off"><IconVideoOff className="mt-0.5 h-4 w-4 shrink-0" />{videoOff()}</Card>}
       {q.isPending ? <Skeleton className="h-40" /> : q.error || !q.data ? <Card data-testid="meetings-error"><LoadFailure error={q.error} onRetry={() => q.refetch()} block /></Card> : !q.data.meetings.length ? (
@@ -311,7 +313,7 @@ export function MeetingsPage() {
                 {(list as Meeting[]).map((m) => (
                   <Link key={`${m.id}:${m.startsAt}`} to={`/app/meetings/${m.id}`} className="flex items-center gap-3 px-4 py-3 transition-colors duration-150 ease-out first:rounded-t-xl last:rounded-b-xl hover:bg-hover focus-visible:bg-hover focus-visible:outline-none max-sm:min-h-14" data-testid="meeting-row">
                     {m.recurrence ? <IconRepeat className="h-4 w-4 shrink-0 text-muted" aria-label={tr("meetings.repeats")} /> : <IconCalendarClock className="h-4 w-4 shrink-0 text-muted" />}
-                    <div className="min-w-0 flex-1"><div className="truncate text-[14px] font-medium">{m.title}</div><div className="text-[12.5px] text-muted">{when(m.startsAt)} · {m.durationMin} {tr("meetings.min")}{m.invitees.length ? ` · ${tr("meetings.guest_count", { count: m.invitees.length })}` : ""}{m.recurrence ? ` · ${m.recurrence.summary}` : ""}</div></div>
+                    <div className="min-w-0 flex-1"><div className="truncate text-[14px] font-medium">{m.title}</div><div className="text-[12.5px] text-muted">{when(m.startsAt)} · {m.callDurationSec == null ? `${m.durationMin} ${tr("meetings.min")}` : formatElapsed(m.callDurationSec)}{m.invitees.length ? ` · ${tr("meetings.guest_count", { count: m.invitees.length })}` : ""}{m.recurrence ? ` · ${m.recurrence.summary}` : ""}</div></div>
                     {m.status !== "scheduled" && <Badge>{m.status === "ended" ? tr("meetings.ended") : tr("meetings.cancelled")}</Badge>}
                     {m.invitesSentAt && <Badge tone="ok">{tr("meetings.invited")}</Badge>}
                   </Link>
@@ -508,7 +510,7 @@ export function MeetingPage() {
     <div data-testid="meeting-page">
       {dialogs}
       {accountKept}
-      <PageHeader title={m.title} description={<>{when(m.startsAt)} · {m.durationMin} {tr("meetings.minutes_2")}{source && <> {tr("meetings.started_from")} <Link className="text-brand-hover underline underline-offset-2" to={source.to}>{source.label}</Link></>}</>}
+      <PageHeader title={m.title} description={<>{when(m.startsAt)} · {m.callDurationSec == null ? `${m.durationMin} ${tr("meetings.minutes_2")}` : formatElapsed(m.callDurationSec)}{source && <> {tr("meetings.started_from")} <Link className="text-brand-hover underline underline-offset-2" to={source.to}>{source.label}</Link></>}</>}
         actions={askOn ? <div className="flex flex-wrap items-center gap-2"><AskAboutButton kind="meetings" id={m.id} title={m.title} />{m.status === "scheduled" ? <Button className="max-sm:min-h-11" onClick={() => setPrejoin(true)} loading={busy} disabled={!m.videoEnabled} data-testid="join-meeting"><IconVideo className="h-4 w-4" />{tr("meetings.join_now")}</Button> : <Badge>{m.status === "ended" ? tr("meetings.ended") : tr("meetings.cancelled")}</Badge>}</div> : m.status === "scheduled" ? <Button className="max-sm:min-h-11" onClick={() => setPrejoin(true)} loading={busy} disabled={!m.videoEnabled} data-testid="join-meeting"><IconVideo className="h-4 w-4" />{tr("meetings.join_now")}</Button> : <Badge>{m.status === "ended" ? tr("meetings.ended") : tr("meetings.cancelled")}</Badge>} />
       {call && call.view === "dock" && (
         <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 p-4" data-testid="meeting-minimized-banner">

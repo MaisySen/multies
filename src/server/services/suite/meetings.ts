@@ -45,6 +45,10 @@ function present(m: MeetingRow, origin: string, enabled: boolean, rawStatus: Mee
   return {
     id: m.id, title: m.title, room: m.room, startsAt: m.startsAt.toISOString(), durationMin: m.durationMin,
     endsAt: new Date(m.startsAt.getTime() + m.durationMin * 60_000).toISOString(), status: m.status,
+    // Chat reserves a 60-minute slot; expose the call's recorded elapsed time separately.
+    callDurationSec: m.channelId && m.status === "ended" && m.endedAt
+      ? Math.max(0, Math.round((m.endedAt.getTime() - m.startsAt.getTime()) / 1000))
+      : null,
     source: m.sourceType && m.sourceId ? { type: m.sourceType, id: m.sourceId } : null,
     invitees: JSON.parse(m.invitees) as string[], invitesSentAt: iso(m.invitesSentAt),
     joinUrl: `${origin}/app/meetings/${m.id}`, guestUrl: `${origin}/m/${m.guestToken}`, videoEnabled: enabled,
@@ -316,7 +320,7 @@ function icsLocal(d: Date, tz: string) {
   return `${p.year}${p.month}${p.day}T${p.hour}${p.minute}${p.second}`;
 }
 
-export function buildIcs(m: { id: string; title: string; startsAt: Date; durationMin: number; status?: string; recurrence?: string | null; recurrenceTz?: string | null }, opts: { organizer: { address: string; name?: string | null }; invitees: string[]; guestUrl: string; now: Date; method?: "REQUEST" | "CANCEL"; sequence?: number }) {
+export function buildIcs(m: { id: string; title: string; startsAt: Date; durationMin: number; status?: string; recurrence?: string | null; recurrenceTz?: string | null }, opts: { organizer: { address: string; name?: string | null }; invitees: string[]; guestUrl?: string; now: Date; method?: "REQUEST" | "CANCEL"; sequence?: number }) {
   const end = new Date(m.startsAt.getTime() + m.durationMin * 60_000);
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Multies//Meetings//EN", "CALSCALE:GREGORIAN", `METHOD:${opts.method ?? "REQUEST"}`,
@@ -324,8 +328,11 @@ export function buildIcs(m: { id: string; title: string; startsAt: Date; duratio
     "BEGIN:VEVENT", `UID:${m.id}@multies.si`, `SEQUENCE:${opts.sequence ?? 0}`, `DTSTAMP:${icsDate(opts.now)}`, ...(m.recurrence && m.recurrenceTz
       ? [`DTSTART;TZID=${m.recurrenceTz}:${icsLocal(m.startsAt, m.recurrenceTz)}`, `DTEND;TZID=${m.recurrenceTz}:${icsLocal(end, m.recurrenceTz)}`, `RRULE:${m.recurrence}`]
       : [`DTSTART:${icsDate(m.startsAt)}`, `DTEND:${icsDate(end)}`]),
-    `SUMMARY:${icsText(m.title)}`, `LOCATION:${icsText(opts.guestUrl)}`, `URL:${opts.guestUrl}`,
-    `DESCRIPTION:${icsText(sanitizeExternalEventDescription(`Join the video meeting: ${opts.guestUrl}\n\nNo account or app needed. Open the link in a browser.`, "text"))}`,
+    `SUMMARY:${icsText(m.title)}`,
+    ...(opts.guestUrl ? [
+      `LOCATION:${icsText(opts.guestUrl)}`, `URL:${opts.guestUrl}`,
+      `DESCRIPTION:${icsText(sanitizeExternalEventDescription(`Join the video meeting: ${opts.guestUrl}\n\nNo account or app needed. Open the link in a browser.`, "text"))}`,
+    ] : []),
     `ORGANIZER;CN=${icsText(opts.organizer.name || opts.organizer.address)}:mailto:${opts.organizer.address}`,
     ...opts.invitees.map((e) => `ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${e}`),
     `STATUS:${opts.method === "CANCEL" ? "CANCELLED" : "CONFIRMED"}`, "END:VEVENT", "END:VCALENDAR",

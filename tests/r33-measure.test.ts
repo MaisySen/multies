@@ -38,7 +38,10 @@ describe("R33 measure", () => {
     await postMessage(ctx.deps, actor, g.id, { body: "warm" });
     take();
     await updateDoc(ctx.deps, actor, d.id, { text: "hello world" });
+    out.docFirstBaseline = [take.byTable(), take()];
+    await updateDoc(ctx.deps, actor, d.id, { text: "hello again" });
     out.docSave = [take.byTable(), take()];
+    expect(out.docFirstBaseline).toEqual([{ docs: 3, changes: 3, doc_versions: 3 }, 9]);
     await createDoc(ctx.deps, actor, { title: "Doc2", text: "b" });
     out.docCreate = [take.byTable(), take()];
     await postMessage(ctx.deps, actor, g.id, { body: "hello" });

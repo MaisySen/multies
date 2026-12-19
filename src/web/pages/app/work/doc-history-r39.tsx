@@ -191,7 +191,7 @@ export function DocHistoryPanel({ docId, open, onClose, currentText, beforeChang
                 <LoadError compact onRetry={() => list.refetch()} />
               ) : !versions.length ? (
                 <EmptyState icon={<IconHistory />} art={<HistoryArt />} title={tr("docs.no_earlier_versions_yet")} className="py-10"
-                  body="A version is kept when a new editing session starts and before every restore. Save one now to mark this moment."
+                  body="Earlier saved content appears here after it changes. Save a named version now to keep this moment."
                   action={<Button size="sm" onClick={() => void saveVersion()}>{tr("docs.save_version")}</Button>} />
               ) : (
                 <ul role="listbox" aria-label={tr("docs.versions_newest_first")} className="space-y-0.5">

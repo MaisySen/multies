@@ -141,7 +141,7 @@ describe("Sign-up emails settings over MCP", () => {
   it("refuses members, agent keys and read only keys with a clear error", async () => {
     const m = await mcpFor(key);
     data(await call(m, "update_auth_email_settings", { from: "no-reply@haajir.test", supabaseUrl: "https://x.supabase.co" }));
-    const agent = (await owner.post("/api/agents", { name: "Bot", localPart: "bot" })).body.apiKey.secret as string;
+    const agent = (await owner.post("/api/agents", { createKey: true, name: "Bot", localPart: "bot" })).body.apiKey.secret as string;
     const am = await mcpFor(agent);
     for (const [name, args] of [["get_auth_email_settings", {}], ["update_auth_email_settings", { enabled: false }], ["regenerate_auth_email_secret", {}], ["preview_auth_email", {}], ["send_auth_email_test", {}]] as const) {
       const t = errText(await call(am, name, args));

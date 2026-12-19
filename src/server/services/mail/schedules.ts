@@ -197,8 +197,9 @@ export async function scheduleSend(deps: Deps, actor: ScheduleActor, raw: unknow
   } else {
     const scope = await mailboxScope(deps.db, actor);
     if (!inScope(scope, input.mailboxId)) throw notFound("Mailbox");
-    const mb = await deps.db.select({ id: mailboxes.id, personal: mailboxes.personal, address: mailboxes.address }).from(mailboxes).where(and(eq(mailboxes.id, input.mailboxId), eq(mailboxes.orgId, actor.orgId))).get();
+    const mb = await deps.db.select({ id: mailboxes.id, personal: mailboxes.personal, address: mailboxes.address, kind: mailboxes.kind }).from(mailboxes).where(and(eq(mailboxes.id, input.mailboxId), eq(mailboxes.orgId, actor.orgId))).get();
     if (!mb) throw notFound("Mailbox");
+    if (mb.kind === "agent") throw new HttpError(403, "agent_inbox", "Schedule from this agent through its own send tool, or send now to apply its approval rules.");
     // PRIV1b (P11, P10): the same need as Send, checked before anything is written or deleted.
     const { assertSendLevel } = await import("./send");
     await assertSendLevel(deps.db, actor, mb, input);
@@ -324,7 +325,7 @@ function present(r: Row, m?: typeof messages.$inferSelect) {
     id: r.id, kind: r.kind, status: r.status, mailboxId: r.mailboxId, threadId: r.threadId, messageId: r.messageId,
     dueAt: r.dueAt.toISOString(), createdAt: r.createdAt.toISOString(), error: r.error,
     message: m ? presentListItem(m) : null,
-    send: p ? { to: p.input.to, cc: p.input.cc ?? [], bcc: p.input.bcc ?? [], subject: p.input.subject, text: p.input.text, inReplyToId: p.input.inReplyToId ?? null, remindDays: p.remindDays ?? null, agentId: p.agentId ?? null, held: p.held ?? null } : null,
+    send: p ? { to: p.input.to, cc: p.input.cc ?? [], bcc: p.input.bcc ?? [], subject: p.input.subject, text: p.input.text, html: p.input.html ?? null, inReplyToId: p.input.inReplyToId ?? null, remindDays: p.remindDays ?? null, agentId: p.agentId ?? null, held: p.held ?? null } : null,
   };
 }
 

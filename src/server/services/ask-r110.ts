@@ -36,7 +36,7 @@ import { keyFor } from "./ai/keys";
 import type { AiChatMessage } from "./ai/providers";
 import { routeWorkspaceChat, workspaceAiRoutingStatus, type WorkspaceRoutingMeta } from "./ai/router";
 import { localTaskQuery, workspaceLookup } from "./ai/workspace-lookup";
-import { runWorkspaceAgent, validateAnswer, type AgentLoopStreamEvent } from "./ai/agent-loop";
+import { isToolTranscript, runWorkspaceAgent, validateAnswer, type AgentLoopStreamEvent } from "./ai/agent-loop";
 import { listProposalsForMessages, type PresentedProposal } from "./ai/tools/apply-proposal";
 import { registerSource, type ToolContext, type ToolTraceEntry } from "./ai/tools/types";
 
@@ -48,7 +48,6 @@ const SOURCE_CHARS = 1_000;
 const MAX_SOURCES = 6;
 const MAX_CARDS = 3;
 
-export const LIMIT_MESSAGE = "Daily limit reached, try again tomorrow.";
 export const NO_SOURCES_MESSAGE = "I could not find anything about that in the items you can open. Try other words, or search for it.";
 export const EXCLUDED_MESSAGE = "Ask is not available in this workspace.";
 export const RESTRICTED_MESSAGE = "This answer used items you can no longer open, so it is hidden.";
@@ -203,6 +202,7 @@ export interface MessageOut {
   routing?: WorkspaceRoutingMeta | null;
   mode?: "local" | "message" | "selected";
   toolTraces?: ToolTraceEntry[];
+  presentation?: "records";
 }
 
 const now = (deps: Deps) => deps.now().getTime();
@@ -292,15 +292,17 @@ export async function present(deps: Deps, actor: SuiteActor, rows: MsgRow[]): Pr
     const proposals = lost ? [] : proposalsByMessage.get(r.id) ?? [];
     const meta = parseJson<{
       mode?: "local" | "message" | "selected"; coverage?: AskCoverage; about?: boolean; filter?: string | null;
-      routing?: WorkspaceRoutingMeta | null; toolTraces?: ToolTraceEntry[];
+      routing?: WorkspaceRoutingMeta | null; toolTraces?: ToolTraceEntry[]; presentation?: "records";
     }>(r.meta ?? "", {});
+    const rawPlan = !meta.presentation && !meta.mode && isToolTranscript(r.answer);
     const out: MessageOut = {
-      id: r.id, question: r.question, answer: lost ? RESTRICTED_MESSAGE : r.answer,
-      status: lost ? "restricted" : (r.status as MessageOut["status"]),
+      id: r.id, question: r.question, answer: lost ? RESTRICTED_MESSAGE : rawPlan ? "The AI didn’t finish this answer. Ask again to get a new result." : r.answer,
+      status: lost ? "restricted" : rawPlan ? "no_sources" : (r.status as MessageOut["status"]),
       sources: lost ? [] : visible, cards: myCards,
       ...(meta.mode ? { mode: meta.mode } : {}),
       ...(proposals.length ? { proposals } : {}),
       ...(meta.routing ? { routing: meta.routing } : {}),
+      ...(!lost && meta.presentation ? { presentation: meta.presentation } : {}),
       ...(!lost && meta.toolTraces?.length ? { toolTraces: meta.toolTraces } : {}),
       createdAt: new Date(r.created_at).toISOString(),
     };
@@ -339,7 +341,7 @@ async function loadMultiTurnHistory(deps: Deps, v: SearchViewer, threadId: strin
   );
   const pairs = rows.map((row) => ({ ...row, refs: parseJson<StoredSource[]>(row.sources, []) }));
   const ok = await openableAskSources(deps, v, pairs.flatMap((row) => row.refs));
-  const allowed = pairs.filter((row) => row.refs.every((s) => ok.has(`${s.type}:${s.id}`)));
+  const allowed = pairs.filter((row) => !isToolTranscript(row.answer) && row.refs.every((s) => ok.has(`${s.type}:${s.id}`)));
   const history: AiChatMessage[] = [];
   for (const r of [...allowed].reverse()) history.push({ role: "user", content: r.question }, { role: "assistant", content: r.answer });
   return { history, previous: allowed[0] };
@@ -410,7 +412,11 @@ export async function askQuestion(
   if ((input.records !== undefined && !selectedOnly) || (selectedOnly && (input.about || input.skillId))) {
     throw new HttpError(422, "invalid_selection", "Use selected records on their own.");
   }
-  const direct = messageOnly || selectedOnly || (input.mode !== "local" && (resolvedSkillId || input.about)) ? null : localTaskQuery(question);
+  // The person chose the scope. Only old API clients that omitted it keep the automatic exact-lookup path.
+  const direct = input.mode === "local" || input.mode === undefined && !resolvedSkillId && !input.about
+    ? localTaskQuery(question) : null;
+  const summariseAssignedTasks = input.mode === "workspace" && !resolvedSkillId && !input.about
+    && /^(?:please )?(?:summari[sz]e|give me a summary of) my (?:open )?tasks[.!?]*$/i.test(question);
   const local = input.mode === "local" || !!direct;
   const isolated = local || messageOnly || selectedOnly;
   let skill: { id: string; name: string; body: string; allowedTools: string[] } | null = null;
@@ -436,7 +442,7 @@ export async function askQuestion(
   const about = !isolated && td1 && input.about ? await resolveAbout(deps, actor, input.about) : null;
 
   const byok = local ? null : await keyFor(deps, actor.orgId);
-  const useAgenticMode = !local && (messageOnly || selectedOnly || !!byok || (!!deps.ai && !deps.askAi));
+  const useAgenticMode = !local && (messageOnly || selectedOnly || summariseAssignedTasks || !!byok || (!!deps.ai && !deps.askAi));
 
   const t = now(deps);
   const tid = thread?.id ?? newId();
@@ -450,6 +456,7 @@ export async function askQuestion(
   let storedSources: StoredSource[];
   let routingMeta: WorkspaceRoutingMeta | null = null;
   let toolTraces: ToolTraceEntry[] = [];
+  let presentation: MessageOut["presentation"];
   let coverageMeta: AskCoverage | null;
   let filterLabel: string | null = null;
 
@@ -496,7 +503,7 @@ export async function askQuestion(
           return {
             thread: thread ? { id: thread.id, title: thread.title } : { id: "", title: "" },
             usage: await askUsage(deps, actor.orgId),
-            message: { id: "", question, answer: LIMIT_MESSAGE, status: "limit", sources: [], cards: [], createdAt: deps.now().toISOString() },
+            message: { id: "", question, answer: err.message, status: "limit", sources: [], cards: [], createdAt: deps.now().toISOString() },
           };
         }
         throw err;
@@ -509,9 +516,9 @@ export async function askQuestion(
   } else {
     // Full Workspace Agent mode: BYOK-first or Workers AI STRONG_CHAT_MODEL multi-step tool loop.
     const [got, memoryNotes] = await Promise.all([
-      isolated ? { sources: selected, coverage: { matched: selected.length, read: selected.length, trimmed: 0, meaning: "words" as const, about: false } }
+      isolated || summariseAssignedTasks ? { sources: selected, coverage: { matched: selected.length, read: selected.length, trimmed: 0, meaning: "words" as const, about: false } }
         : td1 ? retrieveTd1(deps, v, actor.orgId, question, about, carried) : retrieveForWithFilter(deps, v, question, carried).then((r) => ({ sources: r.sources, coverage: { matched: r.sources.length, read: r.sources.length, trimmed: 0, meaning: "words" as const, about: !!about, filter: r.filterLabel } })),
-      isolated || !memoryConsent ? Promise.resolve([]) : loadWorkspaceAndPersonalMemory(deps, actor.orgId, userId),
+      isolated || summariseAssignedTasks || !memoryConsent ? Promise.resolve([]) : loadWorkspaceAndPersonalMemory(deps, actor.orgId, userId),
     ]);
 
     const preCtx: ToolContext = {
@@ -528,9 +535,9 @@ export async function askQuestion(
 
     try {
       const result = await runWorkspaceAgent({
-        deps, actor, messageOnly, selectedOnly,
+        deps, actor, messageOnly, selectedOnly, summariseAssignedTasks,
         question: about ? `(Focus on ${about.title}) ${question}` : question,
-        history,
+        history: summariseAssignedTasks ? [] : history,
         preRetrievedBlocks: preBlocks,
         preCollectedSources: preCtx.collectedSources,
         memoryNotes,
@@ -539,7 +546,7 @@ export async function askQuestion(
         agentIdentity: skill ? `skill:${skill.id}` : "workspace_ai",
         threadId: tid,
         messageId: mid,
-        routerOpts: { meter: "ask", allowAskAiHook: isolated && !!deps.askAi && !deps.ai },
+        routerOpts: { meter: "ask", allowAskAiHook: (isolated || summariseAssignedTasks) && !!deps.askAi && !deps.ai },
         // Only expose the completed answer, sources and cards after the
         // final access check in present(). Tool progress is safe to stream.
         onEvent: onEvent ? (event) => {
@@ -548,7 +555,8 @@ export async function askQuestion(
         } : undefined,
       });
 
-      routingMeta = result.routing;
+      routingMeta = result.routing.model === "unknown" ? null : result.routing;
+      presentation = result.presentation;
       toolTraces = result.toolTraces;
       status = result.status;
       answer = result.answer || NO_SOURCES_MESSAGE;
@@ -573,7 +581,7 @@ export async function askQuestion(
         return {
           thread: thread ? { id: thread.id, title: thread.title } : { id: "", title: "" },
           usage: await askUsage(deps, actor.orgId),
-          message: { id: "", question, answer: LIMIT_MESSAGE, status: "limit", sources: [], cards: [], createdAt: deps.now().toISOString() },
+          message: { id: "", question, answer: err.message, status: "limit", sources: [], cards: [], createdAt: deps.now().toISOString() },
         };
       }
       throw err;
@@ -592,6 +600,7 @@ export async function askQuestion(
     ...(isolated ? { mode: local ? "local" : selectedOnly ? "selected" : "message" } : {}),
     ...(coverageMeta ? { coverage: coverageMeta, about: !!about } : filterLabel ? { filter: filterLabel } : {}),
     ...(routingMeta ? { routing: routingMeta } : {}),
+    ...(presentation ? { presentation } : {}),
     ...(toolTraces.length ? { toolTraces } : {}),
   });
 

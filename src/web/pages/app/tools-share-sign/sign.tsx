@@ -364,7 +364,7 @@ function RequestDetail({ id }: { id: string }) {
   const qc = useQueryClient();
   const [, setParams] = useSearchParams();
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const q = useQuery({ queryKey: ["tools-esign", id], queryFn: () => api.get<SignRequestInfo>(`/tools/esign/${id}`), refetchInterval: (d) => (d.state.data?.status === "finishing" ? 3000 : false) });
+  const q = useQuery({ queryKey: ["tools-esign", id], queryFn: () => api.get<SignRequestInfo>(`/tools/esign/${id}`), refetchInterval: (d) => d.state.data?.status === "finishing" ? 3000 : d.state.data?.status === "out" ? 30_000 : false });
   const cancel = useMutation({ mutationFn: () => api.post<SignRequestInfo>(`/tools/esign/${id}/cancel`), onSuccess: () => { setConfirmCancel(false); toast.success("Request cancelled"); void qc.invalidateQueries({ queryKey: ["tools-esign"] }); }, onError: (e) => toast.error(errorMessage(e)) });
   if (q.isLoading) return <Skeleton className="h-40 w-full" />;
   if (q.isError && !q.data) {
@@ -383,6 +383,7 @@ function RequestDetail({ id }: { id: string }) {
         <div className="flex flex-wrap items-center gap-2"><h2 className="min-w-0 flex-1 truncate text-lg font-semibold">{r.title}</h2><Badge tone={st.tone}>{st.label}</Badge></div>
         <p className="text-[13px] text-muted">Sent {when(r.createdAt)} · {r.orderMode === "sequence" ? "Signed in order" : "Any order"} · {r.status === "out" ? `Open until ${when(r.expiresAt)}` : r.completedAt ? `Completed ${when(r.completedAt)}` : ""}</p>
         {r.waitingOn?.length ? <p className="text-sm">Waiting on {r.waitingOn.join(", ")}</p> : null}
+        {r.status === "out" && <p className="text-[13px] text-muted">If a signer gets an inactive link, ask them to open the most recent signing email. Reminders replace earlier links.</p>}
         {r.error && <p className="text-sm text-bad">{r.error}</p>}
         <ul className="divide-y divide-line">
           {r.signers.map((s) => (
@@ -405,7 +406,7 @@ function RequestDetail({ id }: { id: string }) {
           <div className="mb-3 flex flex-wrap gap-2" data-testid="sign-v2-badges">
             {r.v2 && <Badge tone="neutral">Signers checked by email code</Badge>}
             {r.sealed && <Badge tone="ok">Sealed with workspace key {r.sealKeyId}</Badge>}
-            {r.sealed && <a className="text-[12px] text-brand underline-offset-2 hover:underline" href="/sign/verify" target="_blank" rel="noopener">Check a copy</a>}
+            {r.sealed && <a className="text-[12px] text-fg underline underline-offset-2" href="/sign/verify" target="_blank" rel="noopener">Check a copy</a>}
           </div>
         )}
         <p className="mb-3 text-[12px] text-muted">Fingerprint before signing (SHA-256): <span className="break-all font-mono">{r.sourceSha256}</span>{r.finalSha256 && <><br />Signed copy (SHA-256): <span className="break-all font-mono">{r.finalSha256}</span></>}</p>
@@ -435,7 +436,8 @@ const actionLabel = (a: string) => ACTIONS[a] ?? a;
 
 function RequestList() {
   const [, setParams] = useSearchParams();
-  const q = useQuery({ queryKey: ["tools-esign"], queryFn: () => api.get<{ requests: SignRequestInfo[] }>("/tools/esign") });
+  const q = useQuery({ queryKey: ["tools-esign"], queryFn: () => api.get<{ requests: SignRequestInfo[] }>("/tools/esign"),
+    refetchInterval: (d) => d.state.data?.requests.some((r) => r.status === "out" || r.status === "finishing") ? 30_000 : false });
   if (q.isLoading) return <Skeleton className="h-40 w-full" />;
   if (q.isError && !q.data) return <LoadFailure block error={q.error} onRetry={() => q.refetch()} />;
   const list = (q.data?.requests ?? []).filter((r) => r.kind === "request");

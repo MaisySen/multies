@@ -1,6 +1,7 @@
 /**
  * Shared TypeScript types for Unified Workspace AI UI (/app/ai).
  */
+import type { AskUsage } from "@/shared/ask-usage";
 import type { AskCoverage } from "@/shared/ask-td1";
 import type {
   InstructionSet, MemoryEntry, Routine, RunEntry, TeamAiState,
@@ -112,6 +113,7 @@ export interface WorkspaceRoutingInfo {
 
 export interface WorkspaceAskMessage {
   mode?: "local" | "message" | "selected";
+  presentation?: "records";
   id: string;
   question: string;
   answer: string;
@@ -127,12 +129,7 @@ export interface WorkspaceAskMessage {
   about?: { type: string; id: string; title: string; url: string } | null;
 }
 
-export interface AskUsageState {
-  used: number;
-  cap: number;
-  left: number;
-  reached: boolean;
-}
+export type AskUsageState = AskUsage;
 
 export interface PromptItem {
   id: string;

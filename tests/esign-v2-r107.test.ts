@@ -11,6 +11,7 @@ import { zipSync, strToU8 } from "fflate";
 import { eq, sql } from "drizzle-orm";
 import { makeTestApp, Client } from "./helpers";
 import { messages, users, members, sessions, mailboxAccess } from "@/server/db/schema";
+import { OutboundError } from "@/server/services/mail/outbound";
 import { MemoryToolFileStore } from "@/server/services/tools/p2-bindings";
 import { runSignPass } from "@/server/services/tools/esign";
 import { CODE_MAX_PER_HOUR, CODE_MAX_TRIES, CODE_MIN_GAP_MS, CODE_TTL_MS, cleanRoles, cleanPeople, parseList, sendPending, verifyByHash, maskEmail, validTz, deviceOf } from "@/server/services/tools/esign-v2";
@@ -71,6 +72,7 @@ function fakeEngine() {
 async function setup(env: Record<string, string> = ON) {
   const engine = fakeEngine();
   const ctx = await makeTestApp(env, { fetch: engine.fetch });
+  ctx.deps.outbound = { name: "test-outbox", send: async (mail) => ({ ...await ctx.outbound.send(mail), provider: "test-outbox", status: "sent" }) };
   let clock = Date.parse("2026-10-30T04:00:00Z");
   ctx.deps.now = () => new Date(clock);
   ctx.deps.toolFiles = new MemoryToolFileStore(() => clock);
@@ -78,7 +80,7 @@ async function setup(env: Record<string, string> = ON) {
   await c.signup("ada@acme.io", "Ada Lovelace", "Acme");
   const orgId = (await c.get("/api/account/me")).body.organization.id as string;
   const advance = (ms: number) => { clock += ms; };
-  return { ...ctx, c, engine, orgId, advance, now: () => clock };
+  return { ...ctx, c, engine, orgId, advance, now: () => clock, signerCookies: new Map<string, string>() };
 }
 
 async function mailbox(t: Awaited<ReturnType<typeof setup>>) {
@@ -114,13 +116,15 @@ async function links(t: Awaited<ReturnType<typeof setup>>, to: string) {
 }
 
 async function signPost(t: Awaited<ReturnType<typeof setup>>, path: string, body: Record<string, unknown>, headers: Record<string, string> = {}) {
-  const res = await t.app.request(path, { method: "POST", body: JSON.stringify(body), headers: { host: "localhost", "content-type": "application/json", origin: "http://localhost", "cf-ipcountry": "NP", ...headers } });
-  return { status: res.status, body: await res.json() as Record<string, unknown> };
+  const res = await t.app.request(path, { method: "POST", body: JSON.stringify(body), headers: { host: "localhost", "content-type": "application/json", origin: "http://localhost", "cf-ipcountry": "NP", cookie: t.signerCookies.get(path) ?? "", ...headers } });
+  const cookie = res.headers.get("set-cookie");
+  if (cookie) t.signerCookies.set(path, cookie.split(";")[0]);
+  return { status: res.status, body: await res.json() as Record<string, unknown>, headers: res.headers };
 }
 
 
-async function openPage(t: Awaited<ReturnType<typeof setup>>, path: string) {
-  const res = await t.app.request(path, { headers: { host: "localhost" } });
+async function openPage(t: Awaited<ReturnType<typeof setup>>, path: string, cookie = t.signerCookies.get(path) ?? "") {
+  const res = await t.app.request(path, { headers: { host: "localhost", cookie } });
   const html = await res.text();
   return { status: res.status, html, headers: res.headers, ft: html.match(/name="ft" value="([a-f0-9]+)"/)?.[1] ?? html.match(/data-ft="([a-f0-9]+)"/)?.[1] ?? "" };
 }
@@ -231,6 +235,60 @@ describe("R107 e-sign v2: the email code", () => {
     expect(all).not.toContain(c2);
   });
 
+  it("Signing QA: reopens the issued code entry on reload and confirms without asking for a new code", async () => {
+    const t = await setup();
+    await two(t);
+    const [b] = await links(t, "bob@example.com");
+    const p = await openPage(t, b.path);
+    expect(p.html).toContain('id="code-box" class="hidden"');
+    const issue = await signPost(t, b.path, { ft: p.ft, action: "code_send" });
+    expect(issue.status).toBe(200);
+    expect(issue.body.canEnterCode).toBe(true);
+    const again = await openPage(t, b.path);
+    expect(again.html).toContain('<div id="code-box">');
+    expect(again.html).toContain("Enter the most recent code");
+    const checked = await signPost(t, b.path, { ft: again.ft, action: "code_check", code: codeFor(t, "bob@example.com") });
+    expect(checked.status).toBe(200);
+    expect((await openPage(t, b.path)).html).toContain('id="sign-app"');
+    expect(codesSent(t, "bob@example.com")).toBe(1);
+  });
+
+  it("Signing QA: does not claim delivery or queue a stale code when email cannot be sent", async () => {
+    const t = await setup();
+    await two(t);
+    const [b] = await links(t, "bob@example.com");
+    const p = await openPage(t, b.path);
+    t.deps.outbound = t.outbound; // Log mode captures locally and reports not delivered.
+    const unavailable = await signPost(t, b.path, { ft: p.ft, action: "code_send" });
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.body).toMatchObject({ canEnterCode: false, message: expect.stringContaining("couldn't send") });
+    expect((await openPage(t, b.path)).html).toContain('id="code-box" class="hidden"');
+    expect((await signPost(t, b.path, { ft: p.ft, action: "code_check", code: codeFor(t, "bob@example.com") })).status).toBe(409);
+    expect((await signPost(t, b.path, { ft: p.ft, action: "code_send" })).status).toBe(429);
+    t.advance(CODE_MIN_GAP_MS);
+    t.deps.outbound = { name: "unavailable-fixture", send: async () => { throw new OutboundError("Fixture temporarily unavailable", true); } };
+    expect((await signPost(t, b.path, { ft: p.ft, action: "code_send" })).status).toBe(503);
+    expect(await t.db.all(sql`select id from jobs where org_id = ${t.orgId} and type = 'system-mail.send'`)).toEqual([]);
+    expect(await t.db.all(sql`select action from sign_events where action = 'code_sent'`)).toEqual([]);
+  });
+
+  it("Signing QA: explains a superseded link and shows expiry consistently for sender and signer", async () => {
+    const t = await setup();
+    const { id } = await two(t, "any", { remindDays: 1, expiresDays: 2 });
+    const [old] = await links(t, "bob@example.com");
+    t.advance(86_400_000 + 1000);
+    expect((await runSignPass(t.deps)).reminded).toBe(2);
+    expect((await t.c.get(`/api/tools/esign/${id}`)).body.status).toBe("out");
+    const superseded = await openPage(t, old.path);
+    expect(superseded.status).toBe(404);
+    expect(superseded.html).toContain("Open the most recent email");
+    const latest = (await links(t, "bob@example.com")).at(-1)!;
+    expect((await openPage(t, latest.path)).html).toContain("Confirm it is you");
+    t.advance(86_400_000);
+    expect((await t.c.get(`/api/tools/esign/${id}`)).body.status).toBe("expired");
+    expect((await openPage(t, latest.path)).html).toContain("The signing request expired");
+  });
+
   it("asks wait 60 seconds between codes and allow 5 an hour", async () => {
     const t = await setup();
     await two(t);
@@ -281,6 +339,9 @@ describe("R107 e-sign v2: consent, signers and the record", () => {
     const pb = await verify(t, b.path, "bob@example.com");
     const nc = await signPost(t, b.path, { ft: pb.ft, action: "sign", images: [pngUrl(), pngUrl()] });
     expect(nc.status).toBe(409);
+    expect((await openPage(t, b.path, "")).html).toContain("Confirm it is you");
+    expect((await signPost(t, b.path, { ft: pb.ft, action: "sign", images: [pngUrl(), pngUrl()], consent: true }, { cookie: "" })).status).toBe(409);
+    expect((await t.app.request(`${b.path}/document`, { headers: { host: "localhost" } })).status).toBe(404);
     expect(String(nc.body.message)).toContain("agree");
     expect((await signPost(t, b.path, { ft: pb.ft, action: "sign", consent: "yes", images: [pngUrl(), pngUrl()] })).status).toBe(409);
     // Bob's form token on Cara's link is blocked, and Bob's check does not open Cara's link.
@@ -376,10 +437,24 @@ describe("R107 e-sign v2: seal and public check", () => {
       const p = await verify(t, l.path, who);
       expect((await signPost(t, l.path, { ft: p.ft, action: "sign", consent: true, images: [pngUrl(), pngUrl()] })).status).toBe(200);
     }
+    const [bob] = await links(t, "bob@example.com");
+    const [cara] = await links(t, "cara@example.com");
+    const page = await openPage(t, bob.path);
+    expect(page.html).toContain("Download signed PDF");
+    const good = await t.app.request(`${bob.path}/download`, { headers: { host: "localhost", cookie: t.signerCookies.get(bob.path)! } });
+    expect(good.status).toBe(200);
+    expect(good.headers.get("content-type")).toBe("application/pdf");
+    expect(good.headers.get("cache-control")).toContain("no-store");
+    expect(good.headers.get("content-disposition")).toContain("Contract (signed).pdf");
+    const bytes = await good.text();
+    expect(bytes).toBe(SIGNED);
+    expect((await t.app.request(`${bob.path}/download`, { headers: { host: "localhost" } })).status).toBe(404);
+    expect((await t.app.request(`${bob.path}/download`, { headers: { host: "localhost", cookie: t.signerCookies.get(cara.path)! } })).status).toBe(404);
     const done = await t.c.get(`/api/tools/esign/${id}`);
     expect(done.body.status).toBe("completed");
     const row = await t.db.get<{ seal: string | null; seal_key_id: string | null; final_sha256: string }>(sql`select seal, seal_key_id, final_sha256 from sign_requests where id = ${id}`);
     expect(row!.seal).toBeTruthy();
+    expect(row!.final_sha256).toBe(createHash("sha256").update(bytes).digest("hex"));
     expect(row!.seal_key_id).toMatch(/^esk_/);
     // The private key is stored encrypted and never in the record.
     const k = await t.db.get<{ private_enc: string; public_jwk: string }>(sql`select private_enc, public_jwk from esign_keys where org_id = ${t.orgId}`);
@@ -394,12 +469,15 @@ describe("R107 e-sign v2: seal and public check", () => {
     // A changed seal or completion time no longer checks out.
     await t.db.run(sql`update sign_requests set completed_at = completed_at + 1000 where id = ${id}`);
     expect(await verifyByHash(t.deps, row!.final_sha256)).toMatchObject({ found: true, sealValid: false });
-    const page = await openPage(t, "/sign/verify");
-    expect(page.status).toBe(200);
-    expect(page.html).toContain("Check a signed document");
+    const verifyPage = await openPage(t, "/sign/verify");
+    expect(verifyPage.status).toBe(200);
+    expect(verifyPage.html).toContain("Check a signed document");
     const rec = await (await t.app.request(`/api/tools/esign/${id}/record`, { headers: { cookie: t.c.cookie, host: "localhost" } })).text();
     expect(rec).not.toContain(k!.private_enc);
     expect(rec).toContain("ECDSA P-256");
+    t.advance(7 * 86_400_000);
+    expect((await openPage(t, bob.path)).html).not.toContain("Download signed PDF");
+    expect((await t.app.request(`${bob.path}/download`, { headers: { host: "localhost", cookie: t.signerCookies.get(bob.path)! } })).status).toBe(404);
   });
 
   it("the check page and templates are off when ESIGN_V2 is off", async () => {

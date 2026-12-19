@@ -280,11 +280,40 @@ describe("AIS1 gap: mail from an agent's inbox always goes through the agent's r
     expect(doc.paths["/messages"].post.responses["403"].description).toContain("agent_inbox");
   });
 
-  it("a person writing from the agent's inbox in the app is their own approval", async () => {
-    const { agent } = (await c.post("/api/agents", { name: "Shared" })).body;
-    const r = await c.post("/api/mail/send", { mailboxId: agent.inboxId, to: ["grace@example.com"], subject: "From a person", text: "x" });
-    expect(r.status).toBe(201);
-    expect(ctx.outbound.sent.filter((m) => m.subject === "From a person")).toHaveLength(1);
+  it("queues a composed email for approval, logs who requested it, and only sends after approval", async () => {
+    const { agent } = (await c.post("/api/agents", { name: "Shared", allowedRecipients: ["grace@example.com", "audit@example.com"] })).body;
+    const payload = { mailboxId: agent.inboxId, to: ["grace@example.com"], subject: "From agent Compose", text: "Plain note",
+      html: "<b>Plain note</b>", bcc: ["audit@example.com"], replyTo: "reply@example.com",
+      attachments: [{ filename: "fixture.txt", contentType: "text/plain", data: "c3ludGhldGlj" }] };
+    const r = await c.post("/api/mail/send", payload);
+    expect(r.status, JSON.stringify(r.body)).toBe(202);
+    expect(r.body).toMatchObject({ status: "pending_approval", messageId: "" });
+    expect(ctx.outbound.sent.filter((m) => m.subject === payload.subject)).toHaveLength(0);
+    expect((await c.get(`/api/agents/${agent.id}`)).body).toMatchObject({ pendingApprovals: 1 });
+    expect((await c.get("/api/approvals?status=pending")).body.approvals).toEqual([
+      expect.objectContaining({ id: r.body.approvalId, agentId: agent.id, bcc: payload.bcc, text: payload.text }),
+    ]);
+    const audit = (await c.get(`/api/agents/${agent.id}/audit`)).body.entries;
+    expect(audit).toEqual(expect.arrayContaining([expect.objectContaining({ action: "agent.send_queued", actorEmail: "owner@acme.io" })]));
+    expect((await c.post(`/api/approvals/${r.body.approvalId}/approve`, { text: "Edited by reviewer" })).status).toBe(200);
+    expect((await c.post(`/api/approvals/${r.body.approvalId}/approve`, {})).status).toBe(409);
+    // One provider invocation and one sent message in the agent record.
+    const sent = ctx.outbound.sent.filter((m) => m.subject === payload.subject);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ text: "Edited by reviewer", replyTo: payload.replyTo, attachments: [expect.objectContaining({ filename: "fixture.txt" })] });
+    expect(sent[0].html ?? "").not.toContain("Plain note");
+    expect((await c.get(`/api/agents/${agent.id}`)).body).toMatchObject({ pendingApprovals: 0, sentToday: 1 });
+  });
+
+  it("honors the allowlist and a later pause for a composed approval", async () => {
+    const { agent } = (await c.post("/api/agents", { name: "Restricted", allowedRecipients: ["grace@example.com"] })).body;
+    const mail = { mailboxId: agent.inboxId, to: ["grace@example.com"], subject: "Restricted mail", text: "Note" };
+    expect((await c.post("/api/mail/send", { ...mail, bcc: ["other@example.com"] })).body.error.code).toBe("recipient_not_allowed");
+    const queued = await c.post("/api/mail/send", mail);
+    expect(queued.status).toBe(202);
+    expect((await c.patch(`/api/agents/${agent.id}`, { status: "paused" })).status).toBe(200);
+    expect((await c.post(`/api/approvals/${queued.body.approvalId}/approve`, {})).body.error.code).toBe("agent_paused");
+    expect(ctx.outbound.sent.filter((m) => m.subject === mail.subject)).toHaveLength(0);
   });
 });
 
@@ -347,9 +376,9 @@ describe("AIS1 gap: sign-up email hooks can't send from an agent's inbox", () =>
     await mcp.close();
     expect(viaApp.isError).toBe(true);
     expect(text(viaApp)).toContain("person_only");
-    // Decision: a working sign-up flow isn't cut off, so the saved secret (which only Supabase holds) still sends.
-    expect(await hookCall("/api/auth-hooks/supabase/ahk_legacy", SECRET, signup("new.user@example.com"))).toBe(200);
-    // A person may still make a new secret for it; that is their own setup, as Compose is.
+    // No legacy config may send as an agent outside its guardrails. Use a verified team mailbox.
+    expect(await hookCall("/api/auth-hooks/supabase/ahk_legacy", SECRET, signup("new.user@example.com"))).toBe(503);
+    // A person can manage the secret while migrating the From address.
     const byPerson = await c.post("/api/auth-email-settings/secret", {});
     expect(byPerson.status).toBe(200);
     expect(byPerson.body.secret).toMatch(/^v1,whsec_/);
@@ -406,10 +435,10 @@ describe("AIS1 gap: sign-up email hooks can't send from an agent's inbox", () =>
     });
 
     it("a key may switch it off, send back what it has, or move it to a team mailbox; a person may change anything", async () => {
-      // A person switches it on and words it (their own setup, as Compose is): it sends from the agent's address.
+      // Configuration survives; transport stays blocked until the From address is fixed.
       expect((await c.put("/api/auth-email-settings", { enabled: true, branding: { templates: { signup: { subject: "Confirm your Acme account" } } } })).status).toBe(200);
-      expect(await hookCall(LEGACY, SECRET, signup("new.user@example.com"))).toBe(200);
-      expect(sentFrom(agent.address).map((m) => m.subject)).toEqual(["Confirm your Acme account"]);
+      expect(await hookCall(LEGACY, SECRET, signup("new.user@example.com"))).toBe(503);
+      expect(sentFrom(agent.address)).toHaveLength(0);
       // A key may switch it off again, and a value sent back unchanged is not a change.
       expect((await api(wsKey, "PUT", "/auth-email-settings", { enabled: false })).status).toBe(200);
       expect((await api(wsKey, "PUT", "/auth-email-settings", { enabled: false, appName: "Acme" })).status).toBe(200);
@@ -421,7 +450,7 @@ describe("AIS1 gap: sign-up email hooks can't send from an agent's inbox", () =>
       expect(moved.body.settings).toMatchObject({ from: "no-reply@acme.io", enabled: true });
       expect(await hookCall(LEGACY, SECRET, signup("second.user@example.com"))).toBe(200);
       expect(sentFrom("no-reply@acme.io").map((m) => m.subject)).toEqual(["Welcome to Acme"]);
-      expect(sentFrom(agent.address)).toHaveLength(1);
+      expect(sentFrom(agent.address)).toHaveLength(0);
     });
   });
 });

@@ -19,6 +19,7 @@ import {
   listSuppliers, presentSettings, recordPayment, saveSettings, setRepeat, updateDoc, updateItem, voidDoc, answerQuote, findByToken, markViewed,
 } from "../services/invoices/invoices";
 import { pdfForDoc, pdfForToken, publicView, sendDoc } from "../services/invoices/deliver";
+import { confirmInvoiceCheckout, createInvoiceCheckoutSession } from "../services/invoices/stripe-pay";
 import { basQuarter, CURRENCIES, PAYMENT_METHODS } from "@/shared/invoices";
 import { flagOnForOwner, flagOnNow } from "../services/console/flag-gate"; // OPS1 feature flags
 import { eq } from "drizzle-orm";
@@ -43,6 +44,7 @@ const SettingsBody = z.object({
   bsb: str(10).nullable().optional(), accountNumber: str(12).nullable().optional(), accountName: str(100).nullable().optional(), payNote: str(500).nullable().optional(),
   footer: str(500).nullable().optional(), prefixInvoice: z.string().regex(/^[A-Za-z0-9]{0,8}$/).nullable().optional(), prefixQuote: z.string().regex(/^[A-Za-z0-9]{0,8}$/).nullable().optional(),
   prefixCredit: z.string().regex(/^[A-Za-z0-9]{0,8}$/).nullable().optional(), remindBeforeDays: z.number().int().min(0).max(30).optional(), remindAfterDays: z.number().int().min(0).max(60).optional(),
+  onlinePayEnabled: z.boolean().optional(), stripeAccountId: z.string().max(80).nullable().optional(), stripeTestMode: z.boolean().optional(),
 });
 const ItemBody = z.object({ name: str(200).min(1), description: str(1000).optional(), unitCents: cents, gstFree: z.boolean().optional() });
 const SupplierBody = z.object({ name: str(200).min(1), abn: str(20).nullable().optional(), email: z.string().email().max(254).nullable().optional(), phone: str(40).nullable().optional(), notes: str(1000).optional() });
@@ -122,5 +124,13 @@ export function invoicePublicRoutes() {
       const { answer } = await parseBody(c, z.object({ answer: z.enum(["accepted", "declined"]) }));
       const r = await answerQuote(c.var.deps, c.req.param("token"), answer);
       return c.json({ ok: true, status: r.status });
+    })
+    .post("/:token/checkout", async (c) => {
+      const origin = new URL(c.req.url).origin;
+      return c.json(await createInvoiceCheckoutSession(c.var.deps, c.req.param("token"), origin));
+    })
+    .post("/:token/confirm-checkout", async (c) => {
+      const { sessionId } = await parseBody(c, z.object({ sessionId: z.string().min(1).max(160) }));
+      return c.json(await confirmInvoiceCheckout(c.var.deps, c.req.param("token"), sessionId));
     });
 }

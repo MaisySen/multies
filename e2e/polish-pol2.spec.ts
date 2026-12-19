@@ -103,7 +103,7 @@ test("Settings Tours: 1 step, and a rail only tour is marked computers and table
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/app/settings/tours");
   await expect(page.getByTestId("tours-settings")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText(/^Phones only\. 1 step\. Started from the account menu, Tours\.$/)).toBeVisible();
+  await expect(page.getByText("Phones only. Steps vary by screen and available features. Start from the account menu, Tours.", { exact: true })).toBeVisible();
   await expect(page.getByText(/\b1 steps\b/)).toHaveCount(0);
   await expect(page.getByTestId(`tour-row-${tourId}`)).toContainText("1 step · Computers and tablets only");
   await page.getByTestId(`tour-row-${tourId}`).getByTestId("tour-edit").click();

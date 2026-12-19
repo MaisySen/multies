@@ -54,7 +54,7 @@ function Composer({ placeholder, onSend, people, busy, testId }: { placeholder: 
   const token = on ? undefined : /(?:^|\s)@([^\s@]{0,30})$/.exec(body)?.[1];
   const matches = token !== undefined ? people.filter((p) => p.name.toLowerCase().includes(token.toLowerCase())).slice(0, 5) : [];
   const pick = (name: string) => { setBody((b) => b.replace(/@([^\s@]{0,30})$/, `@${name} `)); ref.current?.focus(); };
-  const send = async () => { const out = on ? picker.toTokens(body) : body; if (out.trim() && (await onSend(out))) { setBody(""); picker.reset(); } };
+  const send = async () => { if (busy) return; const out = on ? picker.toTokens(body) : body; if (out.trim() && (await onSend(out))) { setBody(""); picker.reset(); } };
   return (
     <div className="relative border-t border-line p-3">
       {on && picker.list}
@@ -121,8 +121,15 @@ export function DocCommentsPanel({ docId, open, onClose }: { docId: string; open
   }, [open, onClose, editing, removing]);
   const refresh = () => qc.invalidateQueries({ queryKey: commentsKey(docId) });
   const add = useMutation({
-    mutationFn: (v: { body: string; thread: "team" | "public" }) => api.post(`/docs-plus/docs/${docId}/comments`, v),
-    onSuccess: () => { void refresh(); }, onError: (e) => showError(e as Error),
+    mutationFn: (v: { body: string; thread: "team" | "public" }) => api.post<{ comment: DocComment }>(`/docs-plus/docs/${docId}/comments`, v),
+    onSuccess: async ({ comment }) => {
+      const key = commentsKey(docId);
+      await qc.cancelQueries({ queryKey: key, exact: true });
+      qc.setQueryData<CommentsResponse>(key, (previous) => {
+        if (!previous || previous[comment.thread].some((item) => item.id === comment.id)) return previous;
+        return { ...previous, [comment.thread]: [...previous[comment.thread], comment] };
+      });
+    }, onError: (e) => showError(e as Error),
   });
   const send = (thread: "team" | "public") => async (body: string) => { try { await add.mutateAsync({ body, thread }); return true; } catch { return false; } };
   const setStatus = async (c: DocComment, status: "visible" | "hidden") => {

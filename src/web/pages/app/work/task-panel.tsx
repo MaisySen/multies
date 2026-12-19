@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { useInspector } from "@/web/lib/inspector"; // R79
 import { Fragment, useEffect, useRef, useState } from "react";
-import { FieldInput } from "./fields";
+import { FieldInput, FieldsDialog } from "./fields";
 import { taskFields } from "./computed-fields";
 import { TaskFiles } from "./task-files";
 import { TaskDocBacklinks } from "./doc-tree";
@@ -14,6 +14,7 @@ import { TaskTime } from "./time";
 import { flushRepeatSaves, RepeatPlus } from "./repeat-plus-r95"; // R95
 import { AddToMyDay } from "./my-day-r95"; // R95
 import { useConfig } from "@/web/lib/queries";
+import { defaultRepeatWeekdays } from "@/shared/tasks-plus-r95";
 import { PrivateComments } from "./portal-td9"; // TD9
 import { EpicSection, TaskTypeRows } from "./task-type";
 import { SprintFields } from "./sprint-fields";
@@ -34,7 +35,7 @@ import { isServerLoadError } from "@/web/lib/load-errors-t1g";
 import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { initials, mailDate, timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
-import { PRIORITY_LABEL, useAssignees, useProjects, useTaskDetail, useTaskMutations, useTasks, type ActivityEntry, type Priority, type Task } from "./data";
+import { PRIORITY_LABEL, useAssignees, useProjects, useTaskDetail, useTaskMutations, useTasks, type ActivityEntry, type CustomField, type Priority, type Task } from "./data";
 import { callerStampOf, viaLabel } from "@/shared/audit-caller";
 import { recordRecent } from "@/web/lib/palette-recents"; // R36
 import { LagChip } from "./schedule-r38"; // R38: lead and lag per link
@@ -291,18 +292,7 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
           </dl>
 
 
-          {(q.data!.customFields?.length ?? 0) > 0 && (
-            <section className="mt-4" aria-label="Custom fields">
-              <dl className="grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-2.5 text-[13px]">
-                {taskFields(q.data!.customFields!).map((f) => (
-                  <Fragment key={f.id}>
-                    <dt className="truncate text-subtle" title={f.name}>{f.name}</dt>
-                    <dd><FieldInput field={f} value={t.fields?.[f.id]} people={people.data ?? []} onSave={(v) => save({ fields: { [f.id]: v } })} /></dd>
-                  </Fragment>
-                ))}
-              </dl>
-            </section>
-          )}
+          <TaskCustomFields task={t} fields={q.data!.customFields ?? []} people={people.data ?? []} onSave={save} />
 
               </div>
             </div>
@@ -443,18 +433,7 @@ export function TaskPanel({ id, onClose, docked = false, page = false }: { id: s
           </dl>
 
 
-          {(q.data!.customFields?.length ?? 0) > 0 && (
-            <section className="mt-4" aria-label="Custom fields">
-              <dl className="grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-2.5 text-[13px]">
-                {taskFields(q.data!.customFields!).map((f) => (
-                  <Fragment key={f.id}>
-                    <dt className="truncate text-subtle" title={f.name}>{f.name}</dt>
-                    <dd><FieldInput field={f} value={t.fields?.[f.id]} people={people.data ?? []} onSave={(v) => save({ fields: { [f.id]: v } })} /></dd>
-                  </Fragment>
-                ))}
-              </dl>
-            </section>
-          )}
+          <TaskCustomFields task={t} fields={q.data!.customFields ?? []} people={people.data ?? []} onSave={save} />
 
           {t.type === "epic" && <EpicSection epic={t} onChanged={() => void q.refetch()} />}
           <DescriptionEditor value={notes} people={people.data ?? []} onSave={(v) => { setNotes(v); void saveText({ notes: v }); }} />
@@ -604,13 +583,37 @@ function Dependencies({ task, blockedBy, blocking, onChange }: { task: Task; blo
   );
 }
 
+function TaskCustomFields({ task, fields, people, onSave }: { task: Task; fields: CustomField[]; people: NonNullable<ReturnType<typeof useAssignees>["data"]>; onSave: (patch: Record<string, unknown>) => void }) {
+  const [managing, setManaging] = useState(false);
+  const available = taskFields(fields);
+  return (
+    <section className="mt-4" aria-label="Custom fields">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="text-[12px] font-semibold uppercase tracking-wide text-subtle">Custom fields</h3>
+        <Button variant="ghost" size="sm" onClick={() => setManaging(true)}>Manage fields</Button>
+      </div>
+      {available.length ? (
+        <dl className="grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-2.5 text-[13px]">
+          {available.map((f) => (
+            <Fragment key={f.id}>
+              <dt className="truncate text-subtle" title={f.name}>{f.name}</dt>
+              <dd><FieldInput field={f} value={task.fields?.[f.id]} people={people} onSave={(v) => onSave({ fields: { [f.id]: v } })} /></dd>
+            </Fragment>
+          ))}
+        </dl>
+      ) : <p className="text-[12.5px] text-muted">This project has no custom fields for tasks yet.</p>}
+      {managing && <FieldsDialog projectId={task.projectId} fields={fields} open onClose={() => setManaging(false)} />}
+    </section>
+  );
+}
+
 type Repeat = NonNullable<Task["repeat"]>;
 
 /** R95: the smart repeat control when Tasks plus is on, else the classic one. */
 function RepeatField({ value, due, onChange }: { value: Repeat | null; due: string | null; onChange: (r: Omit<Repeat, "text"> | null) => void }) {
   const plus = !!useConfig().data?.tasksPlus;
   const people = useAssignees();
-  if (!plus) return <RepeatPicker value={value} onChange={onChange} />;
+  if (!plus) return <RepeatPicker value={value} due={due} onChange={onChange} />;
   return <RepeatPlus value={value} due={due} people={(people.data ?? []).map((p) => ({ type: p.type, id: p.id, name: p.name }))} onChange={onChange as never} />;
 }
 
@@ -622,11 +625,11 @@ function MyDayRow({ taskId }: { taskId: string }) {
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** Repeat rule: none, daily, weekly on chosen days, monthly, yearly, or every N of those. */
-function RepeatPicker({ value, onChange }: { value: Repeat | null; onChange: (r: Omit<Repeat, "text"> | null) => void }) {
+function RepeatPicker({ value, due, onChange }: { value: Repeat | null; due: string | null; onChange: (r: Omit<Repeat, "text"> | null) => void }) {
   const freq = value?.freq ?? "";
   const interval = value?.interval ?? 1;
   const set = (patch: Partial<Omit<Repeat, "text">>) => {
-    const next = { freq: (patch.freq ?? value?.freq ?? "weekly") as Repeat["freq"], interval: patch.interval ?? interval, weekdays: patch.weekdays ?? value?.weekdays, monthDay: patch.monthDay ?? value?.monthDay, until: value?.until ?? null };
+    const next = { freq: (patch.freq ?? value?.freq ?? "weekly") as Repeat["freq"], interval: patch.interval ?? interval, weekdays: patch.weekdays ?? value?.weekdays ?? defaultRepeatWeekdays(due), monthDay: patch.monthDay ?? value?.monthDay, until: value?.until ?? null };
     if (next.freq !== "weekly") delete next.weekdays;
     if (next.freq !== "monthly") delete next.monthDay;
     onChange(next);
@@ -643,7 +646,7 @@ function RepeatPicker({ value, onChange }: { value: Repeat | null; onChange: (r:
         <div className="flex flex-wrap gap-1" role="group" aria-label="Repeat on">
           {DAYS.map((d, i) => {
             const on = value?.weekdays?.includes(i) ?? false;
-            return <button key={d} type="button" aria-pressed={on} onClick={() => set({ weekdays: on ? (value?.weekdays ?? []).filter((x) => x !== i) : [...(value?.weekdays ?? []), i].sort() })}
+            return <button key={d} type="button" aria-pressed={on} disabled={on && value?.weekdays?.length === 1} onClick={() => set({ weekdays: on ? (value?.weekdays ?? []).filter((x) => x !== i) : [...(value?.weekdays ?? []), i].sort() })}
               className={on ? "rounded-md bg-brand px-1.5 py-0.5 text-[11.5px] text-brand-fg" : "rounded-md border border-line px-1.5 py-0.5 text-[11.5px] text-muted"}>{d}</button>;
           })}
         </div>

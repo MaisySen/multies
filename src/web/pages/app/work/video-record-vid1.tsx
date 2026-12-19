@@ -7,8 +7,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Room } from "livekit-client";
 import { toast } from "sonner";
 import { api } from "@/web/lib/api";
+import { AI_KEY_FIX_PATH } from "@/shared/ai-connect-ai2";
 import { showError } from "@/web/lib/show-error";
-import { Button } from "@/web/components/ui/button";
+import { Button, ButtonLink } from "@/web/components/ui/button";
 import { Dialog } from "@/web/components/ui/dialog";
 import { IconFolder, IconVideo, IconWarning } from "@/web/components/ui/icon";
 import { pickVideoType, sizeText, videoFileName, type Saved, type VideoEvent, type Writable } from "@/web/lib/video-rec-vid1";
@@ -268,8 +269,8 @@ export function useVideoRecording(room: Room) {
 }
 
 /** The "Record this call" dialog: what is saved where, whether a transcript comes too, then start. */
-export function VideoRecordDialog({ open, onClose, meetingId, title, transcriptReady, aiOff = false, canAudioOnly, onAudioOnly, onStart, vid2, phone = false }: {
-  open: boolean; onClose: () => void; meetingId: string; title?: string; transcriptReady: boolean; aiOff?: boolean; canAudioOnly: boolean;
+export function VideoRecordDialog({ open, onClose, meetingId, title, transcriptReady, aiOff = false, canConfigureTranscript = false, canAudioOnly, onAudioOnly, onStart, vid2, phone = false }: {
+  open: boolean; onClose: () => void; meetingId: string; title?: string; transcriptReady: boolean; aiOff?: boolean; canConfigureTranscript?: boolean; canAudioOnly: boolean;
   onAudioOnly: () => void; onStart: (writable: Writable | null, fileName: string, mime: string) => Promise<void>;
   /** VID2: layout and quality picked before starting (the layout can change again while recording). */
   vid2?: { layout: LayoutMode; setLayout: (l: LayoutMode) => void; quality: QualityId; setQuality: (q: QualityId) => void; hd: boolean };
@@ -348,6 +349,11 @@ export function VideoRecordDialog({ open, onClose, meetingId, title, transcriptR
           <>
             <p className="text-fg">{VIDEO_INTRO}</p>
             <p className={transcriptReady ? "text-muted" : "text-fg"} data-testid="video-rec-transcript">{transcriptReady ? VIDEO_TRANSCRIPT_ON : aiOff ? VIDEO_TRANSCRIPT_AI_OFF : VIDEO_TRANSCRIPT_OFF}</p>
+            {!transcriptReady && canConfigureTranscript && (
+              <ButtonLink size="sm" variant="secondary" to={aiOff ? "/app/settings#ai-trust" : AI_KEY_FIX_PATH} data-testid="video-rec-transcript-settings">
+                {aiOff ? "Open workspace AI controls" : tr("meetings.open_settings_ai")}
+              </ButtonLink>
+            )}
             <p className="text-muted">{VIDEO_BANNER_NOTE}</p>
             {vid2 && <RecordSettings {...vid2} />}
             <p className="rounded-lg border border-line px-3 py-2 text-muted" data-testid="video-rec-where">{support.current.file ? VIDEO_FILE_HINT : phone ? tt("meetingrec.phone_hint") : VIDEO_MEMORY_HINT}</p>

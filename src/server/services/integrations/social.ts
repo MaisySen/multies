@@ -19,7 +19,7 @@ import {
 import { appLabel, isAdmin, limitWrite, platform, platformUserId, statusOf, toHttp } from "./service";
 import { IntegrationError, type Composio, type CpAccount } from "./composio";
 import {
-  canPublish, cleanCampaign, composerChecks, formatFit, NETWORK_RULES, pollProblem, SOCIAL_FORMATS, textFor,
+  canPublish, cleanCampaign, cleanDraftNetworks, composerChecks, formatFit, NETWORK_RULES, pollProblem, SOCIAL_FORMATS, textFor,
   type PostExtras, type SocialFormat,
 } from "@/shared/social-p2";
 import { cleanP3, pinArgs, p3SourceApps } from "@/shared/social-p3";
@@ -84,7 +84,7 @@ interface PreparedPost {
 function cleanTexts(main: string, texts: Record<string, string> | null | undefined): Record<string, string> | null {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(texts ?? {})) {
-    if (!(k in NETWORK_RULES) || typeof v !== "string") continue;
+    if (!Object.hasOwn(NETWORK_RULES, k) || typeof v !== "string") continue;
     const t = v.trim();
     if (!t || t === main) continue;
     if (t.length > SOCIAL_TEXT_MAX) throw new HttpError(422, "too_long", "That post is too long.");
@@ -104,7 +104,8 @@ function cleanExtras(x: PostExtras | null | undefined, strict: boolean, p3 = fal
   }
   // R132: pin, video and business post details ride the same extras (flag SOCIAL_P3_R132), cleaned to known fields.
   const det = p3 ? cleanP3(x) : null;
-  const out: PostExtras = { ...(firstComment ? { firstComment } : {}), ...(poll ? { poll } : {}), ...(x.linkCard ? { linkCard: true } : {}), ...(det ?? {}) };
+  const draftNetworks = strict ? [] : cleanDraftNetworks(x.draftNetworks);
+  const out: PostExtras = { ...(draftNetworks.length ? { draftNetworks } : {}), ...(firstComment ? { firstComment } : {}), ...(poll ? { poll } : {}), ...(x.linkCard ? { linkCard: true } : {}), ...(det ?? {}) };
   return Object.keys(out).length ? out : null;
 }
 
@@ -115,7 +116,8 @@ async function preparePost(deps: Deps, auth: AuthContext, input: CreatePostInput
   const strict = mode !== "draft";
   const list = [...(input.image ? [input.image] : []), ...(input.images ?? [])];
   if (list.length > SOCIAL_MAX_IMAGES) throw new HttpError(422, "too_many_images", `A post can carry ${SOCIAL_MAX_IMAGES} images at most.`);
-  if (!text && !list.length) throw new HttpError(422, "empty", "Write something to post.");
+  const texts = cleanTexts(text, input.texts);
+  if (!text && !list.length && !texts) throw new HttpError(422, "empty", "Write something to post.");
   if (strict && !input.targets.length) throw new HttpError(422, "no_targets", "Pick at least one account.");
   const uniqueIds = [...new Set(input.targets.map((t) => t.accountId))];
   if (uniqueIds.length !== input.targets.length || uniqueIds.length > 20) throw new HttpError(422, "bad_targets", "Pick each account once, 20 at most.");
@@ -142,7 +144,6 @@ async function preparePost(deps: Deps, auth: AuthContext, input: CreatePostInput
     mediaIds.push(id);
   }
   const format: SocialFormat = input.format && (SOCIAL_FORMATS as readonly string[]).includes(input.format) ? input.format : mediaIds.length > 1 ? "carousel" : mediaIds.length ? "image" : "text";
-  const texts = cleanTexts(text, input.texts);
   const extras = cleanExtras(input.extras, strict, deps.config.socialP3R132 === true);
 
   const now = deps.now();

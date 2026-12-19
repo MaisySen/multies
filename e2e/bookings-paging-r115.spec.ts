@@ -22,7 +22,7 @@ test("bookings list loads every page with Load more, at 390 too", async ({ page,
   const week = [["08:00", "18:00"]];
   const r = await page.request.put("/api/scheduling/page", { data: { slug, title: "Quick calls", timezone: "Australia/Sydney", hours: { mon: week, tue: week, wed: week, thu: week, fri: week }, slotMin: 15, minNoticeMin: 0, maxDaysAhead: 30 } });
   expect(r.status()).toBe(200);
-  const before = ((await (await page.request.get("/api/scheduling/bookings?upcoming=1&limit=500")).json()) as { bookings: unknown[] }).bookings.length;
+  const before = ((await (await page.request.get("/api/scheduling/bookings?upcoming=1&status=confirmed&limit=500")).json()) as { bookings: unknown[] }).bookings.length;
   const pub = (await (await request.get(`/api/book/${slug}?days=21`, { headers: { "x-forwarded-for": ip() } })).json()) as { slots: string[] };
   expect(pub.slots.length).toBeGreaterThan(60);
   const want = 55;
@@ -53,4 +53,7 @@ test("bookings list loads every page with Load more, at 390 too", async ({ page,
   await expect(rows).toHaveCount(total);
   await expect(list).toContainText(`Caller ${want}`);
   await expect(more).toHaveCount(0);
+  await list.getByRole("button", { name: `Cancel booking with Caller ${want}`, exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel booking", exact: true }).click();
+  await expect(list.getByText(`Caller ${want}`, { exact: true })).toHaveCount(0);
 });

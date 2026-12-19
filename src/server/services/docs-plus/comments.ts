@@ -12,6 +12,7 @@ import { docComments, docs, members, shareLinks, users } from "../../db/schema";
 import { HttpError, forbidden, notFound } from "../../lib/errors";
 import { sha256Hex } from "../../lib/crypto";
 import { assertWritable, sortableId, type SuiteActor } from "../suite/common";
+import { assertDocEdit, assertDocView } from "../suite/doc-access";
 import { notify } from "../suite/notify";
 import { isActive, readMeta, TOKEN_RE } from "../suite/share-links";
 import { organizations } from "../../db/schema";
@@ -21,13 +22,13 @@ import type { GuestContext } from "../suite/guests";
 export const PER_DOC_LIMIT = 500;
 export const PENDING_CAP = 100;
 type Row = typeof docComments.$inferSelect;
-type DocRow = { id: string; orgId: string; title: string; projectId: string | null; createdById: string | null };
+type DocRow = { id: string; orgId: string; title: string; projectId: string | null; accessScope: string | null; createdByType: string | null; createdById: string | null };
 
 const isAdmin = (a: Pick<SuiteActor, "role">) => a.role === "owner" || a.role === "admin";
 const canModerate = (a: SuiteActor, d: DocRow) => isAdmin(a) || (!!d.createdById && d.createdById === a.userId);
 
 async function docOf(deps: Deps, orgId: string, id: string): Promise<DocRow> {
-  const d = await deps.db.select({ id: docs.id, orgId: docs.orgId, title: docs.title, projectId: docs.projectId, createdById: docs.createdById }).from(docs)
+  const d = await deps.db.select({ id: docs.id, orgId: docs.orgId, title: docs.title, projectId: docs.projectId, accessScope: docs.accessScope, createdByType: docs.createdByType, createdById: docs.createdById }).from(docs)
     .where(and(eq(docs.orgId, orgId), eq(docs.id, id), isNull(docs.deletedAt))).get();
   if (!d) throw notFound("Doc");
   return d;
@@ -65,6 +66,7 @@ async function publicOn(deps: Deps, orgId: string, docId: string) {
 
 export async function listForMember(deps: Deps, actor: SuiteActor, docId: string) {
   const d = await docOf(deps, actor.orgId, docId);
+  await assertDocView(deps, actor, d);
   const mod = canModerate(actor, d);
   const rows = await rowsFor(deps, actor.orgId, docId, ["team", "public"]);
   const v = { userId: actor.userId, moderator: mod };
@@ -90,6 +92,7 @@ async function tellPeople(deps: Deps, d: DocRow, from: { id: string; name: strin
 export async function addMemberComment(deps: Deps, actor: SuiteActor, docId: string, input: { body: string; thread?: CommentThread }) {
   assertWritable(actor);
   const d = await docOf(deps, actor.orgId, docId);
+  await assertDocEdit(deps, actor, d);
   const thread = input.thread ?? "team";
   if (thread === "public" && !canModerate(actor, d)) throw forbidden("Only owners, admins and the person who made this doc answer on the shared link.");
   const body = cleanBody(input.body);

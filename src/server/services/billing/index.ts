@@ -554,8 +554,15 @@ export async function handleStripeWebhook(deps: Deps, rawBody: string, signature
   let orgId: string | null = null;
   switch (event.type) {
     case "checkout.session.completed": {
+      const meta = (obj.metadata as Record<string, string> | undefined) ?? {};
+      if (meta.kind === "invoice_payment" && meta.invoiceDocId) {
+        const { recordOnlineInvoicePayment } = await import("../invoices/stripe-pay");
+        const rec = await recordOnlineInvoicePayment(deps, meta.invoiceDocId, Math.round(Number(obj.amount_total ?? 0)), String(obj.id ?? ""));
+        orgId = rec.orgId ?? meta.orgId ?? null;
+        break;
+      }
       const subId = obj.subscription as string | undefined;
-      const metaOrg = (obj.metadata as Record<string, string> | undefined)?.orgId ?? (obj.client_reference_id as string | undefined);
+      const metaOrg = meta.orgId ?? (obj.client_reference_id as string | undefined);
       if (subId) {
         const sub = (await stripe.subscriptions.retrieve(subId)) as unknown as StripeSubscription;
         sub.metadata = { ...(sub.metadata ?? {}), ...(metaOrg ? { orgId: metaOrg } : {}) };

@@ -189,11 +189,18 @@ test("the validation summary jumps to the chosen question and updates as errors 
   const email = page.locator('[name="q_email"]');
   await expect(email).toBeFocused();
   await email.fill("not-an-email");
-  await page.getByTestId("v2-submit-btn").click();
+  // A submit on this page must focus the first invalid field before the next
+  // interaction; deferring focus can send a correction intended for email elsewhere.
+  const focusedName = await page.getByTestId("v2-submit-btn").evaluate((submit) => {
+    (submit as HTMLButtonElement).click();
+    return document.activeElement?.getAttribute("name");
+  });
+  expect(focusedName).toBe("q_name");
   await expect(page.getByText("Enter a valid email address.", { exact: true })).toBeVisible();
   await email.fill("qa-review@example.org");
+  await expect(email).toHaveValue("qa-review@example.org");
   await expect(summary.getByRole("status")).toHaveText("2 questions need attention");
-  await expect(summary.getByRole("button", { name: "Work email" })).toHaveCount(0);
+  await expect(summary.getByRole("button")).toHaveText(["Your name", "Choose a plan"]);
 });
 
 test("public form focuses the first error and never stores a disabled draft", async ({ page, browser }) => {
@@ -242,6 +249,7 @@ for (const layout of ["page", "one_at_a_time", "chat"]) {
     await page.getByLabel("Condition value").selectOption("starter");
     await page.getByLabel("Action type").selectOption("hide_submit");
     await page.getByLabel(/Explain how to continue/).fill(message);
+    await page.getByRole("button", { name: "Save rule", exact: true }).click();
     await page.getByLabel("Simulate Choose a plan").selectOption("starter");
     await expect(page.getByTestId("simulate-submit")).toContainText(message);
     await page.getByLabel("Simulate Choose a plan").selectOption("growth");
@@ -270,9 +278,11 @@ for (const layout of ["page", "one_at_a_time", "chat"]) {
       await expect(guest.getByRole("radio", { name: /Starter/ })).toBeFocused();
       await shot(guest, "blocked-" + layout);
       expect(sent).toHaveLength(0);
+      const submitted = guest.waitForResponse((res) => new URL(res.url()).pathname === "/api/public/forms/" + slug && res.request().method() === "POST");
       await guest.getByRole("radio", { name: /Growth/ }).click();
       await expect(notice).toHaveCount(0);
       if (layout === "page") await guest.getByTestId("v2-submit-btn").click();
+      expect((await submitted).ok()).toBe(true);
       await expect(guest.getByTestId("v2-form-completed")).toBeVisible();
       expect(sent).toEqual([{ q_name: "Casey", q_plan: "growth" }]);
       const saved = await (await page.request.get("/api/forms/" + id + "/responses")).json();
@@ -376,7 +386,11 @@ test("Contacts hands a phone-only lead to intake, finds it and keeps its next st
   await expect(page.getByTestId("quick-add-phone")).toBeHidden();
   await page.goto("/app/contacts");
   await page.getByLabel("Search contacts", { exact: true }).fill("400000123");
-  await page.locator('a[href^="/app/contacts/"]').filter({ hasText: "400000123" }).first().click();
+  await expect(page.getByText("Nobody matches", { exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "Lead membership" }).selectOption("lead");
+  const lead = page.locator("[data-crm-row]").filter({ hasText: "+61 400 000 123" });
+  await expect(lead).toHaveCount(1);
+  await lead.click();
   const actions = page.getByTestId("contact-actions");
   await expect(actions).toBeVisible();
   await expect(actions.getByRole("link", { name: "Call" })).toHaveAttribute("href", "tel:+61400000123");
@@ -419,11 +433,13 @@ test("changing a branch omits its answer, records the response and creates one s
   expect(results.total).toBe(1);
   expect(results.responses[0].answers).toMatchObject({ q_name: "Rae Lee", q_email: "rae@example.org", q_plan: "starter" });
   expect(results.responses[0].answers).not.toHaveProperty("q_notes");
-  await expect.poll(async () => (await (await page.request.get("/api/contacts?q=rae%40example.org")).json()).total).toBe(1);
-  await page.goto("/app/contacts");
-  await page.getByLabel("Search contacts", { exact: true }).fill("rae@example.org");
-  await page.locator('a[href^="/app/contacts/"]').filter({ hasText: "rae@example.org" }).first().click();
-  await expect(page.getByTestId("contact-name")).toHaveText("Rae Lee");
+  await expect.poll(async () => (await (await page.request.get("/api/crm/leads/contacts?q=rae%40example.org")).json()).total).toBe(1);
+  await page.goto("/app/leads");
+  await page.getByLabel("Search leads", { exact: true }).fill("rae@example.org");
+  const lead = page.getByTestId("lead-inbox-list").getByRole("button", { name: /Rae Lee/ });
+  await expect(lead).toHaveCount(1);
+  await lead.click();
+  await expect(page.getByTestId("lead-detail-panel")).toContainText("rae@example.org");
   await page.goto("/app/forms/" + id + "/edit");
   await page.getByTestId("studio-tab-results").click();
   await page.getByTestId("results-search-input").fill("unrelated");

@@ -4,6 +4,7 @@
  * link). The same services back the REST API (v1-suite.ts) and the MCP tools.
  */
 import { Hono } from "hono";
+import { visitorHeaders } from "../services/forms/visitor-headers";
 import { TD2_FIELD_TYPES, type FormFieldType } from "@/shared/form-logic";
 import { z } from "zod";
 import type { AppEnv } from "../context";
@@ -154,7 +155,7 @@ export function publicRoutes() {
       // On Workers the webhook runs after the answer is sent; without an execution context (Node) it runs inline.
       let defer: ((p: Promise<unknown>) => void) | undefined;
       try { const ec = c.executionCtx; defer = (p) => ec.waitUntil(p); } catch { defer = undefined; }
-      return c.json(await submitForm(c.var.deps, c.req.param("slug"), raw.answers ?? {}, { ip: c.var.ip, turnstileToken: raw.turnstileToken, honeypot: raw.website, elapsedMs: typeof raw.elapsedMs === "number" ? raw.elapsedMs : undefined, hidden, shield: shield.success ? shield.data : undefined, defer, td7: { access: raw.td7Access, resume: raw.td7Resume }, password }));
+      return c.json(await submitForm(c.var.deps, c.req.param("slug"), raw.answers ?? {}, { ip: c.var.ip, turnstileToken: raw.turnstileToken, honeypot: raw.website, elapsedMs: typeof raw.elapsedMs === "number" ? raw.elapsedMs : undefined, hidden, shield: shield.success ? shield.data : undefined, defer, td7: { access: raw.td7Access, resume: raw.td7Resume }, password, headers: visitorHeaders(c.req.raw) }));
     })
     .get("/meetings/:token", async (c) => {
       const viewer = await resolveAuthFor(c.var.deps, c.req.raw.headers, { method: c.req.method, path: c.req.path }, { autoJoin: false }).catch(() => null);

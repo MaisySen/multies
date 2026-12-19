@@ -85,7 +85,9 @@ test("send later from Compose, see it in Scheduled, then it sends", async ({ pag
 test("cancel a scheduled send", async ({ page }) => {
   await demo(page);
   const overview = await (await page.request.get("/api/mail/overview")).json();
-  const mb = overview.mailboxes[0];
+  // The first alphabetic address in the demo can be an agent inbox, which cannot use Mail’s scheduled sends.
+  const mb = overview.mailboxes.find((mailbox: { kind: string }) => mailbox.kind !== "agent");
+  expect(mb, "a non-agent demo mailbox").toBeDefined();
   const subject = `Cancel me ${Date.now()}`;
   const r = await page.request.post("/api/mail-schedules/send", { data: { message: { mailboxId: mb.id, to: ["someone@example.com"], subject, text: "x" }, preset: "tomorrow" }, headers: origin(page) });
   expect(r.status()).toBe(201);

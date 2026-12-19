@@ -324,17 +324,19 @@ export function OutreachComposer({
       if (nextHandoff && typeof window !== "undefined") {
         window.open(nextHandoff, "_blank", "noopener,noreferrer");
       }
-      toast.success(
-        nextHandoff
-          ? "Outreach logged and handoff link opened."
-          : res.duplicate
-            ? "Already sent (idempotent replay prevented duplicate)."
-            : "Outreach sent and logged to timeline.",
-      );
+      if (nextHandoff || res.status === "handoff") {
+        toast.info("Handoff ready. Finish sending in the other app.");
+      } else if (res.status === "queued") {
+        toast.info("Email queued. It hasn't been sent yet.");
+      } else if (res.status === "sent") {
+        toast.success(res.duplicate ? "Already sent with this request." : "Outreach sent and logged to timeline.");
+      } else if (res.status === "failed") {
+        toast.error("Message was not sent.");
+      }
       setRequestId(`out-${randomUuid()}`);
       void qc.invalidateQueries({ queryKey: ["crm-contact-timeline", contact.id] });
       void qc.invalidateQueries({ queryKey: ["crm-leads"] });
-      onSent?.();
+      if (res.status === "sent" && !nextHandoff) onSent?.();
     },
     onError: (err) => {
       if (err instanceof ApiError && err.code === "consent_required") {

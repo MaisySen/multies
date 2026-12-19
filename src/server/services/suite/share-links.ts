@@ -25,6 +25,7 @@ import { inChunks } from "../../lib/sql-chunks";
 import { isPersonSession, requirePerson } from "../../lib/actor-kind";
 import { audit } from "../audit";
 import type { SuiteActor } from "./common";
+import { assertDocShareManage, assertDocView } from "./doc-access";
 
 export type ShareKind = "doc" | "project_board";
 export const SHARE_EXPIRY_DAYS = [7, 30] as const;
@@ -75,10 +76,14 @@ function assertCanWrite(actor: Actor) {
 }
 
 /** The target must be a live doc or project in the actor's own workspace; anything else is a 404. */
-async function targetTitle(deps: Deps, orgId: string, kind: ShareKind, targetId: string): Promise<string> {
+async function targetTitle(deps: Deps, orgId: string, kind: ShareKind, targetId: string, actor?: Actor, forManage = false): Promise<string> {
   if (kind === "doc") {
-    const d = await deps.db.select({ title: docs.title }).from(docs).where(and(eq(docs.orgId, orgId), eq(docs.id, targetId), isNull(docs.deletedAt))).get();
+    const d = await deps.db.select({ id: docs.id, orgId: docs.orgId, title: docs.title, accessScope: docs.accessScope, createdByType: docs.createdByType, createdById: docs.createdById }).from(docs).where(and(eq(docs.orgId, orgId), eq(docs.id, targetId), isNull(docs.deletedAt))).get();
     if (!d) throw notFound("Doc");
+    if (actor) {
+      if (forManage) await assertDocShareManage(deps, actor, d);
+      else await assertDocView(deps, actor, d);
+    }
     return d.title;
   }
   const p = await deps.db.select({ name: projects.name }).from(projects).where(and(eq(projects.orgId, orgId), eq(projects.id, targetId), isNull(projects.deletedAt))).get();
@@ -107,7 +112,7 @@ export async function createShareLink(deps: Deps, actor: Actor, input: CreateSha
   assertCanWrite(actor);
   const days = input.expiresInDays === undefined ? SHARE_DEFAULT_EXPIRY_DAYS : input.expiresInDays;
   if (days === null) requirePerson(actor, "A share link that never expires");
-  await targetTitle(deps, actor.orgId, input.kind, input.targetId);
+  await targetTitle(deps, actor.orgId, input.kind, input.targetId, actor, true);
   if (!(await shareLinksAllowed(deps, actor.orgId))) throw new HttpError(403, "share_links_off", "An admin turned share links off for this workspace.");
   const now = deps.now();
   const id = newId("shl");
@@ -150,7 +155,7 @@ export async function approveShareLink(deps: Deps, actor: Actor, id: string) {
 /** Active links (not revoked, not expired), newest first; for one target when given. Reads only. */
 export async function listShareLinks(deps: Deps, actor: Actor, q: { kind?: ShareKind; targetId?: string } = {}) {
   assertNotGuestOrAgent(actor);
-  if (q.targetId && q.kind) await targetTitle(deps, actor.orgId, q.kind, q.targetId);
+  if (q.targetId && q.kind) await targetTitle(deps, actor.orgId, q.kind, q.targetId, actor, false);
   const where = [eq(shareLinks.orgId, actor.orgId), isNull(shareLinks.revokedAt)];
   if (q.kind) where.push(eq(shareLinks.kind, q.kind));
   if (q.targetId) where.push(eq(shareLinks.targetId, q.targetId));
@@ -164,6 +169,10 @@ export async function revokeShareLink(deps: Deps, actor: Actor, id: string) {
   assertCanWrite(actor);
   const row = await deps.db.select().from(shareLinks).where(and(eq(shareLinks.orgId, actor.orgId), eq(shareLinks.id, id))).get();
   if (!row) throw notFound("Share link");
+  if (row.kind === "doc") {
+    const d = await deps.db.select({ id: docs.id, orgId: docs.orgId, accessScope: docs.accessScope, createdByType: docs.createdByType, createdById: docs.createdById }).from(docs).where(and(eq(docs.orgId, actor.orgId), eq(docs.id, row.targetId), isNull(docs.deletedAt))).get();
+    if (d) await assertDocShareManage(deps, actor, d);
+  }
   if (!row.revokedAt) await deps.db.update(shareLinks).set({ revokedAt: deps.now() }).where(and(eq(shareLinks.orgId, actor.orgId), eq(shareLinks.id, id)));
   return { ok: true };
 }

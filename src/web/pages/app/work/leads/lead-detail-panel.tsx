@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/web/lib/api";
 import { useTeam } from "@/web/lib/queries";
+import { useRemoveCrmRecord } from "../crm-remove";
 import { showError } from "@/web/lib/show-error";
 import { fullDate, initials, timeAgo } from "@/web/lib/format";
 import { Button } from "@/web/components/ui/button";
@@ -34,6 +35,7 @@ import {
   IconSmartphone,
   IconSparkle,
   IconStickyNote,
+  IconTrash,
   IconUser,
   IconWhatsapp,
   IconZap,
@@ -44,6 +46,7 @@ import {
   followUpPresets,
   formatDwellDuration,
   formatFollowUpLabel,
+  formatLeadPhone,
   humanLeadSource,
   humanLeadStage,
   humanLeadState,
@@ -251,6 +254,7 @@ export interface LeadDetailPanelProps {
   contact: LeadRecord;
   onClose?: () => void;
   onUpdated?: () => void;
+  onRemoved?: () => void;
   className?: string;
 }
 
@@ -278,6 +282,7 @@ export function LeadDetailPanel({
   contact,
   onClose,
   onUpdated,
+  onRemoved,
   className,
 }: LeadDetailPanelProps) {
   const qc = useQueryClient();
@@ -488,6 +493,7 @@ export function LeadDetailPanel({
   const invalidateContact = () => {
     void qc.invalidateQueries({ queryKey: ["crm-contact-timeline", contact.id] });
     void qc.invalidateQueries({ queryKey: ["crm-leads"] });
+    void qc.invalidateQueries({ queryKey: ["crm-leads-stats-by-source"] });
     void qc.invalidateQueries({ queryKey: ["contacts"] });
     onUpdated?.();
   };
@@ -859,7 +865,8 @@ export function LeadDetailPanel({
     return map;
   }, [humanMembers]);
 
-  const stateInfo = humanLeadState(contact.leadState, contact.firstResponseAt, contact.messageCount);
+  const removal = useRemoveCrmRecord("lead", contact.id, displayName, onRemoved ?? onClose);
+  const stateInfo = humanLeadState(contact.leadState, contact.firstResponseAt, selectedStage);
   const sourceLabel = humanLeadSource(contact.leadSource || contact.source);
   const followUpSummary = formatFollowUpLabel(contact.followUpAt);
   const phoneDisplay = contact.phoneE164 || contact.phone || "";
@@ -899,14 +906,11 @@ export function LeadDetailPanel({
             <h2 className="truncate text-[16px] font-semibold tracking-tight text-fg">
               {displayName}
             </h2>
-            {stateInfo.isUncontacted && (
-              <span
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-hover"
-                data-testid="uncontacted-action-bar"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden />
-                Uncontacted
-              </span>
+            <span className="text-xs font-medium text-brand-hover" data-testid={stateInfo.isUncontacted ? "uncontacted-action-bar" : "lead-contacted-status"}>
+              {stateInfo.label}
+            </span>
+            {!stateInfo.isUncontacted && stateInfo.label === "Contacted" && !contact.firstResponseAt && (
+              <span className="text-xs text-subtle">No outreach recorded</span>
             )}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
@@ -918,7 +922,7 @@ export function LeadDetailPanel({
                 title="Copy phone number"
               >
                 <IconPhone className="h-3 w-3 shrink-0" />
-                <span>{phoneDisplay}</span>
+                <span>{formatLeadPhone(phoneDisplay)}</span>
                 <IconCopy className="h-3 w-3 opacity-50" />
               </button>
             )}
@@ -1223,6 +1227,7 @@ export function LeadDetailPanel({
 
   return (
     <div className={cn("min-w-0", className)}>
+      {removal.dialogs}
       <DetailShell
         testId="lead-detail-panel"
         header={headerNode}
@@ -1247,10 +1252,6 @@ export function LeadDetailPanel({
               if (phoneDisplay && typeof window !== "undefined") {
                 window.location.href = `tel:${phoneDisplay}`;
               }
-              quickLogMutation.mutate({
-                kind: "call",
-                summary: `Initiated phone call to ${phoneDisplay || displayName}.`,
-              });
             }}
           >
             <IconPhone className="h-3.5 w-3.5" />
@@ -1304,12 +1305,7 @@ export function LeadDetailPanel({
             </MenuItem>
             <MenuItem
               icon={<IconCheck />}
-              onSelect={() =>
-                quickLogMutation.mutate({
-                  kind: "call",
-                  summary: "Marked lead as contacted.",
-                })
-              }
+              onSelect={() => stageMutation.mutate("contacted")}
               data-testid="mark-contacted-btn"
             >
               Mark Contacted
@@ -1345,6 +1341,7 @@ export function LeadDetailPanel({
             >
               View on Phone
             </MenuItem>
+            <MenuItem danger icon={<IconTrash />} disabled={removal.pending} onSelect={() => void removal.remove()}>Delete lead</MenuItem>
           </Menu>
         }
         banner={bannerNode}
@@ -1789,7 +1786,7 @@ export function LeadDetailPanel({
               <div>
                 <dt className="text-xs text-subtle">Phone</dt>
                 <dd className="mt-0.5 text-[13px] font-medium text-fg">
-                  {phoneDisplay || "Not provided"}
+                  {formatLeadPhone(phoneDisplay) || "Not provided"}
                 </dd>
               </div>
               <div>

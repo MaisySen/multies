@@ -43,7 +43,7 @@ export function dashboardRoutes() {
     const [plan, org, used, doms, stats, daily, recent] = await Promise.all([
       getPlanCached(db, orgId), // R40 deploy 3: a short per isolate copy (services/plans.ts)
       getOrgCached(db, orgId),
-      usage(db, orgId),
+      usage(db, orgId, now()),
       db.select({ id: domains.id, name: domains.name, status: domains.status, lastCheckedAt: domains.lastCheckedAt }).from(domains).where(eq(domains.orgId, orgId)),
       statsQ,
       db.select({
@@ -78,8 +78,11 @@ export function dashboardRoutes() {
       },
     };
     const series: { day: string; inbound: number; outbound: number }[] = [];
+    const createdDay = org.createdAt.toISOString().slice(0, 10);
     for (let i = 0; i < 14; i++) {
       const d = new Date(since.getTime() + i * 86400_000).toISOString().slice(0, 10);
+      // Demo mail is intentionally backdated to show sample activity before the sandbox was created.
+      if (!org.isDemo && d < createdDay && i < 13) continue;
       series.push({
         day: d,
         inbound: Number(daily.find((r) => r.day === d && r.direction === "inbound")?.n ?? 0),

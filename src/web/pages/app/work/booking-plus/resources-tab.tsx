@@ -353,7 +353,7 @@ function ResourceEditor({ resource, onClose, onSaved, onPrint }: { resource: Res
           <Field label="Opens">{(p) => <TimeInput {...p} value={f.openFrom} onChange={(e) => set("openFrom", e.target.value)} />}</Field>
           <Field label="Closes">{(p) => <TimeInput {...p} value={f.openTo} onChange={(e) => set("openTo", e.target.value)} />}</Field>
           <Field label="Steps">{(p) => <Select {...p} value={f.stepMin} onChange={(e) => { const s = Number(e.target.value); setF({ ...f, stepMin: s, minMin: Math.max(s, Math.ceil(f.minMin / s) * s), maxMin: Math.max(s, Math.ceil(f.maxMin / s) * s) }); }}>{[15, 30, 60].map((m) => <option key={m} value={m}>{m} min</option>)}</Select>}</Field>
-          <Field label="Time zone">{(p) => <Select {...p} value={f.timezone} onChange={(e) => set("timezone", e.target.value)}>{ZONES.map((z) => <option key={z} value={z}>{z}</option>)}</Select>}</Field>
+          <Field label="Time zone">{(p) => <Select {...p} value={f.timezone} onChange={(e) => set("timezone", e.target.value)}>{ZONES.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}</Select>}</Field>
         </div>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           <Field label="Shortest">{(p) => <Select {...p} value={f.minMin} onChange={(e) => set("minMin", Number(e.target.value))}>{lengths.map((m) => <option key={m} value={m}>{durationLabel(m)}</option>)}</Select>}</Field>

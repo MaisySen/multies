@@ -43,7 +43,8 @@ export function TaskTime({ taskId, total, entries, onChange }: { taskId: string;
     setDeletingId(id);
     try { await api.del(`/time/${id}`); onChange(); } catch (e) { showError(e as Error); } finally { setDeletingId(null); }
   };
-  const shownTotal = total + (mine ? secs - mine.seconds : 0);
+  // The task total already includes the running entry as it stood when the task loaded.
+  const shownTotal = total + (mine ? Math.max(0, secs - (entries.find((e) => e.id === mine.id)?.seconds ?? 0)) : 0);
   return (
     <section className="mt-6" aria-label="Time">
       <div className="flex items-center justify-between">
@@ -190,7 +191,7 @@ export function TimesheetPage() {
           <Card className="divide-y divide-line">
             {q.data!.entries.map((e) => (
               <div key={e.id} className="group flex items-center gap-3 px-4 py-2.5 text-[13px]">
-                <span className="w-20 shrink-0 font-mono tabular-nums">{e.running ? "running" : hoursText(e.seconds)}</span>
+                <span className="min-w-20 shrink-0 whitespace-nowrap font-mono tabular-nums">{e.running ? "running" : hoursText(e.seconds)}</span>
                 <span className="min-w-0 flex-1 truncate">{e.task ? <><span className="font-mono text-[12px] text-subtle">{e.task.ref}</span> {e.task.title}</> : <span className="text-muted">{e.project?.name ?? "No project"}</span>}{e.note && <span className="text-muted"> · {e.note}</span>}</span>
                 <span className="hidden text-muted sm:inline">{e.person.name}</span>
                 {plus && <EntryExtras entry={e} onChange={refreshSheet} />}

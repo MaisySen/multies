@@ -1,5 +1,6 @@
 /** The public booking page (/book/:slug) and the guest's cancel page. Works on phones, light and dark. */
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { BOOKING_ANSWER_LENGTH, type BookingQuestion } from "@/shared/booking-questions";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { IconMapPin, IconCalendarX, IconClock, IconDue, IconVideo } from "@/web/components/ui/icon";
@@ -12,7 +13,7 @@ import { Card, EmptyState, Skeleton } from "@/web/components/ui/misc";
 import { directionsLinks } from "@/shared/maps-r115"; // R115
 import { Honeypot, useShield } from "@/web/lib/use-shield"; // R92
 
-interface PublicPage { page: { slug: string; title: string; description: string; timezone: string; slotMin: number; video: boolean; host: string; organization: string; location?: { address: string; lat: number | null; lon: number | null } }; slots: string[] }
+interface PublicPage { page: { slug: string; title: string; description: string; timezone: string; slotMin: number; video: boolean; questions?: BookingQuestion[]; host: string; organization: string; location?: { address: string; lat: number | null; lon: number | null } }; slots: string[] }
 interface Booked { booking: { id: string; startsAt: string; durationMin: number; guestUrl: string | null; status: string }; cancelUrl: string; icsUrl: string }
 
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -68,6 +69,7 @@ export function BookingPage() {
   const [day, setDay] = useState<string | null>(null);
   const [slot, setSlot] = useState<string | null>(null);
   const [form, setForm] = useState({ name: "", email: "", note: "" });
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Booked | null>(null);
@@ -80,13 +82,16 @@ export function BookingPage() {
   const current = day ?? days[0]?.[0] ?? null;
 
   if (q.isLoading) return <Shell><Skeleton className="h-80" /></Shell>;
+  if (q.error instanceof ApiError && q.error.code === "booking_paused") {
+    return <Shell><Card><EmptyState icon={<IconCalendarX />} title="Bookings are paused" body="This page isn’t accepting new bookings right now. Existing bookings are unchanged." action={<Button variant="secondary" onClick={() => q.refetch()} disabled={q.isFetching}>Check again</Button>} /></Card></Shell>;
+  }
   if (q.isError || !q.data) {
     return (
       <BookingErrorState
         isError={q.isError}
         error={q.error}
         notFoundTitle="This booking page isn't available"
-        notFoundBody="The link may be wrong, or the page is paused. Check with the person who sent it."
+        notFoundBody="The link may be wrong or the page may have been removed. Check with the person who sent it."
         retryTitle="Could not load this booking page"
         isFetching={q.isFetching}
         onRetry={() => q.refetch()}
@@ -100,10 +105,11 @@ export function BookingPage() {
     if (!slot) return;
     setBusy(true); setError(null);
     try {
-      setDone(await shield.send((s) => api.post<Booked>(`/book/${encodeURIComponent(slug)}`, { startsAt: slot, name: form.name, email: form.email, note: form.note || undefined, timezone: zone(), shield: s })));
+      setDone(await shield.send((s) => api.post<Booked>(`/book/${encodeURIComponent(slug)}`, { startsAt: slot, name: form.name, email: form.email, note: form.note || undefined, answers: p.questions?.map((question) => ({ ...question, value: answers[question.id] ?? "" })), timezone: zone(), shield: s })));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
-      if (err instanceof ApiError && err.status === 409) { setSlot(null); q.refetch(); }
+      if (err instanceof ApiError && err.code === "questions_changed") { setAnswers({}); void q.refetch(); }
+      else if (err instanceof ApiError && (err.status === 409 || err.status === 404)) { setSlot(null); q.refetch(); }
     } finally { setBusy(false); }
   };
 
@@ -180,7 +186,11 @@ export function BookingPage() {
             <Honeypot {...shield.honeypot} />
             <Field label="Name">{(fp) => <Input {...fp} required autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={120} />}</Field>
             <Field label="Email">{(fp) => <Input {...fp} required type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} maxLength={200} />}</Field>
-            <Field label="Anything to share before the call? (optional)">{(fp) => <Textarea {...fp} rows={3} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} maxLength={1000} />}</Field>
+            {p.questions?.length ? p.questions.map((question) => (
+              <Field key={question.id} label={question.label} hint="Optional">
+                {(fp) => <Textarea {...fp} rows={2} value={answers[question.id] ?? ""} onChange={(e) => setAnswers((current) => ({ ...current, [question.id]: e.target.value }))} maxLength={BOOKING_ANSWER_LENGTH} />}
+              </Field>
+            )) : <Field label="Anything to share before the call? (optional)">{(fp) => <Textarea {...fp} rows={3} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} maxLength={1000} />}</Field>}
             {error && <p role="alert" className="text-sm text-bad">{error}</p>}
             <Button type="submit" className="w-full" disabled={busy}>{busy ? "Booking..." : "Confirm booking"}</Button>
           </form>

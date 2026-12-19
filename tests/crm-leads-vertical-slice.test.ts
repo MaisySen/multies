@@ -114,6 +114,7 @@ async function setup(envOverrides: Record<string, string> = {}) {
   const ctx = await makeTestApp({
     APP_URL: "http://localhost",
     CRM_LEADS_V2: "on",
+    CRM_TIMELINE: "on",
     ...envOverrides,
   });
   ctx.deps.now = () => new Date(clock);
@@ -149,6 +150,72 @@ async function setup(envOverrides: Record<string, string> = {}) {
 }
 
 describe("CRM Leads v2 vertical slice (Privyr T1-T6, T10, T12, T13)", () => {
+  it("keeps the contact directory separate from qualified leads and promotes in place", async () => {
+    const t = await setup();
+    const at = new Date(t.nowMs());
+    await t.deps.db.insert(contacts).values([
+      { id: "c_correspondent", orgId: t.orgId, name: "Correspondent", source: "mail", email: "person@example.net", messageCount: 12, createdAt: at, updatedAt: at },
+      { id: "c_import", orgId: t.orgId, name: "Imported address", source: "import", email: "import@example.net", createdAt: at, updatedAt: at },
+      { id: "c_manual", orgId: t.orgId, name: "Saved prospect", source: "manual", email: "saved@example.net", notes: "Keep this note", createdAt: at, updatedAt: at },
+      { id: "c_legacy", orgId: t.orgId, name: "Worked lead", source: "mail", leadStatus: "qualified", email: "worked@example.net", createdAt: at, updatedAt: at },
+      { id: "c_canonical", orgId: t.orgId, name: "Existing matched record", source: "mail", email: "match@example.net", createdAt: at, updatedAt: at },
+      { id: "c_merged", orgId: t.orgId, name: "Merged lead duplicate", source: "mail", leadSource: "meta_lead_ads", leadState: "DEDUPED_MERGED", canonicalContactId: "c_canonical", createdAt: at, updatedAt: at },
+      { id: "c_pending", orgId: t.orgId, name: "Pending intake", source: "mail", leadSource: "meta_lead_ads", canonicalContactId: "__pending__", createdAt: at, updatedAt: at },
+    ]);
+    await t.deps.db.insert(leadEvents).values({
+      id: "evt_merge", orgId: t.orgId, source: "meta_lead_ads", externalEventId: "test-merge", contactId: "c_merged",
+      canonicalContactId: "c_canonical", status: "deduped_merged", receivedAt: at, createdAt: at,
+    });
+    const nowLead = await t.leadsClient.post("/api/crm/leads/intake", {
+      source: "manual", name: "Explicit intake", email: "lead@example.net", externalEventId: "explicit-1",
+    });
+    expect(nowLead.status).toBe(201);
+    const qualified = ["c_canonical", "c_legacy", nowLead.body.canonicalContactId];
+    const leadsPath = "/api/crm/leads/contacts";
+    const directoryPath = "/api/contacts";
+    const leadList = await t.leadsClient.get(leadsPath);
+    expect(leadList.status).toBe(200);
+    expect(leadList.body.total).toBe(3);
+    expect(leadList.body.contacts.map((entry: { id: string }) => entry.id).sort()).toEqual(qualified.sort());
+    expect((await t.leadsClient.get(leadsPath + "?q=Correspondent")).body.total).toBe(0);
+    const directory = await t.authClient.get(directoryPath);
+    expect(directory.body.contacts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "c_correspondent", isLead: false }),
+      expect.objectContaining({ id: "c_import", isLead: false }),
+      expect.objectContaining({ id: "c_canonical", isLead: true }),
+    ]));
+    expect((await t.authClient.get(directoryPath + "/c_manual")).body.contact.isLead).toBe(false);
+
+    expect((await t.leadsClient.get(leadsPath + "/c_correspondent")).status).toBe(404);
+    expect((await t.leadsClient.get(leadsPath + "/c_legacy")).body.contact.id).toBe("c_legacy");
+    const onlyContacts = await t.authClient.get("/api/crm/contacts?membership=contact&source=mail&q=Correspondent");
+    expect(onlyContacts.status).toBe(200);
+    expect(onlyContacts.body.contacts.map((row: { id: string }) => row.id)).toEqual(["c_correspondent"]);
+    expect((await t.authClient.post("/api/crm/contacts/merge", {
+      primaryId: "c_correspondent", duplicateId: "c_legacy",
+    })).status).toBe(409);
+
+    const markPath = leadsPath + "/c_manual/promote";
+    expect((await t.leadsClient.post(leadsPath + "/c_merged/promote")).status).toBe(404);
+    expect((await t.leadsClient.post(markPath)).body).toEqual({ contactId: "c_manual", isLead: true });
+    const detail = (await t.authClient.get(directoryPath + "/c_manual")).body.contact;
+    expect(detail).toMatchObject({ id: "c_manual", source: "manual", leadSource: "manual", notes: "Keep this note", isLead: true });
+    expect((await t.leadsClient.post(markPath)).status).toBe(200);
+    expect((await t.authClient.get(directoryPath + "/c_manual")).body.contact.version).toBe(detail.version);
+    expect((await t.leadsClient.get(leadsPath)).body.total).toBe(4);
+
+    const csv = await t.leadsClient.get("/api/crm/leads/export.csv");
+    expect(csv.status).toBe(200);
+    expect(csv.body).toContain("Saved prospect");
+    expect(csv.body).toContain("Existing matched record");
+    expect(csv.body).not.toContain("Correspondent");
+    expect(csv.body).not.toContain("Imported address");
+    expect((await t.leadsClient.get("/api/crm/leads/stats/by-source")).body.reportCard.totalLeads).toBe(4);
+    expect((await t.leadsClient.post(leadsPath + "/c_correspondent/promote")).status).toBe(200);
+    const uncontacted = await t.leadsClient.get(leadsPath + "?tab=uncontacted&q=Correspondent");
+    expect(uncontacted.body.contacts).toMatchObject([{ id: "c_correspondent", firstResponseAt: null }]);
+  });
+
   it("T1: idempotent lead intake replays without duplicate contacts or timeline events", async () => {
     const t = await setup();
 
@@ -1143,6 +1210,12 @@ describe("CRM Leads v2 vertical slice (Privyr T1-T6, T10, T12, T13)", () => {
     expect(liBucket?.total).toBe(2);
     expect(liBucket?.contacted).toBe(1);
 
+    expect((await t.leadsClient.get(`/api/crm/leads/contacts/${mayaId}`)).body.contact.firstResponseAt).toBeNull();
+    const uncontacted = await t.leadsClient.get("/api/crm/leads/contacts?contactedStatus=uncontacted");
+    expect(uncontacted.body.contacts.map((row: { id: string }) => row.id)).not.toContain(mayaId);
+    const contacted = await t.leadsClient.get("/api/crm/leads/contacts?contactedStatus=contacted");
+    expect(contacted.body.contacts.map((row: { id: string }) => row.id)).toContain(mayaId);
+
     // 6. Bulk mark_uncontacted & archive
     const bulkUn = await t.leadsClient.post("/api/crm/leads/contacts/bulk", {
       contactIds: [mayaId],
@@ -1157,6 +1230,20 @@ describe("CRM Leads v2 vertical slice (Privyr T1-T6, T10, T12, T13)", () => {
     });
     expect(bulkArch.status).toBe(200);
     expect(bulkArch.body.updated).toBe(1);
+
+    const logged = await t.leadsClient.post(`/api/crm/leads/contacts/${mayaId}/activity`, {
+      kind: "call", summary: "Called the synthetic lead",
+    });
+    expect(logged.status).toBe(201);
+    const evidence = (await t.leadsClient.get(`/api/crm/leads/contacts/${mayaId}`)).body.contact.firstResponseAt;
+    expect(evidence).toBeTruthy();
+    const keepEvidence = await t.leadsClient.post("/api/crm/leads/contacts/bulk", {
+      contactIds: [mayaId], action: "mark_uncontacted",
+    });
+    expect(keepEvidence.body).toMatchObject({ updated: 0, failed: 1 });
+    expect((await t.leadsClient.get(`/api/crm/leads/contacts/${mayaId}`)).body.contact.firstResponseAt).toBe(evidence);
+    const visible = await t.leadsClient.get("/api/crm/leads/contacts");
+    expect(visible.body.contacts.map((row: { id: string }) => row.id)).not.toContain(noahId);
 
     // 7. Automation settings + AI Lead Qualifier weaving + Inbound Auto-Responder hook
     const putAuto = await t.leadsClient.put("/api/crm/leads/automation-settings", {

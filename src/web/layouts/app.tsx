@@ -154,6 +154,9 @@ const visibleFocusables = (root: HTMLElement | null) =>
     (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden",
   );
 
+const WorkspaceSupportDialog = lazyPage(() => import("@/web/components/workspace-support-dialog"), "WorkspaceSupportDialog", { quiet: true });
+const WhatsNewDialog = lazyPage(() => import("@/web/components/whats-new-dialog"), "WhatsNewDialog", { quiet: true });
+
 export function AppLayout() {
   const me = useMe();
   // MPLAT-23: while /me says blocked, every other API answers 403 mfa_required, so the shell's own reads wait until
@@ -169,7 +172,7 @@ export function AppLayout() {
   if (me.data) setOfflineScope(scopeOf(me.data));
   const config = useConfig();
   setNavModel(!!config.data?.navP2); // R121: P2 navigation (NAV_P2_R121); set during render so the rail and titles agree
-  // R123: Sites shows in Docs only once the workspace has a site (one small read when opening Docs/Sites).
+  // R123: Docs shows Sites when it exists or this person can start one.
   const loc = useLocation();
   // Account and security stays open while blocked (to set a method up there); every other page shows the wall.
   const onAccountPage = loc.pathname.startsWith("/app/settings/account") || loc.pathname.startsWith("/app/settings/security");
@@ -185,10 +188,23 @@ export function AppLayout() {
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null);
   const barTitle = useCollapsingTitle(mainEl, loc.pathname); // R35: large title folds into the bar on phones
   const navigate = useNavigate();
+  useEffect(() => {
+    if (!live) return;
+    const openNotifications = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+        || (event.code !== "KeyT" && event.key.toLowerCase() !== "t")) return;
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input, textarea, select, [role=dialog]"))) return;
+      event.preventDefault();
+      void navigate("/app/notifications");
+    };
+    window.addEventListener("keydown", openNotifications);
+    return () => window.removeEventListener("keydown", openNotifications);
+  }, [live, navigate]);
   const qc = useQueryClient();
   const [hostsReady, setHostsReady] = useState(false);
   const [customiseMounted, setCustomiseMounted] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
   const painted = useAfterFirstPaint();
   const [shortcutsTriggered, setShortcutsTriggered] = useState(false);
   const tourStore = useTourStore();
@@ -286,6 +302,7 @@ export function AppLayout() {
       window.removeEventListener("keydown", onKey);
     };
   }, [drawer]);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const whatsNew = useWhatsNew(); // R53 (MB-133): unread dot, localStorage only
   const tours = useToursMe(); // R130: Get started checklist and tours (TOURS_R130)
   const qcTours = useQueryClient();
@@ -337,6 +354,15 @@ export function AppLayout() {
   const counts = useCounts(live);
   const oneInbox = useOneInboxCount(!!config.data?.inboxTd6 && live); // TD6
   const unreadNotes = { data: counts.data?.notifications.unread };
+  const notificationBell = (mobile: boolean) => live && (
+    <Link to="/app/notifications" data-testid="topbar-notifications" aria-keyshortcuts="Alt+T"
+      aria-label={`${tr("nav.notifications")}${unreadNotes.data ? `, ${unreadNotes.data} unread` : ""}`}
+      className={cn("relative grid shrink-0 place-items-center rounded-full text-fg/80 hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-brand",
+        mobile ? "h-11 w-11" : "h-8 w-8")}>
+      <IconBell className={mobile ? "h-5 w-5" : "h-4 w-4"} aria-hidden />
+      {!!unreadNotes.data && <span aria-hidden className="absolute right-0 top-0 rounded-full bg-brand px-1 text-[9px] font-semibold leading-tight text-brand-fg">{badgeCount(unreadNotes.data)}</span>}
+    </Link>
+  );
   const triageCount = { data: counts.data?.triage };
   const openReports = useOpenReportCount(!!me.data?.user.platformAdmin && !blocked); // R35: moderation queue badge
   // MPLAT-23: once /me stops saying blocked, reads that failed meanwhile (Account and security stays open while
@@ -426,8 +452,10 @@ export function AppLayout() {
   if (me.data.onboarding?.needed) return <Suspense fallback={<AppSkeleton />}><Onboarding me={me.data} /></Suspense>;
   const isMail = /^\/app\/mail(\/|$)/.test(loc.pathname);
   const isFormStudio = /^\/app\/forms\/[^/]+\/edit(\/|$)/.test(loc.pathname);
-  const maisySurfaceHidden = isFormStudio || /^\/app\/meetings\/[^/]+\/webinar(\/|$)/.test(loc.pathname);
-  const fullViewport = isMail || /^\/app\/chat(\/|$)/.test(loc.pathname) || /^\/app\/tasks\/?$/.test(loc.pathname) || isFormStudio;
+  const isChat = /^\/app\/chat(\/|$)/.test(loc.pathname);
+  // Mobile Mail and Chat own the bottom edge for composer/actions; Workspace AI stays in the top bar.
+  const maisySurfaceHidden = isChat || isFormStudio || (isMail && !desktop) || /^\/app\/meetings\/[^/]+\/webinar(\/|$)/.test(loc.pathname);
+  const fullViewport = isMail || isChat || /^\/app\/tasks\/?$/.test(loc.pathname) || isFormStudio;
 
   const signOut = async (redirectTo = "/login") => {
     if (signingOutRef.current) return;
@@ -456,10 +484,13 @@ export function AppLayout() {
           <MenuItem icon={<IconKeyboard />} onSelect={openShortcutsSheet}>{tr("common.keyboard_shortcuts")}</MenuItem>
           {tours.on && <MenuItem icon={<IconFlag />} onSelect={resumeChecklist}>{tr("common.get_started")}</MenuItem>}{/* R130 */}
           {tours.on && <MenuItem icon={<IconMapPin />} onSelect={openToursList}>{tr("shell.tours")}</MenuItem>}
+          <MenuItem icon={<IconMessageCircle />} onSelect={() => setSupportOpen(true)} data-testid="menu-multies-support">
+            Multies help &amp; support
+          </MenuItem>
           <MenuItem icon={<IconMessageCircle />} onSelect={openFeedbackDialog} data-testid="menu-send-feedback">
             Send feedback / Wish
           </MenuItem>
-          <MenuItem icon={<IconZap />} onSelect={() => { whatsNew.markSeen(); navigate("/changelog"); }}>
+          <MenuItem icon={<IconZap />} onSelect={() => { whatsNew.markSeen(); setWhatsNewOpen(true); }}>
             What's new
             {whatsNew.unread && <span className="ml-auto flex items-center" data-testid="whats-new-dot"><span className="h-2 w-2 rounded-full bg-brand" aria-hidden /><span className="sr-only">(new)</span></span>}
           </MenuItem>
@@ -469,7 +500,7 @@ export function AppLayout() {
 
   // R79: the desktop shell: icon rail, a resizable sidebar for the open section (Cmd or Ctrl + backslash folds it),
   // and a top bar with breadcrumbs, search, Create and View. Tablets and phones keep their own bars (R46).
-  const navFlags = { inboxTd6: !!config.data?.inboxTd6, sites: !!config.data?.sites && !!sitesUse.data?.inUse, sitesCreate: !!config.data?.sites && (!!sitesUse.data?.canStart || !!sitesUse.data?.inUse), blogCreate: !!config.data?.sites && !!config.data?.blog && !!sitesUse.data?.canEdit, // R124
+  const navFlags = { inboxTd6: !!config.data?.inboxTd6, sites: !!config.data?.sites && (!!sitesUse.data?.canStart || !!sitesUse.data?.inUse), coursesR129: !!config.data?.coursesR129, sitesCreate: !!config.data?.sites && (!!sitesUse.data?.canStart || !!sitesUse.data?.inUse), blogCreate: !!config.data?.sites && !!config.data?.blog && !!sitesUse.data?.canEdit, // R124
     helpCenter: !!config.data?.helpCenter, docsPlus: !!config.data?.docsPlus, flows: config.data?.flows !== false, tools: !!config.data?.tools, files: !!config.data?.tools && (!!config.data?.toolFeatures?.includes("folders") || !!config.data?.filesPlus), scheduling: !!config.data?.scheduling, links: !!config.data?.tools && !!config.data?.toolFeatures?.includes("links"), operator: !!me.data?.user.platformAdmin, social: me.data?.organization?.role === "owner" || me.data?.organization?.role === "admin" || (!!config.data?.socialP2 && !!me.data?.organization), socialP2: !!config.data?.socialP2, socialP2b: !!config.data?.socialP2 && config.data?.socialP2b !== false, invoices: !!config.data?.invoices, workspaceAi: !!config.data?.askR110 || !!config.data?.teamaiTd8, crmLeadsV2: !!config.data?.crmLeadsV2, mnet: !!config.data?.mnetEnroll };
   const sections = visibleSections(navFlags);
   const section = sectionFor(loc.pathname, sections);
@@ -588,6 +619,7 @@ export function AppLayout() {
             <div className="flex shrink-0 justify-center @[52rem]:flex-1"><SearchEntry /></div>
             <div className="flex shrink-0 items-center justify-end gap-1.5 @[52rem]:flex-1">
               <ChecklistRing />
+              {notificationBell(false)}
               <button
                 type="button"
                 onClick={() => openFeedbackDialog()}
@@ -624,6 +656,7 @@ export function AppLayout() {
           {barTitle && <span className="pointer-events-none flex h-12 min-w-0 flex-1 animate-fade-in items-center justify-center px-1 text-[16px] font-semibold tracking-[-0.01em] text-fg" aria-hidden data-testid="bar-title"><span className="truncate">{barTitle}</span></span>}
           <div className="ml-auto flex shrink-0 items-center">
             <ChecklistRing />
+            {notificationBell(true)}
             <button
               type="button"
               onClick={() => openFeedbackDialog()}
@@ -640,6 +673,7 @@ export function AppLayout() {
             {accountMenu(<button type="button" className="grid h-11 w-11 place-items-center rounded-full transition-colors hover:bg-hover" aria-label={tr("common.account")} data-testid="topbar-account"><span className="relative"><Avatar label={initials(user.name)} className="h-8 w-8" drawn />{whatsNew.unread && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-brand ring-2 ring-surface" aria-hidden data-testid="whats-new-unread" />}</span></button>, "end")}
           </div>
         </header>}
+        {supportOpen && <Suspense fallback={null}><WorkspaceSupportDialog onClose={() => setSupportOpen(false)} /></Suspense>}
         <WorkspaceSwitchedBanner />
         <ReadOnlyBanner />
         <OfflineBanner />
@@ -666,6 +700,7 @@ export function AppLayout() {
           <Suspense fallback={null}><MaisySettings prefs={maisy} update={updateMaisy} onClose={() => setMaisySettingsFor("")} /></Suspense>
         )}
         {(hostsReady || tourStore.panel || !!tourStore.running || tourStore.list) && <Suspense fallback={null}><ToursHost /></Suspense>}
+        {whatsNewOpen && <Suspense fallback={null}><WhatsNewDialog onClose={() => setWhatsNewOpen(false)} /></Suspense>}
         <UpdatePill />{/* R32: new version prompt */}
         {(painted || shortcutsTriggered) && <Suspense fallback={null}><ShortcutsHost /></Suspense>}
         {feedbackOpen && <Suspense fallback={null}><FeedbackHost open={feedbackOpen} onOpenChange={setFeedbackOpen} /></Suspense>}

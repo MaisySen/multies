@@ -9,6 +9,7 @@ import { kvToolFileStore, type AiRunner } from "../server/services/tools/p2-bind
 import { movedPath } from "../shared/moved-path"; // R121
 import { WEB_META_PATHS } from "../server/routes/web-meta-r32"; // R32: /version.json, /llms.txt
 import { isKnownPage } from "../shared/known-routes";
+import { bookingNoscript } from "../shared/booking-html";
 import { canonicalUrl, metaFor, SITE_URL } from "../web/components/seo-meta";
 import { jsonLdForPath } from "../shared/json-ld";
 import { markdownForPublicPage } from "../shared/public-markdown";
@@ -64,6 +65,7 @@ import { ChatHub as ChatHubClass } from "../server/realtime/chat-hub-do";
 import { bindTestSessionEnv } from "../server/test-session-env-r45";
 import { OPENAPI_ORIGIN_PLACEHOLDER } from "../server/routes/v1"; // R46
 import { isWorkersDevHost, withRobotsHeader } from "@/server/lib/robots-host";
+import { hostOf, selfAwareFetch } from "@/server/lib/self-fetch"; // QA #67
 import { featurePassOn, loadFlagOverridesSafe } from "../server/services/console/flags"; // OPS1 feature flags
 
 interface D1Database { prepare(query: string): unknown }
@@ -135,7 +137,7 @@ function bootWith(env: WorkerEnv, db: DB, vars: Record<string, string | undefine
   bindTestSessionEnv(vars); // R45: the app gets no env from app.fetch here, so the test session reads its settings from this.
   const outbound = config.outbound.driver === "resend" ? new ResilientOutbound(new ResendOutbound(config.outbound.resendApiKey!)) : new LogOutbound();
   const deps: Deps = {
-    db, config, dns: new DohResolver(), outbound, now: () => new Date(), fetch: peerAwareFetch(env), runtime: "workers", // Round 2: client addresses from CF-Connecting-IP only
+    db, config, dns: new DohResolver(), outbound, now: () => new Date(), fetch: selfAwareFetch(peerAwareFetch(env), { selfHost: hostOf(vars.APP_URL), dispatch: (req) => serve(req, env, inProcessCtx) }), runtime: "workers", // Round 2: client addresses from CF-Connecting-IP only; QA #67: own-host page reads in process
     log: jsonLogger({ service: "mymail-api", release: config.release, env: config.sentry.environment }),
     // R43 (MB-199): reported through our own lazily created client (src/entry/reporting.ts), not a request wrapper.
     reportError: config.sentry.dsnApi ? (err, context) => reportException(err, context) : undefined,
@@ -175,6 +177,12 @@ function peerAwareFetch(env: WorkerEnv): typeof fetch {
     return fetch(req);
   }) as typeof fetch;
 }
+
+/** QA #67: the context for a page served in process to this Worker's own fetch (no request outlives the caller's). */
+const inProcessCtx = {
+  waitUntil: (p: Promise<unknown>) => { void Promise.resolve(p).catch(() => undefined); },
+  passThroughOnException: () => undefined,
+} as unknown as ExecutionContext;
 
 interface DurableObjectNamespaceLike { idFromName(name: string): unknown; get(id: unknown): Fetcher }
 
@@ -636,12 +644,17 @@ async function serve(request: Request, env: WorkerEnv, ctx: ExecutionContext): P
   const meta = metaFor(url.pathname);
   const res = withSecurityHeaders(new Response(request.method === "HEAD" ? null : shell.body, { status: isKnownPage(url.pathname) ? 200 : 404, headers: shell.headers }), headers);
   if (embedForm) res.headers.delete("x-frame-options"); // R93
-  if (privatePage) res.headers.set("referrer-policy", "no-referrer"); // R112
+  if (privatePage || url.pathname.startsWith("/book/")) res.headers.set("referrer-policy", "no-referrer"); // R112 and Booking share links
   if (!meta.noindex) {
     res.headers.set("vary", "Accept");
     res.headers.set("link", '</llms.txt>; rel="alternate"; type="text/plain", </api/v1/openapi.json>; rel="service-desc", </.well-known/mcp/server-card.json>; rel="service-meta"');
   }
-  res.headers.set("cache-control", htmlCacheControl("no-cache"));
+  if (bookingNoscript(url.pathname)) {
+    res.headers.set("cache-control", "private, no-store");
+    res.headers.set("x-robots-tag", "noindex");
+  } else {
+    res.headers.set("cache-control", htmlCacheControl("no-cache"));
+  }
   const prerendered = typeof __MYMAIL_PUBLIC_HTML__ === "object" && !!publicHtmlFor(url.pathname, __MYMAIL_PUBLIC_HTML__);
   let formMetaOverride: { title: string; description: string; image?: string } | undefined;
   const formSlugMatch = formsV2EnvOn && request.method === "GET" ? /^\/f\/([A-Za-z0-9_-]{3,80})(?:\/embed)?\/?$/.exec(url.pathname) : null;
@@ -695,6 +708,8 @@ function withPageMeta(res: Response, path: string, prerendered = false, override
     // R76: a prerendered page already carries its content for those readers; the facts then follow it in <noscript>, so
     // the markup React hydrates is left exactly as the build rendered it.
     .on("#root", { element: (el) => {
+      const bookingFallback = bookingNoscript(path);
+      if (bookingFallback) { el.after(bookingFallback, { html: true }); return; }
       if (!STATIC_FACTS_PATHS.has(cleanPath(path))) return;
       if (prerendered) el.after(`<noscript>${residencyStaticHtml()}</noscript>`, { html: true });
       else el.setInnerContent(residencyStaticHtml(), { html: true });

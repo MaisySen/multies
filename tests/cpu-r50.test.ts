@@ -30,6 +30,32 @@ describe("R50 statement budget", () => {
     expect(r.body).toMatchObject({ timeZone: "Australia/Sydney", overdue: [], dueToday: [], mentions: [], threads: [], assignedThreads: [], approvals: [], meetings: [] });
   });
 
+  it("keeps both populated due buckets within the same 2-statement budget", async () => {
+    const { ctx, c, count, reset } = await setup();
+    ctx.deps.now = () => new Date("2026-11-02T07:30:00Z"); // November 1 in Los Angeles
+    const me = (await c.get("/api/account/me")).body.user.id;
+    const dates = [
+      ["Calendar today", "2026-11-01"],
+      ["Clock today", "2026-11-02T07:59:00Z"],
+      ["Calendar overdue", "2026-10-31"],
+      ["Clock overdue", "2026-11-01T06:59:00Z"],
+      ["Calendar tomorrow", "2026-11-02"],
+      ["Clock tomorrow", "2026-11-02T08:00:00Z"],
+    ];
+    for (const [title, due] of dates) {
+      const made = await c.post("/api/tasks", { title, due, assignee: `member:${me}` });
+      expect(made.status).toBe(201);
+    }
+    await c.get("/api/my-work?tz=America/Los_Angeles");
+    reset();
+    const r = await c.get("/api/my-work?tz=America/Los_Angeles");
+    expect(r.status).toBe(200);
+    expect(count()).toBeLessThanOrEqual(2);
+    expect(r.body.taskTotals).toEqual({ dueToday: 2, overdue: 2 });
+    expect(r.body.dueToday.map((task: { title: string }) => task.title)).toEqual(["Calendar today", "Clock today"]);
+    expect(r.body.overdue.map((task: { title: string }) => task.title)).toEqual(["Calendar overdue", "Clock overdue"]);
+  });
+
   it("my work still shows a section that has something (a meeting today)", async () => {
     const { c } = await setup();
     const starts = new Date(Date.now() + 30 * 60_000).toISOString();

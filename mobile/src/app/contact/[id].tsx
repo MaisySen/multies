@@ -54,6 +54,7 @@ type CallOutcome = "connected" | "no_answer" | "voicemail" | "busy" | "wrong_num
 type ActivityKind = "note" | "call" | "whatsapp" | "meeting";
 
 interface LeadContactDetail extends ContactView {
+  isLead?: boolean;
   displayName?: string | null;
   phoneE164?: string | null;
   whatsappId?: string | null;
@@ -624,6 +625,7 @@ export default function ContactScreen() {
       try {
         const res = await transport.request<{
           outboundId: string;
+          status: string;
           renderedBody: string;
           handoffUrl: string | null;
         }>("POST", "/crm/engage/outreach/send", {
@@ -636,7 +638,7 @@ export default function ContactScreen() {
           senderName: me?.user?.name || undefined,
           humanInitiated: true,
         });
-        return { handoffUrl: res.handoffUrl, channel: quickChannel, contact };
+        return { handoffUrl: res.handoffUrl, status: res.status, channel: quickChannel, contact, composeEmail: false };
       } catch (err) {
         if (isApiError(err) && err.status === 404) {
           const merged = renderClientMerge(bodyText, display, contact.email, phone);
@@ -646,7 +648,7 @@ export default function ContactScreen() {
               : quickChannel === "sms"
                 ? buildSmsUrl(contact.phoneE164 || contact.phone, merged)
                 : null;
-          return { handoffUrl, channel: quickChannel, contact };
+          return { handoffUrl, status: "handoff", channel: quickChannel, contact, composeEmail: quickChannel === "email" };
         }
         throw err;
       }
@@ -654,16 +656,20 @@ export default function ContactScreen() {
     onSuccess: (res) => {
       setQuickModalOpen(false);
       setQuickAssetId(null);
-      setContactedLocally(true);
+      if (res.status === "sent" && !res.handoffUrl) setContactedLocally(true);
       qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
       qc.invalidateQueries({ queryKey: ["crm-lead-timeline", contactId] });
       qc.invalidateQueries({ queryKey: ["crm-tracked-views", contactId] });
       qc.invalidateQueries({ queryKey: ["crm-leads-inbox"] });
       if (res.handoffUrl) {
         openUrl(res.handoffUrl, res.channel === "sms" ? "Messages" : "WhatsApp");
-      } else if (res.channel === "email" && res.contact.email) {
+      } else if (res.composeEmail && res.contact.email) {
         router.push({ pathname: "/compose", params: { to: res.contact.email } });
-      } else {
+      } else if (res.status === "queued") {
+        Alert.alert("Email queued", "It hasn't been sent yet.");
+      } else if (res.status === "failed") {
+        Alert.alert("Could not send response", "No message was sent.");
+      } else if (res.status === "sent") {
         Alert.alert("Quick response sent", "Logged on this lead's timeline.");
       }
     },
@@ -819,14 +825,18 @@ export default function ContactScreen() {
       }
     },
     onSuccess: (res) => {
-      setContactedLocally(true);
+      if (res.status === "sent" && !res.handoffUrl) setContactedLocally(true);
       setOutreachReqId(makeRequestId(contactId, channel));
       qc.invalidateQueries({ queryKey: ["crm-lead-timeline", contactId] });
       qc.invalidateQueries({ queryKey: contactKeys.one(contactId) });
       qc.invalidateQueries({ queryKey: ["crm-leads-inbox"] });
       if (res.handoffUrl) {
         openUrl(res.handoffUrl, channel === "call" ? "the phone app" : channel === "sms" ? "Messages" : "WhatsApp");
-      } else if (res.outboundId !== "local") {
+      } else if (res.status === "queued") {
+        Alert.alert("Email queued", "It hasn't been sent yet.");
+      } else if (res.status === "failed") {
+        Alert.alert("Could not send outreach", "No message was sent.");
+      } else if (res.status === "sent") {
         Alert.alert("Outreach sent", res.duplicate ? "Already sent with this request ID." : "Message logged on timeline.");
       }
     },
@@ -958,7 +968,7 @@ export default function ContactScreen() {
   const qualifierSessions = qualifierSessionsQuery.data?.sessions ?? [];
   const activeQualifierSession =
     qualifierSessions.find((sess) => sess.status === "active") ?? qualifierSessions[0] ?? null;
-  const showUncontactedBanner = !contactedLocally && isLeadUncontacted(c);
+  const showUncontactedBanner = c.isLead !== false && !contactedLocally && isLeadUncontacted(c);
   // The workspace next step is a dated task, separate from the lead reminder.
   const nextTask = q.data?.tasks?.filter(task => task.status !== "done" && task.due)
     .sort((a, b) => a.due!.localeCompare(b.due!))[0];
@@ -1118,7 +1128,7 @@ export default function ContactScreen() {
             {heroSubtitle}
           </Text>
         ) : null}
-        {c.leadState || c.leadStatus || c.leadSource ? (
+        {c.isLead !== false && (c.leadState || c.leadStatus || c.leadSource) ? (
           <View style={s.heroPills}>
             {c.leadState || c.leadStatus ? (
               <Badge
@@ -1154,11 +1164,14 @@ export default function ContactScreen() {
         ))}
       </View>
 
-      {/* Grouped Lead Controls: Follow-Up, Stage, Groups, Quick Send Template */}
-      <InsetGroup header="Lead Status">
+      {nextTask?.due && <InsetGroup header="Next step">
         {nextTask?.due && <GroupRow icon="check-square" tile="blue" label={nextTask.title}
           sub={`Next task · ${dayLabel(nextTask.due)}`} testID="contact-next-task"
           onPress={() => router.push({ pathname: "/task/[id]", params: { id: nextTask.id } })} />}
+      </InsetGroup>}
+
+      {/* Grouped Lead Controls: Follow-Up, Stage, Groups, Quick Send Template */}
+      {c.isLead !== false && <InsetGroup header="Lead Status">
         <View style={s.insetBlock} testID="contact-follow-up-bar">
           <View style={s.blockHeaderRow}>
             <Text style={s.rowHeading}>Follow-Up</Text>
@@ -1269,7 +1282,7 @@ export default function ContactScreen() {
           onPress={() => openQuickPicker("templates")}
           testID="contact-quick-send-template"
         />
-      </InsetGroup>
+      </InsetGroup>}
 
       {signedIn && contactId ? <ContactDocs key={contactId} contactId={contactId} /> : null}
 

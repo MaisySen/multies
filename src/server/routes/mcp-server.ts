@@ -472,12 +472,12 @@ function registerSuiteTools(server: McpServer, deps: Deps, actor: Scoped, writab
   server.registerTool("search_docs", {
     title: "Search docs", annotations: ro, description: "Find docs by words in the title or text.",
     inputSchema: { q: z.string().max(200).optional(), projectId: z.string().optional() },
-  }, tool(async (x: { q?: string; projectId?: string }) => ({ docs: await listDocs(deps, a.orgId, x) })));
+  }, tool(async (x: { q?: string; projectId?: string }) => ({ docs: await listDocs(deps, a, x) })));
 
   server.registerTool("read_doc", {
     title: "Read a doc", annotations: ro, description: "A doc's plain text, title and links.",
     inputSchema: { id: z.string() },
-  }, tool(async (x: { id: string }) => { const d = await getDoc(deps, a.orgId, x.id); return { id: d.id, title: d.title, text: d.text, links: d.links, version: d.version, updatedAt: d.updatedAt }; }));
+  }, tool(async (x: { id: string }) => { const d = await getDoc(deps, a, x.id); return { id: d.id, title: d.title, text: d.text, links: d.links, version: d.version, updatedAt: d.updatedAt }; }));
 
   server.registerTool("create_doc", {
     title: "Create a doc", annotations: rw,

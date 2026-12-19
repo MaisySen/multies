@@ -22,7 +22,7 @@ import { addonHint, assertCanCreate, bumpCounter, getPlan, readCounter } from ".
 import { createApiKey, listApiKeys } from "../developer/api-keys";
 import { emitEvent } from "../developer/webhooks";
 import { routeRecipient } from "../mail/delivery";
-import { sendMessage, type SendResult } from "../mail/send";
+import { assertSendLevel, forwardedMark, sendMessage, type SendResult } from "../mail/send";
 import { isWorkspaceAdminRole } from "@/shared/roles";
 import { deprovisionMailbox } from "../mailserver";
 import { mailboxScope } from "../team";
@@ -260,13 +260,23 @@ export async function recordEvent(deps: Deps, orgId: string, agentId: string | n
  * The agent's address. A workspace domain when it has one (verified first); otherwise the
  * shared agent domain, when the deployment sets AGENT_MAIL_DOMAIN.
  */
+const preferredDomainOrder = sql`case when ${domains.status} = 'verified' then 0 else 1 end`;
+
+/** Read-only address choices. Expose the configured fallback, never provision it to open the dialog. */
+export async function agentInboxOptions(deps: Deps, actor: Actor) {
+  assertWorkspaceActor(actor);
+  const own = await deps.db.select({ id: domains.id, name: domains.name, status: domains.status }).from(domains)
+    .where(eq(domains.orgId, actor.orgId)).orderBy(preferredDomainOrder, asc(domains.createdAt), asc(domains.id));
+  return { domains: own, sharedDomain: own.length ? null : deps.config.agents.sharedDomain ?? null };
+}
+
 async function pickDomain(deps: Deps, orgId: string, domainId?: string) {
   if (domainId) {
     const d = await deps.db.select().from(domains).where(and(eq(domains.id, domainId), eq(domains.orgId, orgId))).get();
     if (!d) throw notFound("Domain");
     return { domain: d, shared: false };
   }
-  const own = await deps.db.select().from(domains).where(eq(domains.orgId, orgId)).orderBy(sql`case when ${domains.status} = 'verified' then 0 else 1 end`, asc(domains.createdAt)).get();
+  const own = await deps.db.select().from(domains).where(eq(domains.orgId, orgId)).orderBy(preferredDomainOrder, asc(domains.createdAt), asc(domains.id)).get();
   if (own) return { domain: own, shared: false };
   const shared = deps.config.agents.sharedDomain;
   if (!shared) throw new HttpError(409, "domain_required", "Add a domain first: agent inboxes get an address on one of your domains.");
@@ -479,6 +489,14 @@ export async function scopeFor(deps: Deps, actor: Actor): Promise<string[] | nul
   return mailboxScope(deps.db, actor);
 }
 
+/** Workspace Shared mail shows team inboxes the person can already open, excluding private/delegated copies. */
+export async function sharedInboxScope(deps: Deps, actor: Actor) {
+  const allowed = await scopeFor(deps, actor);
+  const boxes = await deps.db.select({ id: mailboxes.id }).from(mailboxes)
+    .where(and(eq(mailboxes.orgId, actor.orgId), eq(mailboxes.personal, false), allowed ? inIds(mailboxes.id, allowed) : undefined));
+  return boxes.map((box) => box.id);
+}
+
 async function agentNames(deps: Deps, orgId: string) {
   const rows = await deps.db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.orgId, orgId));
   return { agents: new Map(rows.map((r) => [r.id, r.name])) };
@@ -487,7 +505,7 @@ async function agentNames(deps: Deps, orgId: string) {
 const scopeCond = (scope: string[] | null) => (scope ? inIds(messages.mailboxId, scope) : undefined);
 
 /** Threads, newest first: one row per thread with its latest message. */
-export async function listThreads(deps: Deps, orgId: string, scope: string[] | null, q: { mailboxId?: string; folder?: string; unread?: boolean; before?: string; limit?: number; view?: ThreadView; assignee?: string; viewerUserId?: string | null; extra?: SQL }) {
+export async function listThreads(deps: Deps, orgId: string, scope: string[] | null, q: { mailboxId?: string; folder?: string; unread?: boolean; before?: string; limit?: number; view?: ThreadView; assignee?: string; viewerUserId?: string | null; extra?: SQL; sharedOnly?: boolean }) {
   const limit = Math.min(Math.max(q.limit ?? 25, 1), 100);
   if (q.mailboxId && scope && !scope.includes(q.mailboxId)) throw notFound("Mailbox");
   const conds = [eq(messages.orgId, orgId), scopeCond(scope), q.mailboxId ? eq(messages.mailboxId, q.mailboxId) : undefined, sql`${messages.folder} not in ('trash', 'drafts')`];
@@ -505,7 +523,7 @@ export async function listThreads(deps: Deps, orgId: string, scope: string[] | n
   const rows = page.slice(0, limit);
   const latest = rows.length
     // D1: at most 100 variables a statement; thread ids and the mailbox scope each bind one variable (inIds), R27.
-    ? (await deps.db.select().from(messages).where(and(eq(messages.orgId, orgId), inIds(messages.threadId, rows.map((r) => r.threadId)), scopeCond(scope))))
+    ? (await deps.db.select().from(messages).where(and(eq(messages.orgId, orgId), inIds(messages.threadId, rows.map((r) => r.threadId)), ...(q.sharedOnly ? conds : [scopeCond(scope)]))))
         .flat().sort((a, b) => Number(b.date) - Number(a.date))
     : [];
   const pending = rows.length
@@ -539,10 +557,10 @@ export async function listThreads(deps: Deps, orgId: string, scope: string[] | n
 }
 
 /** One thread as structured JSON: every message with its new text, codes, links and attachments. */
-export async function readThread(deps: Deps, actor: Actor, threadId: string, origin: string, headers?: Headers) {
-  const scope = await scopeFor(deps, actor);
+export async function readThread(deps: Deps, actor: Actor, threadId: string, origin: string, headers?: Headers, sharedOnly = false) {
+  const scope = sharedOnly ? await sharedInboxScope(deps, actor) : await scopeFor(deps, actor);
   const rows = await deps.db.select().from(messages)
-    .where(and(eq(messages.orgId, actor.orgId), eq(messages.threadId, threadId), scopeCond(scope), sql`${messages.folder} <> 'drafts'`)).orderBy(asc(messages.date));
+    .where(and(eq(messages.orgId, actor.orgId), eq(messages.threadId, threadId), scopeCond(scope), sharedOnly ? sql`${messages.folder} not in ('trash', 'drafts')` : sql`${messages.folder} <> 'drafts'`)).orderBy(asc(messages.date));
   if (!rows.length) throw notFound("Thread");
   const atts = await deps.db.select().from(attachments).where(inIds(attachments.messageId, rows.map((r) => r.id)));
   const names = await agentNames(deps, actor.orgId);
@@ -613,6 +631,8 @@ export interface AgentSendInput {
   text: string;
   html?: string;
   inReplyToId?: string;
+  forwardOfId?: string;
+  replyTo?: string;
   /** Files sent with the message, e.g. a meeting's calendar invite. */
   attachments?: { filename: string; contentType: string; contentBase64: string }[];
 }
@@ -639,6 +659,7 @@ export function presentApproval(r: typeof sendApprovals.$inferSelect) {
   return {
     id: r.id, agentId: r.agentId, mailboxId: r.mailboxId, threadId: r.threadId, status: r.status,
     to: p.to, cc: p.cc ?? [], bcc: p.bcc ?? [], subject: p.subject, text: p.text, html: p.html ?? null, inReplyToId: p.inReplyToId ?? null,
+    replyTo: p.replyTo ?? null, attachments: (p.attachments ?? []).map(({ filename, contentType }) => ({ filename, contentType })),
     decidedBy: r.decidedByEmail, decidedAt: r.decidedAt, note: r.note, messageId: r.messageId, error: r.error,
     expiresAt: r.expiresAt, createdAt: r.createdAt,
   };
@@ -654,8 +675,8 @@ async function deliverAsAgent(deps: Deps, orgId: string, a: Agent, mb: Mailbox, 
   // checked as the maker, so approvalMode "never" works there. Any other mailbox sends as before.
   const userId = approvedBy ? approvedBy.userId : from.personal && a.createdByUserId && from.ownerUserId === a.createdByUserId ? a.createdByUserId : "";
   const res = await sendMessage(deps, { ...asAgent(orgId, a, mb), userId }, {
-    mailboxId: from.id, to: input.to, cc: input.cc, bcc: input.bcc, subject: input.subject, text: input.text, html: input.html, inReplyToId: input.inReplyToId,
-  }, { agentId: a.id, attachments: input.attachments?.map((x) => ({ filename: x.filename, contentType: x.contentType, content: fromB64Or(x.contentBase64, () => new HttpError(422, "validation_failed", "Each attachment needs contentBase64 in base64.")) })) });
+    mailboxId: from.id, to: input.to, cc: input.cc, bcc: input.bcc, subject: input.subject, text: input.text, html: input.html, inReplyToId: input.inReplyToId, forwardOfId: input.forwardOfId, replyTo: input.replyTo,
+  }, { agentId: a.id, noQueue: true, attachments: input.attachments?.map((x) => ({ filename: x.filename, contentType: x.contentType, content: fromB64Or(x.contentBase64, () => new HttpError(422, "validation_failed", "Each attachment needs contentBase64 in base64.")) })) });
   await bumpCounter(deps.db, orgId, "agent_messages", deps.now());
   return res;
 }
@@ -667,7 +688,7 @@ async function deliverAsAgent(deps: Deps, orgId: string, a: Agent, mb: Mailbox, 
 export async function requestSend(deps: Deps, actor: Actor, agentId: string, input: AgentSendInput, opts: { requireApproval?: boolean } = {}): Promise<{ status: "sent"; result: SendResult } | { status: "pending_approval"; approval: ReturnType<typeof presentApproval> }> {
   assertActsAs(actor, agentId);
   const { a, mb } = await row(deps, actor.orgId, agentId);
-  const who = agentActor(a, mb);
+  const who = callerKind(actor) === "person" ? { ...actorFields(actor), agentId: a.id } : agentActor(a, mb);
   const fromId = input.mailboxId ?? a.mailboxId;
   // AIS1 review: read before the first check, so even a blocked send's row knows whether the mailbox is personal.
   // The same read the send needed anyway; only the two refusals before it (agent paused, mailbox not allowed) read
@@ -681,6 +702,13 @@ export async function requestSend(deps: Deps, actor: Actor, agentId: string, inp
   if (a.status !== "active") throw await block("agent_paused", "This agent is paused. A person can resume it in Agents.");
   const allowed = await agentMailboxIdsFor(deps, actor, a);
   if (!from || !allowed.includes(fromId)) throw await block("mailbox_not_allowed", "This agent can't send from that mailbox.");
+  if (callerKind(actor) === "person") {
+    await assertSendLevel(deps.db, actor, from, input);
+    if (input.forwardOfId && await forwardedMark(deps, actor, { ...input, mailboxId: from.id })) {
+      // Do not snapshot protected forwarded content into an agent approval.
+      throw await block("agent_protected_forward", "Forward this account message from a personal mailbox instead.");
+    }
+  }
   const recipients = [...input.to, ...(input.cc ?? []), ...(input.bcc ?? [])];
   const allow = parseAllow(a.allowedRecipients);
   const outside = recipients.filter((r) => !recipientAllowed(allow, r));
@@ -789,8 +817,21 @@ async function approvalFor(deps: Deps, actor: Actor, id: string, need: "reply" |
 export async function approveSend(deps: Deps, actor: Actor, id: string, edits: { subject?: string; text?: string } = {}) {
   const r = await approvalFor(deps, actor, id, "send");
   const { a, mb } = await row(deps, actor.orgId, r.agentId);
-  const from = (await deps.db.select().from(mailboxes).where(eq(mailboxes.id, r.mailboxId)).get())!;
-  const input = { ...(JSON.parse(r.payload) as AgentSendInput), ...(edits.subject !== undefined ? { subject: edits.subject } : {}), ...(edits.text !== undefined ? { text: edits.text } : {}) };
+  const from = await deps.db.select().from(mailboxes).where(and(eq(mailboxes.id, r.mailboxId), eq(mailboxes.orgId, actor.orgId))).get();
+  const original = JSON.parse(r.payload) as AgentSendInput;
+  const input = { ...original, ...(edits.subject !== undefined ? { subject: edits.subject } : {}), ...(edits.text !== undefined && edits.text !== original.text ? { text: edits.text, html: undefined } : {}) };
+  if (a.status !== "active") throw new HttpError(403, "agent_paused", "This agent is paused. Resume it before approving mail.");
+  if (!from || !(await agentMailboxIdsFor(deps, actor, a)).includes(r.mailboxId)) throw forbidden("This agent can no longer send from that mailbox.");
+  const allowed = parseAllow(a.allowedRecipients);
+  if (![...input.to, ...(input.cc ?? []), ...(input.bcc ?? [])].every((address) => recipientAllowed(allowed, address))) {
+    throw forbidden("One or more recipients are no longer allowed for this agent.");
+  }
+  const daily = await agentSentTodayQuery(deps.db, a, startOfUtcDay(deps.now())).get();
+  if ((daily?.n ?? 0) >= a.sendCapDaily) throw new HttpError(429, "agent_send_cap", "This agent has reached its daily send limit.");
+  const plan = await getPlan(deps.db, actor.orgId);
+  if ((await readCounter(deps.db, actor.orgId, "agent_messages", deps.now())) >= plan.limits.agentMessagesMonthly) {
+    throw planLimit("This workspace has reached its monthly agent message allowance.");
+  }
   // Claim it first so two people approving at once send once.
   const claimed = await deps.db.update(sendApprovals).set({ status: "sent", decidedByUserId: actor.userId || null, decidedByEmail: actor.email, decidedAt: deps.now() })
     .where(and(eq(sendApprovals.id, r.id), eq(sendApprovals.status, "pending"))).returning({ id: sendApprovals.id });

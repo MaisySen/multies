@@ -184,7 +184,7 @@ export function registerSuiteRoutes(api: OpenAPIHono<AppEnv>) {
   // ---------------------------------------------------------------- docs
   api.openapi(createRoute({ method: "get", path: "/docs", tags: tag("Docs"), summary: "List or search docs", security: secured,
     request: { query: z.object({ q: z.string().max(200).optional(), projectId: z.string().optional() }) }, responses: { 200: json(z.object({ docs: z.array(Doc) }), "Docs."), 401: errors[401] } }),
-  async (c) => send(c, { docs: await listDocs(c.var.deps, actor(c).orgId, c.req.valid("query")) }));
+  async (c) => send(c, { docs: await listDocs(c.var.deps, actor(c), c.req.valid("query")) }));
 
   api.openapi(createRoute({ method: "post", path: "/docs", tags: tag("Docs"), summary: "Create a doc", security: secured,
     description: "Send Tiptap JSON as content, or plain text as text. links ties it to tasks, projects, threads, contacts or deals.",
@@ -194,7 +194,7 @@ export function registerSuiteRoutes(api: OpenAPIHono<AppEnv>) {
   api.openapi(createRoute({ method: "get", path: "/docs/{id}", tags: tag("Docs"), summary: "Read a doc", security: secured,
     request: { params: Id }, responses: { 200: json(z.object({ doc: Doc }), "The doc, with content and plain text."), 401: errors[401], 404: errors[404] } }),
   async (c) => {
-    const doc = await getDoc(c.var.deps, actor(c).orgId, c.req.valid("param").id);
+    const doc = await getDoc(c.var.deps, actor(c), c.req.valid("param").id);
     c.header("etag", `"${doc.version}"`); // R28: send it back as If-Match on a write
     return send(c, { doc });
   });

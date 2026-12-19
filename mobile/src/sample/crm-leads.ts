@@ -128,10 +128,11 @@ function normalizePhoneSimple(raw: string | null | undefined, cc = "61"): string
 
 export function sampleCrmLeads(now: number, m1work: M1WorkState): SampleCrmLeadsState {
   const hour = 3_600_000;
-  const priya = m1work.contacts[0] as (ContactView & { lastViewedContentAt?: string | null }) | undefined;
+  const priya = m1work.contacts[0] as (ContactView & { lastViewedContentAt?: string | null; leadSource?: string }) | undefined;
   const tom = m1work.contacts[1];
-  if (priya && !priya.lastViewedContentAt) {
-    priya.lastViewedContentAt = iso(now - hour);
+  if (priya) {
+    priya.lastViewedContentAt ??= iso(now - hour);
+    priya.leadSource = "multies_form";
   }
 
   return {
@@ -232,6 +233,18 @@ export function crmLeadsRoute(
 ): unknown {
   if (!path.startsWith("/crm/")) return undefined;
   const b = (body ?? {}) as Record<string, unknown>;
+
+  // Match the real Leads endpoint: only records explicitly identified as sample leads.
+  if (path === "/crm/leads/contacts" && method === "GET") {
+    const q = (params.q ?? "").trim().toLowerCase();
+    const matches = m1work.contacts.filter((person) => {
+      const lead = person as ContactView & { leadSource?: string | null; displayName?: string | null };
+      return !!lead.leadSource && (!q || [lead.name, lead.displayName, lead.email, lead.phone]
+        .some((value) => value?.toLowerCase().includes(q)));
+    });
+    const limit = Math.max(1, Math.min(500, Number(params.limit) || 200));
+    return { contacts: matches.slice(0, limit), total: matches.length };
+  }
 
   // Duty status
   if (path === "/crm/leads/duty" && method === "GET") {

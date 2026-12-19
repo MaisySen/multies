@@ -189,7 +189,10 @@ describe("R118 inbox", () => {
     // A second ask inside 30 seconds is held back.
     expect((await owner.post("/api/social/inbox/sync")).body.skipped).toBe(true);
     expect((await items(owner, "?q=workshop")).items).toHaveLength(1);
-    expect((await items(owner, "?app=facebook")).items).toHaveLength(0);
+    const filtered = await items(owner, "?app=facebook");
+    expect(filtered.items).toHaveLength(0);
+    expect(filtered.counts).toEqual({ open: 0, unassigned: 0, mine: 0, done: 0 });
+    expect((await items(owner, "?app=testnet")).counts.open).toBe(5);
   });
 
   it("replies go to the network, failures say why, and a closed window refuses", async () => {

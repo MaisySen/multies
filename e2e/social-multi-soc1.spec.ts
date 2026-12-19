@@ -56,7 +56,8 @@ test("SOC1 several Facebook Pages: picker, accounts, composer per Page, schedule
   await page.setViewportSize({ width: 1280, height: 860 });
   await demo(page);
   await page.goto("/app/social/accounts");
-  await page.getByTestId("connect-facebook").getByRole("button", { name: /Connect Facebook/ }).click();
+  await page.getByTestId("connect-facebook").getByRole("link", { name: /Connect Facebook/ }).click();
+  await page.getByRole("dialog", { name: "Connect Facebook Pages" }).getByRole("button", { name: "Continue to sign-in" }).click();
   // Back from the sign in: the picker opens for the new login.
   const picker = page.getByTestId("page-picker");
   await expect(picker).toBeVisible({ timeout: 20_000 });

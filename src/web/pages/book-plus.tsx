@@ -99,7 +99,14 @@ export function PollVotePage() {
       setDone(true);
       await qc.invalidateQueries({ queryKey: ["pub-poll", token] });
     } catch (err) {
-      setError(errText(err));
+      if (err instanceof ApiError && err.code === "poll_changed") {
+        const fresh = await poll.refetch();
+        const valid = new Set(fresh.data?.options.map((o) => o.id) ?? []);
+        setAnswers((selected) => Object.fromEntries(Object.entries(selected).filter(([id]) => valid.has(id))));
+        setError("This poll changed. Check the times and send your answers again.");
+      } else {
+        setError(errText(err));
+      }
     } finally {
       setBusy(false);
     }

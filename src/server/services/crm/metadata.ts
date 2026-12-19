@@ -21,6 +21,7 @@ import { badRequest, conflict, notFound } from "../../lib/errors";
 import { inIds } from "../../lib/sql-chunks";
 import { appendContactTimelineEvent } from "./timeline";
 import { scheduleContactReminder } from "./follow-up";
+import { contactedLeadSql, leadMembershipSql } from "./lead-membership";
 
 export type CustomFieldEntityType = "contact" | "deal";
 export type CustomFieldType = "text" | "number" | "date" | "select" | "boolean";
@@ -1115,9 +1116,7 @@ export async function getLeadStatsBySource(deps: Deps, orgId: string) {
       id: contacts.id,
       leadSource: contacts.leadSource,
       source: contacts.source,
-      leadState: contacts.leadState,
-      firstResponseAt: contacts.firstResponseAt,
-      messageCount: contacts.messageCount,
+      isContacted: contactedLeadSql().mapWith(Boolean),
       followUpAt: contacts.followUpAt,
       lastViewedContentAt: contacts.lastViewedContentAt,
       createdAt: contacts.createdAt,
@@ -1127,9 +1126,8 @@ export async function getLeadStatsBySource(deps: Deps, orgId: string) {
       and(
         eq(contacts.orgId, orgId),
         isNull(contacts.deletedAt),
-        sql`coalesce(${contacts.leadState}, '') <> 'DEDUPED_MERGED'`,
+        leadMembershipSql(orgId),
         sql`coalesce(${contacts.leadState}, '') <> 'ARCHIVED'`,
-        sql`(${contacts.canonicalContactId} is null or ${contacts.canonicalContactId} not in ('__review__', '__pending__'))`,
       ),
     );
 
@@ -1145,12 +1143,7 @@ export async function getLeadStatsBySource(deps: Deps, orgId: string) {
     const bucket = bySource.get(src) ?? { total: 0, uncontacted: 0, contacted: 0 };
     bucket.total += 1;
 
-    const isContacted =
-      Boolean(row.firstResponseAt) ||
-      row.leadState === "CONTACTED" ||
-      row.leadState === "ENGAGED" ||
-      (row.messageCount ?? 0) > 0;
-    if (isContacted) {
+    if (row.isContacted) {
       bucket.contacted += 1;
       contactedLeads += 1;
     } else {
@@ -1230,6 +1223,7 @@ export async function bulkLeadAction(
     .select({
       id: contacts.id,
       firstResponseAt: contacts.firstResponseAt,
+      leadState: contacts.leadState,
     })
     .from(contacts)
     .where(and(eq(contacts.orgId, orgId), inIds(contacts.id, uniqueIds), isNull(contacts.deletedAt)));
@@ -1297,9 +1291,7 @@ export async function bulkLeadAction(
       await deps.db
         .update(contacts)
         .set({
-          leadState: "CONTACTED",
-          firstResponseAt: row.firstResponseAt ?? now,
-          lastContactAt: now,
+          leadStatus: "contacted",
           updatedAt: now,
         })
         .where(and(eq(contacts.orgId, orgId), eq(contacts.id, row.id)));
@@ -1319,11 +1311,15 @@ export async function bulkLeadAction(
 
   if (input.action === "mark_uncontacted") {
     for (const row of liveRows) {
+      if (row.firstResponseAt || row.leadState === "ENGAGED") {
+        failed += 1;
+        continue;
+      }
       await deps.db
         .update(contacts)
         .set({
           leadState: "ASSIGNED",
-          firstResponseAt: null,
+          leadStatus: "new",
           updatedAt: now,
         })
         .where(and(eq(contacts.orgId, orgId), eq(contacts.id, row.id)));

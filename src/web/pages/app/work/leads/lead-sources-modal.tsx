@@ -68,6 +68,7 @@ interface EmailParseResponse {
     name?: string;
     email?: string | null;
     phone?: string | null;
+    source?: string | null;
   };
 }
 
@@ -147,11 +148,9 @@ export function LeadSourcesModal({
     typeof window !== "undefined" ? window.location.origin : "https://app.multies.si";
 
   const [showEmailParser, setShowEmailParser] = useState(false);
-  const [emailFrom, setEmailFrom] = useState("notifications@realestate.com.au");
-  const [emailSubject, setEmailSubject] = useState("New inquiry: 42 Harbour St");
-  const [emailBody, setEmailBody] = useState(
-    "Name: Hannah Reid\nPhone: 0419 555 284\nEmail: hannah.reid@example.com.au\nMessage: Hi, can you send the brochure and inspection times for Saturday?",
-  );
+  const [emailFrom, setEmailFrom] = useState("");
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailBody, setEmailBody] = useState("");
 
   const [showImporter, setShowImporter] = useState(false);
   const [importFormat, setImportFormat] = useState<"csv" | "vcard">("csv");
@@ -227,28 +226,44 @@ export function LeadSourcesModal({
     onError: (err) => showError(err as Error),
   });
 
-  const emailParseMutation = useMutation({
-    mutationFn: () =>
-      api.post<EmailParseResponse>("/crm/leads/adapters/email-parse", {
-        from: emailFrom.trim() || undefined,
-        subject: emailSubject.trim(),
-        text: emailBody,
-        defaultCountryCode: "61",
-        ingest: true,
-      }),
+  const emailDraft = {
+    from: emailFrom.trim() || undefined,
+    subject: emailSubject.trim(),
+    text: emailBody,
+    defaultCountryCode: "61",
+  };
+  const emailPreviewMutation = useMutation({
+    mutationFn: (draft: typeof emailDraft) =>
+      api.post<EmailParseResponse>("/crm/leads/adapters/email-parse", { ...draft, ingest: false }),
+    onError: (err) => showError(err as Error),
+  });
+  const emailCaptureMutation = useMutation({
+    mutationFn: (draft: typeof emailDraft) =>
+      api.post<EmailParseResponse>("/crm/leads/adapters/email-parse", { ...draft, ingest: true }),
     onSuccess: (res) => {
-      toast.success("Forwarded email parsed and ingested as a lead.");
+      if (!res.lead) {
+        toast.error("The lead could not be confirmed. Try again.");
+        return;
+      }
+      toast.success(res.lead.duplicate ? "This inquiry was already captured." : "Lead added.");
       void qc.invalidateQueries({ queryKey: ["crm-leads"] });
       void qc.invalidateQueries({ queryKey: ["contacts"] });
       void qc.invalidateQueries({ queryKey: ["crm-dedupe-review"] });
-      const id = res.lead?.canonicalContactId || res.lead?.contactId;
-      if (id) {
-        onLeadCreated?.(id);
-        onClose();
-      }
+      const id = res.lead.canonicalContactId || res.lead.contactId;
+      if (id) onLeadCreated?.(id);
+      closeSources();
     },
     onError: (err) => showError(err as Error),
   });
+  const parsedEmail = emailPreviewMutation.data?.parsed;
+  const reviewedEmailDraft = emailPreviewMutation.variables;
+  const emailParserBusy = emailPreviewMutation.isPending || emailCaptureMutation.isPending;
+  const emailPreviewHasContact = Boolean(parsedEmail?.email || parsedEmail?.phone);
+
+  function closeSources() {
+    emailPreviewMutation.reset();
+    onClose();
+  }
 
   const previewImportMutation = useMutation({
     mutationFn: () =>
@@ -336,12 +351,12 @@ export function LeadSourcesModal({
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={closeSources}
       size="4xl"
       title="Lead Sources and Integrations"
       description="Connect ad forms, webhooks, forwarded emails, or bulk contact files to capture leads immediately."
       footer={
-        <Button variant="secondary" onClick={onClose}>
+        <Button variant="secondary" onClick={closeSources}>
           Done
         </Button>
       }
@@ -584,18 +599,19 @@ export function LeadSourcesModal({
                 <div className="flex items-center gap-2">
                   <IconMail className="h-4 w-4 text-muted" />
                   <h3 className="text-sm font-semibold text-fg">Email-to-Lead Parser</h3>
-                  <Badge tone="ok" dot>
-                    Connected
-                  </Badge>
                 </div>
                 <p className="mt-0.5 text-xs text-muted">
-                  Extract contact name, phone, email, and enquiry details from portal alert emails.
+                  Preview details from a forwarded inquiry before adding it to Leads.
                 </p>
               </div>
               <Button
                 size="sm"
                 variant="secondary"
-                onClick={() => setShowEmailParser((v) => !v)}
+                disabled={emailParserBusy}
+                onClick={() => {
+                  emailPreviewMutation.reset();
+                  setShowEmailParser((v) => !v);
+                }}
               >
                 <IconPlugZap className="h-3.5 w-3.5" />
                 {showEmailParser ? "Hide parser" : "Parse email"}
@@ -610,7 +626,11 @@ export function LeadSourcesModal({
                       <Input
                         {...props}
                         value={emailFrom}
-                        onChange={(e) => setEmailFrom(e.target.value)}
+                        disabled={emailParserBusy}
+                        onChange={(e) => {
+                          emailPreviewMutation.reset();
+                          setEmailFrom(e.target.value);
+                        }}
                         placeholder="alerts@portal.com"
                       />
                     )}
@@ -620,7 +640,11 @@ export function LeadSourcesModal({
                       <Input
                         {...props}
                         value={emailSubject}
-                        onChange={(e) => setEmailSubject(e.target.value)}
+                        disabled={emailParserBusy}
+                        onChange={(e) => {
+                          emailPreviewMutation.reset();
+                          setEmailSubject(e.target.value);
+                        }}
                         placeholder="New website inquiry"
                       />
                     )}
@@ -632,23 +656,51 @@ export function LeadSourcesModal({
                       {...props}
                       rows={4}
                       value={emailBody}
-                      onChange={(e) => setEmailBody(e.target.value)}
+                      disabled={emailParserBusy}
+                      onChange={(e) => {
+                        emailPreviewMutation.reset();
+                        setEmailBody(e.target.value);
+                      }}
                       placeholder="Paste lead notification email text..."
                     />
                   )}
                 </Field>
-                <div className="flex justify-end">
+                {parsedEmail && (
+                  <div role="status" className="space-y-2 rounded-lg border border-line bg-surface p-3 text-xs" data-testid="email-parse-preview">
+                    <p className="font-semibold text-fg">Preview only. No lead has been added.</p>
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-muted">
+                      {parsedEmail.name && <><dt>Name</dt><dd className="break-all text-fg">{parsedEmail.name}</dd></>}
+                      {parsedEmail.email && <><dt>Email</dt><dd className="break-all text-fg">{parsedEmail.email}</dd></>}
+                      {parsedEmail.phone && <><dt>Phone</dt><dd className="break-all text-fg">{parsedEmail.phone}</dd></>}
+                      {parsedEmail.source && <><dt>Detected source</dt><dd className="break-all text-fg">{parsedEmail.source}</dd></>}
+                    </dl>
+                    {!emailPreviewHasContact && <p className="text-warn">Include a phone number or email address before adding this lead.</p>}
+                  </div>
+                )}
+                <div className="flex flex-wrap justify-end gap-2">
                   <Button
                     size="sm"
-                    variant="primary"
-                    disabled={!emailBody.trim()}
-                    loading={emailParseMutation.isPending}
-                    onClick={() => emailParseMutation.mutate()}
-                    data-testid="email-parse-ingest-btn"
+                    variant={parsedEmail ? "secondary" : "primary"}
+                    disabled={!emailBody.trim() || emailParserBusy}
+                    loading={emailPreviewMutation.isPending}
+                    onClick={() => emailPreviewMutation.mutate(emailDraft)}
+                    data-testid="email-parse-preview-btn"
                   >
-                    <IconCheck className="h-3.5 w-3.5" />
-                    Parse and capture lead
+                    Preview lead
                   </Button>
+                  {emailPreviewHasContact && reviewedEmailDraft && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={emailParserBusy}
+                      loading={emailCaptureMutation.isPending}
+                      onClick={() => emailCaptureMutation.mutate(reviewedEmailDraft)}
+                      data-testid="email-parse-ingest-btn"
+                    >
+                      <IconCheck className="h-3.5 w-3.5" />
+                      Add to Leads
+                    </Button>
+                  )}
                 </div>
               </div>
             )}

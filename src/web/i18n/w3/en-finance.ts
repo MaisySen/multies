@@ -28,7 +28,7 @@ export const enFinance = {
   "invoices.kind.bill": "bill",
   "invoices.state.draft": "Draft",
   "invoices.state.unpaid": "Unpaid",
-  "invoices.state.issued": "Sent",
+  "invoices.state.issued": "Issued",
   "invoices.state.part_paid": "Part paid",
   "invoices.state.paid": "Paid",
   "invoices.state.overdue": "Overdue",

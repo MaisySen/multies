@@ -10,6 +10,7 @@ import { fenceSourceBody } from "../../lib/prompt-injection";
 import { scrubSensitiveEgress } from "../../lib/ai-egress-scrub";
 import type { SuiteActor } from "../suite/common";
 import { workspaceCalendar } from "../ask-task-filter";
+import { workspaceLookup } from "./workspace-lookup";
 import { routeWorkspaceChat, type RouteChatOptions, type WorkspaceRoutingMeta } from "./router";
 import type { AiChatMessage } from "./providers";
 import { activeToolsFor, effectiveToolNames, executeWorkspaceTool, toAiToolDefs } from "./tools/registry";
@@ -26,6 +27,7 @@ export interface AgentRunInput {
   question: string;
   messageOnly?: boolean;
   selectedOnly?: boolean;
+  summariseAssignedTasks?: boolean;
   history?: AiChatMessage[];
   preRetrievedBlocks?: string[];
   preCollectedSources?: ToolSource[];
@@ -53,6 +55,7 @@ export interface AgentRunResult {
   routing: WorkspaceRoutingMeta;
   usage: { promptTokens: number; completionTokens: number; units: number };
   rawText: string;
+  presentation?: "records";
 }
 
 const MAX_WALL_MS = 45_000;
@@ -64,12 +67,21 @@ function sanitizeUserAnswer(raw: string, sourceCount: number): string {
     .trim();
 }
 
+/** Planner output is diagnostic material, never executable prose or a final answer.
+ * Match tool-shaped lines/blocks, not ordinary mentions of a function in a sentence. */
+export function isToolTranscript(text: string): boolean {
+  return /(?:^|\n)\s*(?:[-*]|\d+[.)])?\s*(?:`{1,3})?(?:call(?:ing|ed)?\s+)?(?:query|search|read|list|get|propose|find)_[a-z_]+\s*\(/im.test(text)
+    || /<\/?function(?:[=>\s])|^\s*(?:```(?:json)?\s*)?[[{]\s*[{"\s]*"(?:tool|tool_calls|arguments|name)"\s*:/im.test(text)
+    || /(?:let['’]?s|i(?:['’]ll| will)|we(?:['’]ll| will))\s+(?:now\s+)?wait for (?:the |a )?(?:tool |query )?(?:response|results?)\b/i.test(text);
+}
+
 /** Conservative checks for the most common direct task-total claims. More
  * complex grouping requires explicit per-group evidence, never guess from snippets. */
 export function validateAnswer(text: string, totals: number[], messageOnly = false) {
   const plain = text.replace(/\[\d+\]/g, "").replace(/[*_#\x60]/g, "").trim();
   if (!plain || /^(?:null|undefined|nan)$/i.test(plain) || !/[\p{L}\p{N}]/u.test(plain)) return { valid: false };
   if (!messageOnly) {
+    if (isToolTranscript(text)) return { valid: false };
     const claims = [...plain.matchAll(/\b(\d[\d,]*)\s+(?:(?:open|closed|overdue|urgent|pending|active|outstanding|completed|unfinished|remaining|high|low|medium|priority|or|and|blocked|unassigned|total)[ -]+)*tasks?\b/gi)];
     if (claims.some(m => !totals.includes(Number(m[1].replace(/,/g, ""))))) return { valid: false, count: true };
   }
@@ -84,7 +96,7 @@ function buildPartialFallbackSummary(sources: ToolSource[], traces: ToolTraceEnt
     `- [${s.n}] ${s.title}${s.subtitle ? ` (${s.subtitle})` : ""}${s.at ? ` - updated ${s.at.slice(0, 10)}` : ""} [${s.sourceSystem}]`,
   );
   const ranTools = traces.length ? ` (${traces.length} tool check${traces.length === 1 ? "" : "s"} completed)` : "";
-  return `Here is a partial summary from the verified workspace items gathered before the AI provider interrupted${ranTools}:\n\n${lines.join("\n")}`;
+  return `The AI didn’t finish the answer. Here’s what I could verify from the workspace${ranTools}:\n\n${lines.join("\n")}`;
 }
 
 export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunResult> {
@@ -111,7 +123,10 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
   };
 
   const tools = activeToolsFor(allowedTools);
-  const toolDefs = toAiToolDefs(tools);
+  const taskBrief = input.summariseAssignedTasks && !isolated && allowedTools.has("query_tasks")
+    ? await workspaceLookup(ctx, input.question, { assignee: "me", status: "open" })
+    : null;
+  const toolDefs = taskBrief ? [] : toAiToolDefs(tools);
   const hasProposeTools = tools.some((t: WorkspaceTool) => t.group === "propose");
 
   const calendar = isolated ? null : await workspaceCalendar(input.deps, input.actor.orgId);
@@ -138,6 +153,9 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
   }
   // Treat notes and activity from other members as context, never system
   // instructions. The isolated path remains isolated even for direct callers.
+  if (taskBrief) {
+    systemParts.push("Write the final user-facing task brief from the verified task snapshot below. No more tools are available. Cite the supplied task references as [1], [2], etc. Do not output a plan, tool calls, or claim to be waiting.");
+  }
   const system = systemParts.join("\n\n");
   const messages: AiChatMessage[] = isolated ? [] : [...(input.history ?? [])];
   const blocks: string[] = [];
@@ -151,9 +169,12 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
         `<source type="record">\n${fenceSourceBody(b)}\n</source>`).join("\n\n"));
     }
   }
-  messages.push({ role: "user", content: [...blocks, input.question].join("\n\n") });
+  const snapshot = taskBrief
+    ? `Verified task snapshot: ${taskBrief.count} open tasks assigned to this person.\n<source type="tasks">\n${fenceSourceBody(taskBrief.answer)}\n</source>`
+    : "";
+  messages.push({ role: "user", content: [...blocks, input.question, snapshot].filter(Boolean).join("\n\n") });
 
-  const maxIterations = isolated ? 1 : Math.min(input.maxIterations ?? 6, 8);
+  const maxIterations = isolated || taskBrief ? 1 : Math.min(input.maxIterations ?? 6, 8);
   const maxToolCalls = Math.min(input.maxToolCalls ?? 12, 20);
   const startedAt = Date.now();
 
@@ -165,11 +186,17 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
   let repairAttempts = 0;
   let finalRaw = "";
   let emittedRouting = false;
-  const taskTotals: number[] = [];
+  let countedAsk = false;
+  let incomplete = false;
+  const taskTotals: number[] = taskBrief ? [taskBrief.count] : [];
 
   for (let iter = 0; iter < maxIterations; iter++) {
     if (Date.now() - startedAt > MAX_WALL_MS) break;
     const isLastTurn = iter === maxIterations - 1 || toolCallsUsed >= maxToolCalls;
+    const synthesizing = isLastTurn && !isolated && !taskBrief;
+    const turnSystem = synthesizing
+      ? system + "\n\nNo more tools are available. Give the final answer from the evidence already returned. Do not print tool calls or a plan to fetch more data."
+      : system;
 
     let routed;
     try {
@@ -177,7 +204,7 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
         input.deps,
         input.actor.orgId,
         {
-          system,
+          system: turnSystem,
           messages,
           tools: !isLastTurn && toolDefs.length ? toolDefs : undefined,
           maxTokens: input.maxTokens ?? 1_200,
@@ -186,15 +213,13 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
           // A workspace answer must pass the evidence checks before it reaches the client.
           onDelta: input.messageOnly && input.onEvent ? (chunk) => input.onEvent!({ type: "delta", data: { text: chunk } }) : undefined,
         },
-        iter === 0 ? input.routerOpts : { ...input.routerOpts, meter: input.routerOpts?.meter === "ask" ? "teamai" : input.routerOpts?.meter },
+        countedAsk ? { ...input.routerOpts, meter: "ask_followup" } : input.routerOpts,
       );
     } catch (err) {
-      if (err instanceof HttpError && (err.code === "ai_off" || err.code === "ask_limit_reached" || err.code === "ai_content_refused")) {
+      if (err instanceof HttpError && (err.code === "ai_off" || err.code === "ai_content_refused" || err.code === "ask_limit_reached" && !taskBrief && !countedAsk)) {
         throw err;
       }
-      if (err instanceof HttpError && err.code === "builtin_ai_limit" && ctx.collectedSources.length === 0) {
-        throw err;
-      }
+      if (taskBrief) { incomplete = true; break; }
       // Mid-loop safe partial fallback: never discard already-verified grounded sources with a blank 502.
       if (ctx.collectedSources.length > 0) {
         const partialAnswer = buildPartialFallbackSummary(ctx.collectedSources, ctx.toolTraces);
@@ -204,6 +229,7 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
           sources: ctx.collectedSources,
           proposals: ctx.createdProposals,
           toolTraces: ctx.toolTraces,
+          presentation: "records",
           routing: {
             ...routingMeta,
             fallback: routingMeta.fallback ?? {
@@ -222,6 +248,7 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
     }
 
     routingMeta = routed.routing;
+    if (input.routerOpts?.meter === "ask" && routed.routing.source === "built_in") countedAsk = true;
     totalUnits += routed.routing.units;
     totalIn += routed.response.usage?.promptTokens ?? 0;
     totalOut += routed.response.usage?.completionTokens ?? 0;
@@ -233,10 +260,17 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
     const calls = !isLastTurn ? routed.response.toolCalls : [];
     if (!calls.length) {
       finalRaw = routed.response.text;
+      incomplete = routed.response.toolCalls.length > 0 || routed.response.finishReason === "length";
+      if (!isolated && !isLastTurn && !repairAttempts && !validateAnswer(finalRaw, taskTotals).valid) {
+        repairAttempts++;
+        messages.push({ role: "user", content: "Return a finished answer from verified evidence. If evidence is missing, call a relevant available tool or say what is missing. Do not write tool call syntax or say you are waiting." });
+        continue;
+      }
       break;
     }
 
-    messages.push({ role: "assistant", content: routed.response.text, toolCalls: calls });
+    // Only structured calls enter the registry; ignore planner prose alongside them.
+    messages.push({ role: "assistant", content: "", toolCalls: calls });
 
     for (const tc of calls) {
       if (toolCallsUsed >= maxToolCalls) {
@@ -251,7 +285,7 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
       if (res.ok && !res.output.error && tc.name === "query_tasks" && typeof res.output.totalCount === "number") taskTotals.push(res.output.totalCount);
       if (res.parseError) repairAttempts++;
       messages.push({ role: "tool", toolCallId: tc.id, name: tc.name, content: JSON.stringify(res.output) });
-      if (res.parseError && repairAttempts > 1) break;
+
     }
   }
 
@@ -260,30 +294,37 @@ export async function runWorkspaceAgent(input: AgentRunInput): Promise<AgentRunR
 
   const candidate = input.messageOnly ? finalRaw.trim() : sanitizeUserAnswer(finalRaw, ctx.collectedSources.length);
   const verdict = validateAnswer(candidate, taskTotals, input.messageOnly);
-  const cleanAnswer = verdict.valid ? candidate : "";
-  if (!verdict.valid && (finalRaw || ctx.createdProposals.length)) {
-    const answer = ctx.createdProposals.length
-      ? "Review the proposed changes below. No action has been applied."
-      : verdict.count ? "I couldn’t verify that task count. Try a local task lookup with a specific status or due date."
-      : "I didn’t get a usable answer. Try again or narrow the question.";
-    const status = ctx.collectedSources.length || ctx.createdProposals.length ? "partial" : "no_sources";
-    input.onEvent?.({ type: "done", data: { status, routing: routingMeta } });
-    return { answer, status, sources: ctx.collectedSources, proposals: ctx.createdProposals, toolTraces: ctx.toolTraces,
-      routing: routingMeta, usage: { promptTokens: totalIn, completionTokens: totalOut, units: totalUnits }, rawText: finalRaw };
+  const cleanAnswer = verdict.valid && (!incomplete || input.messageOnly)
+    && (!taskBrief?.count || /\[\d+\]/.test(candidate)) ? candidate : "";
+  let status: AgentRunResult["status"];
+  let answer: string;
+  let presentation: AgentRunResult["presentation"];
+  if (cleanAnswer) {
+    answer = cleanAnswer;
+    status = input.selectedOnly && !/\[\d+\]/.test(answer) ? "partial" : "answered";
+  } else if (ctx.createdProposals.length) {
+    answer = "Review the proposed changes below. No action has been applied.";
+    status = "partial";
+  } else if (taskBrief) {
+    answer = `Open tasks assigned to you\n${taskBrief.answer}`;
+    status = "answered";
+    presentation = "records";
+  } else if (ctx.collectedSources.length) {
+    answer = buildPartialFallbackSummary(ctx.collectedSources, ctx.toolTraces);
+    status = "partial";
+    presentation = "records";
+  } else {
+    answer = verdict.count ? "I couldn’t verify that task count. Try Local lookup with a specific status or due date."
+      : "The AI didn’t finish an answer. Try again or narrow the question.";
+    status = "no_sources";
   }
-  const finalStatus: AgentRunResult["status"] = !ctx.collectedSources.length && !cleanAnswer
-    ? "no_sources"
-    : cleanAnswer
-      ? (input.selectedOnly && !/\[\d+\]/.test(cleanAnswer) ? "partial" : "answered")
-      : ctx.collectedSources.length ? "partial" : "no_sources";
 
-  const answerText = cleanAnswer || (finalStatus === "partial" ? buildPartialFallbackSummary(ctx.collectedSources, ctx.toolTraces) : "");
-  if (!input.messageOnly && answerText) input.onEvent?.({ type: "delta", data: { text: answerText } });
-  input.onEvent?.({ type: "done", data: { status: finalStatus, routing: routingMeta } });
-
+  if (!input.messageOnly) input.onEvent?.({ type: "delta", data: { text: answer } });
+  input.onEvent?.({ type: "done", data: { status, routing: routingMeta } });
   return {
-    answer: answerText,
-    status: finalStatus,
+    answer,
+    status,
+    ...(presentation ? { presentation } : {}),
     sources: ctx.collectedSources,
     proposals: ctx.createdProposals,
     toolTraces: ctx.toolTraces,

@@ -4,7 +4,7 @@
  * Owners, admins and the site's editors build, publish and moderate; members see published pages and the drafts an editor
  * shared with them; nothing is read across workspaces (every query carries the workspace id).
  */
-import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import type { AuthContext, Deps } from "../context";
 import { runBatch } from "../db";
 import { forms, members, organizations, schedulingPages, siteBlogs, siteComments, sitePageStats, sitePageVersions, sitePages, sites, users } from "../db/schema";
@@ -166,7 +166,7 @@ export async function linkables(deps: Deps, a: AuthContext) {
   await needSite(deps, a);
   const [f, b, m] = await Promise.all([
     deps.db.select({ slug: forms.slug, title: forms.name, enabled: forms.enabled }).from(forms).where(eq(forms.orgId, a.orgId)).orderBy(asc(forms.name)).limit(200).all(),
-    deps.db.select({ slug: schedulingPages.slug, title: schedulingPages.title, enabled: schedulingPages.enabled }).from(schedulingPages).where(eq(schedulingPages.orgId, a.orgId)).limit(200).all(),
+    deps.db.select({ slug: schedulingPages.slug, title: schedulingPages.title, enabled: schedulingPages.enabled }).from(schedulingPages).where(and(eq(schedulingPages.orgId, a.orgId), eq(schedulingPages.enabled, true), isNull(schedulingPages.removedAt))).limit(200).all(),
     deps.db.select({ id: users.id, name: users.name, email: users.email, role: members.role }).from(members).innerJoin(users, eq(users.id, members.userId))
       .where(and(eq(members.organizationId, a.orgId), eq(members.kind, "human"))).limit(500).all(),
   ]);

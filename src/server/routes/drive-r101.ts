@@ -39,6 +39,27 @@ const StarBody = z.object({ ids: Ids, on: z.boolean() }).strict();
 const SharesBody = z.object({ shares: z.array(z.object({ userId: z.string().min(1).max(80), role: z.enum(["view", "edit"]) }).strict()).max(100) }).strict();
 
 const actor = (c: Context<AppEnv>) => c.var.auth;
+const UploadToken = z.uuid();
+
+/** Receipt IDs are scoped to the uploader and workspace. A matching filename is not a receipt. */
+async function uploadId(c: Context<AppEnv>, token: string) {
+  if (!UploadToken.safeParse(token).success) throw new HttpError(422, "validation_failed", "Invalid upload receipt.");
+  const { orgId, userId } = actor(c);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([orgId, userId, token])));
+  return `drvu_${Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+async function queueDocumentAfterSave(c: Context<AppEnv>, item: Awaited<ReturnType<typeof uploadFile>>) {
+  if (item.space === "brand") return;
+  const deps = c.var.deps;
+  try {
+    await docEnqueue(deps, actor(c), { id: item.id, name: item.name, sizeBytes: item.sizeBytes, kind: "file" });
+  } catch (error) {
+    // The file is already durable. A secondary indexing failure must not invite another upload.
+    deps.reportError?.(error, { where: "drive.doc-inbox.enqueue" });
+    deps.log?.warn("Drive file saved but document indexing could not be queued", { itemId: item.id });
+  }
+}
 
 function on(c: Context<AppEnv>) {
   if (!flagOnNow(c, "filesPlus")) throw notFound("Page"); // OPS1: per workspace flag (after requireAuth)
@@ -82,13 +103,18 @@ export function driveRoutes() {
     .get("/usage", async (c) => c.json(await usage(c.var.deps, actor(c).orgId)))
     .get("/tags", async (c) => c.json({ tags: await brandTags(c.var.deps, actor(c).orgId) }))
     .post("/folders", async (c) => c.json({ item: await createFolder(c.var.deps, actor(c), await parseBody(c, FolderBody)) }))
+    .get("/uploads/:token", async (c) => c.json({
+      item: (await getDetail(c.var.deps, actor(c), await uploadId(c, c.req.param("token")))).item,
+    }))
     .put("/upload", async (c) => {
       const space = (c.req.query("space") ?? "team") as DriveSpace;
       if (!(DRIVE_SPACES as readonly string[]).includes(space)) throw new HttpError(422, "validation_failed", "Unknown space.");
+      const token = c.req.query("receipt");
+      const id = token ? await uploadId(c, token) : undefined;
       const bytes = await readBody(c);
-      const item = await uploadFile(c.var.deps, actor(c), { space, parentId: c.req.query("parent") || null, unitId: c.req.query("unitId") || null, name: c.req.query("name") ?? "", contentType: fileType(c), bytes });
+      const item = await uploadFile(c.var.deps, actor(c), { space, parentId: c.req.query("parent") || null, unitId: c.req.query("unitId") || null, name: c.req.query("name") ?? "", contentType: fileType(c), bytes, uploadId: id });
       // R102: a new upload joins Documents (read in the background, within the daily limit). Brand library files are not read.
-      if (space !== "brand") await docEnqueue(c.var.deps, actor(c), { id: item.id, name: item.name, sizeBytes: item.sizeBytes, kind: "file" });
+      await queueDocumentAfterSave(c, item);
       return c.json({ item });
     })
     .get("/items/:id", async (c) => c.json(await getDetail(c.var.deps, actor(c), c.req.param("id"), { trashed: c.req.query("trashed") === "1" })))
@@ -99,7 +125,7 @@ export function driveRoutes() {
       const via = c.req.query("via");
       const d = await addVersion(c.var.deps, actor(c), c.req.param("id"), { bytes, contentType: fileType(c), base: c.req.query("base") || null, note: via === "editor" ? "Saved in the editor" : null });
       // R102: a new version is read again (its fields a person corrected stay).
-      if (d.item.space !== "brand") await docEnqueue(c.var.deps, actor(c), { id: d.item.id, name: d.item.name, sizeBytes: d.item.sizeBytes, kind: "file" });
+      await queueDocumentAfterSave(c, d.item);
       return c.json(d);
     })
     .get("/items/:id/content", async (c) => {

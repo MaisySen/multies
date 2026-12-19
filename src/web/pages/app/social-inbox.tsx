@@ -21,7 +21,7 @@ import {
 } from "@/web/components/ui/icon";
 import { networkLabel } from "@/shared/social-p2";
 import {
-  INBOX_KIND_LABEL, NOTE_MAX, REPLY_MAX, fillSavedReply, replyWindow,
+  INBOX_KIND_LABEL, NETWORK_CAPS, NOTE_MAX, REPLY_MAX, TEST_NETWORK, fillSavedReply, replyWindow,
   type InboxItemView, type InboxListResponse, type InboxNoteView, type InboxThreadResponse, type SavedReplyView,
 } from "@/shared/social-p2b";
 import { LoadErrorInline } from "@/web/components/load-error-t1g";
@@ -376,11 +376,17 @@ export function SocialInboxPage() {
 
   if (!on) return <div><PageHeader title={tr("social_inbox.title")} /><Card className="p-5 text-sm text-muted">{tr("social_inbox.disabled")}</Card></div>;
   const data = list.data;
-  const visibleItems = (data?.items ?? []).filter((it) => it.kind !== "message" || it.id === selected);
-  const dmCount = (data?.items ?? []).filter((it) => it.kind === "message").length;
-  const apps = [...new Set((data?.sources ?? []).filter((s) => s.state !== "posting_only").map((s) => s.app))];
-  const counts = data?.counts;
-  const problems = (data?.sources ?? []).filter((s) => s.state === "error" || s.state === "posting_only");
+  const networkItems = (data?.items ?? []).filter((it) => !app || it.app === app);
+  const visibleItems = networkItems.filter((it) => it.kind !== "message" || it.id === selected);
+  const dmCount = networkItems.filter((it) => it.kind === "message").length;
+  // Use supported comment networks even before the first sync, so a workspace can filter an empty inbox.
+  const apps = Object.keys(NETWORK_CAPS).filter((a) => {
+    const caps = NETWORK_CAPS[a]!;
+    return (caps.comments || caps.mentions) && (a !== TEST_NETWORK || data?.test === true);
+  });
+  if (app && !apps.includes(app)) apps.push(app);
+  const counts = list.isPlaceholderData ? undefined : data?.counts;
+  const problems = (data?.sources ?? []).filter((s) => (!app || s.app === app) && (s.state === "error" || s.state === "posting_only"));
   const noSources = !!data && !data.sources.some((s) => s.state !== "posting_only") && !visibleItems.length;
 
   return (
@@ -406,7 +412,7 @@ export function SocialInboxPage() {
             );
           })}
         </div>
-        <Select value={app} onChange={(e) => set("app", e.target.value || null)} className="h-9 w-40" aria-label={tr("social_inbox.network_aria")}>
+        <Select value={app} onChange={(e) => setMany({ app: e.target.value || null, item: null })} className="h-9 w-40" aria-label={tr("social_inbox.network_aria")}>
           <option value="">{tr("social_inbox.all_networks")}</option>
           {apps.map((a) => <option key={a} value={a}>{appName(a)}</option>)}
         </Select>

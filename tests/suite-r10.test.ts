@@ -59,8 +59,10 @@ describe("team chat", () => {
     const mate = await teammate();
     const g = await general();
     expect(g).toBeTruthy();
-    // Sam joins by reading the channel; Olive mentions Sam.
+    // Reading cannot silently rejoin someone who chose Leave; Sam explicitly subscribes.
     expect((await mate.client.post(`/api/chat/channels/${g.id}/read`, {})).status).toBe(200);
+    expect((await mate.client.get(`/api/chat/channels/${g.id}`)).body.channel.joined).toBe(false);
+    expect((await mate.client.post(`/api/chat/channels/${g.id}/join`)).status).toBe(200);
     const post = await c.post(`/api/chat/channels/${g.id}/messages`, { body: `Morning <@member:${mate.id}>, can you check the quote?` });
     expect(post.status).toBe(201);
     expect(post.body.message.mentions).toEqual([{ type: "member", id: mate.id, name: "Sam Mate" }]);
@@ -251,6 +253,29 @@ describe("repeating tasks", () => {
     expect(((await c.get(`/api/tasks?projectId=${p.id}`)).body.tasks as { title: string }[]).filter((x) => x.title === "Pay super")).toHaveLength(2);
     // Stop repeating.
     expect((await c.patch(`/api/tasks/${next.id}`, { repeat: null })).body.task.repeat).toBeNull();
+  });
+});
+
+describe("doc template editor snapshot", () => {
+  beforeEach(setup);
+
+  it("copies the current draft without changing the source and still checks the source workspace", async () => {
+    const source = (await c.post("/api/docs", { title: "Original", text: "Stored body" })).body.doc;
+    const docSnapshot = { title: "Current title", content: { type: "doc", content: [
+      { type: "paragraph", content: [{ type: "text", text: "Fresh draft", marks: [{ type: "bold" }] }] },
+    ] } };
+    const save = await c.post("/api/templates", { kind: "doc", fromDocId: source.id, docSnapshot });
+    expect(save.status).toBe(201);
+    expect(save.body.template.name).toBe("Current title");
+    const used = await c.post(`/api/templates/${save.body.template.id}/use`, {});
+    expect(used.status).toBe(201);
+    const copy = (await c.get(`/api/docs/${used.body.doc.id}`)).body.doc;
+    expect(copy.text).toBe("Fresh draft");
+    expect(copy.content.content[0].content[0].marks).toEqual([{ type: "bold" }]);
+    expect((await c.get(`/api/docs/${source.id}`)).body.doc).toMatchObject({ title: "Original", text: "Stored body" });
+    const other = new Client(ctx.app);
+    await other.signup("other@example.com", "Other Owner", "Other workspace");
+    expect((await other.post("/api/templates", { kind: "doc", fromDocId: source.id, docSnapshot })).status).toBe(404);
   });
 });
 

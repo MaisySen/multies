@@ -22,7 +22,7 @@ import { SETTINGS_GROUPS, SETTINGS_GROUPS_P2 } from "@/web/pages/app/settings";
 import { buildEntries, PAGE_FEATURES } from "@/web/components/tools/tool-directory";
 
 type Route = { path: string; element: string };
-const REDIRECTS = new Set(["Moved", "MovedSocial"]);
+const REDIRECTS = new Set(["Moved", "MovedInvoice", "MovedSocial"]);
 
 const sourceOf = (src: string, name = "router.tsx") => ts.createSourceFile(name, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const propOf = (o: ts.ObjectLiteralExpression, name: string) =>

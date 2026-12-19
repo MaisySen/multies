@@ -65,7 +65,7 @@ import {
 } from "../db/schema";
 import { HttpError, badRequest, notFound } from "../lib/errors";
 import { containsAny } from "../lib/like-search";
-import { inChunks, inIds, notInIds } from "../lib/sql-chunks";
+import { inChunks, inIds } from "../lib/sql-chunks";
 import { parseBody, requireAuth } from "../middleware";
 import { flagOnForOwner, flagOnNow } from "../services/console/flag-gate";
 import {
@@ -77,7 +77,7 @@ import {
   reassignLeadManually,
   setMemberDutyStatus,
 } from "../services/crm/assignment";
-import { presentContact } from "../services/suite/contacts";
+import { presentContact, promoteContactToLead } from "../services/suite/contacts";
 import { pushToUsers } from "../services/suite/push";
 import {
   listContactConsents,
@@ -89,6 +89,7 @@ import {
   resolveDedupeReview,
 } from "../services/crm/dedupe";
 import { ingestLead } from "../services/crm/intake";
+import { contactedLeadSql, leadMembershipSql } from "../services/crm/lead-membership";
 import {
   assignContactGroup,
   bulkLeadAction,
@@ -395,6 +396,7 @@ async function queryFilteredLeads(
   orgId: string,
   currentUserId: string,
   query: {
+    contactId?: string;
     tab?: string;
     q?: string;
     source?: string;
@@ -416,15 +418,15 @@ async function queryFilteredLeads(
   const conds: SQL[] = [
     eq(contacts.orgId, orgId),
     isNull(contacts.deletedAt),
-    sql`coalesce(${contacts.leadState}, '') <> 'DEDUPED_MERGED'`,
-    sql`(${contacts.canonicalContactId} is null or ${contacts.canonicalContactId} not in ('__review__', '__pending__'))`,
+    leadMembershipSql(orgId),
+    sql`coalesce(${contacts.leadState}, '') <> 'ARCHIVED'`,
   ];
+
+  if (query.contactId) conds.push(eq(contacts.id, query.contactId));
 
   const tab = query.tab?.trim() || "all";
   if (tab === "uncontacted") {
-    conds.push(isNull(contacts.firstResponseAt));
-    const notContacted = notInIds(contacts.leadState, ["CONTACTED", "ENGAGED"]);
-    if (notContacted) conds.push(notContacted);
+    conds.push(sql`not ${contactedLeadSql()}`);
   } else if (tab === "follow_ups") {
     conds.push(isNotNull(contacts.followUpAt));
   } else if (tab === "recently_viewed") {
@@ -493,13 +495,9 @@ async function queryFilteredLeads(
 
   const contactedStatus = query.contactedStatus?.trim();
   if (contactedStatus === "contacted") {
-    conds.push(
-      or(isNotNull(contacts.firstResponseAt), inIds(contacts.leadState, ["CONTACTED", "ENGAGED"]))!,
-    );
+    conds.push(contactedLeadSql());
   } else if (contactedStatus === "uncontacted") {
-    conds.push(isNull(contacts.firstResponseAt));
-    const notContacted = notInIds(contacts.leadState, ["CONTACTED", "ENGAGED"]);
-    if (notContacted) conds.push(notContacted);
+    conds.push(sql`not ${contactedLeadSql()}`);
   }
 
   const dateFrom = parseQueryDate(query.dateFrom);
@@ -759,6 +757,16 @@ export function crmLeadsRoutes(): Hono<AppEnv> {
     );
     return c.json(result);
   });
+  app.get("/contacts/:contactId", async (c) => {
+    const { contacts: matches } = await queryFilteredLeads(
+      c.var.deps, c.var.auth.orgId, c.var.auth.userId, { contactId: c.req.param("contactId"), limit: 1 },
+    );
+    if (!matches[0]) throw notFound("Lead");
+    return c.json({ contact: matches[0] });
+  });
+  app.post("/contacts/:contactId/promote", async (c) => {
+    return c.json(await promoteContactToLead(c.var.deps, c.var.auth, c.req.param("contactId")));
+  });
   app.post("/contacts/bulk", async (c) => {
     const body = await parseBody(c, BulkLeadActionBody);
     const res = await bulkLeadAction(c.var.deps, c.var.auth.orgId, c.var.auth.userId, body);
@@ -820,6 +828,8 @@ export function crmLeadsRoutes(): Hono<AppEnv> {
         dateTo: c.req.query("dateTo"),
         followUpFrom: c.req.query("followUpFrom"),
         followUpTo: c.req.query("followUpTo"),
+        customFieldId: c.req.query("customFieldId"),
+        customFieldValue: c.req.query("customFieldValue"),
         sort: c.req.query("sort"),
         limit: limitRaw ? Number(limitRaw) : 2000,
       },

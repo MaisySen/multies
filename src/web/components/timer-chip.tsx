@@ -15,9 +15,14 @@ export interface TimeEntry {
   /** R95 */ tags?: string[];
 }
 
-/** 1:05:09 for a running timer, 2h 05m for totals. */
+/** 1:05:09 for a running timer, 2h 05m 09s for totals. */
 export const clockText = (s: number) => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`; };
-export const hoursText = (s: number) => { if (!s) return "0m"; const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`; };
+export const hoursText = (s: number) => {
+  if (s <= 0) return "0m";
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  if (!h && !m) return `${sec}s`;
+  return [h ? `${h}h` : "", h || m ? `${h ? String(m).padStart(2, "0") : m}m` : "", sec ? `${String(sec).padStart(2, "0")}s` : ""].filter(Boolean).join(" ");
+};
 
 export function useRunningTimer() {
   return useQuery({

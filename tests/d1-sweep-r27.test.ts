@@ -46,7 +46,7 @@ beforeAll(async () => {
   const db = (ctx.db as unknown as { $client: Raw }).$client;
   const now = Date.now();
   db.prepare("INSERT INTO domains (id, org_id, name, status, verification_token, dkim_selector, dkim_public_key, dkim_private_key_enc, created_at) VALUES ('dom_wide', @o, 'wide.test', 'verified', 'x', 'mm', 'x', 'x', @n)").run({ o: orgId, n: now });
-  const made = await owner.post("/api/agents", { name: "Wide bot", localPart: "bot" });
+  const made = await owner.post("/api/agents", { createKey: true, name: "Wide bot", localPart: "bot" });
   expect(made.status, JSON.stringify(made.body)).toBe(201);
   agentKey = made.body.apiKey.secret;
   const agentId = made.body.agent.id;

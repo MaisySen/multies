@@ -39,6 +39,7 @@ export function serverNavFlags(deps: NavDeps, who: NavWho): NavFlagSet & { socia
     socialP2b: on("socialP2") && on("socialP2b"),
     helpCenter: on("helpCenter"),
     docsPlus: on("docsPlus"),
+    coursesR129: on("coursesR129"),
     sites: on("sites"), // shown only once the workspace has a site: see whenUsed
     workspaceAi: on("askR110") || on("teamaiTd8"),
     crmLeadsV2: on("crmLeadsV2"),

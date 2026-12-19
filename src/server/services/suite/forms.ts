@@ -125,6 +125,7 @@ function present(f: FormRow, origin?: string, td2?: boolean) {
     submitCount: f.submitCount, lastSubmitAt: iso(f.lastSubmitAt), triage: !!f.triage, routing: JSON.parse(f.routing || "[]") as FormRoute[], createdAt: f.createdAt.toISOString(), updatedAt: f.updatedAt.toISOString(), version: f.version,
     // R93: chat style and the Forms plus settings (secret never included).
     mode: f.mode ?? "classic", plus: parsePlus(f.plus), hasWebhook: !!f.webhookUrl,
+    hasStudioDefinition: Boolean(f.definitionV2 || f.publishedVersion > 0),
     // TD2: progress bar and one question at a time (only with FORMS_TD2 on).
     ...(td2 ? { td2: parseTd2(f.td2) } : {}),
   };

@@ -7,10 +7,10 @@
  * - read only keys and guests never. Restore is open for 30 days, to the same people.
  * Flag off: nothing here is reachable and the generic docs delete behaves as before.
  */
-import { and, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, or } from "drizzle-orm";
 import { inIds } from "@/server/lib/sql-chunks";
 import type { Deps } from "../context";
-import { docCourses, docTables, docs } from "../db/schema";
+import { courseLearners, courseLessons, docComments, docCourses, docLinks, docShares, docTables, docVersions, docs, entityLinks, shareLinks, tableFields, tableRows, tableViews } from "../db/schema";
 import { forbidden, HttpError, notFound } from "../lib/errors";
 import { deleteDoc } from "./suite/docs";
 import { assertWritable, recordWrite, type SuiteActor } from "./suite/common";
@@ -120,4 +120,42 @@ export async function listTrash(deps: Deps, actor: SuiteActor) {
     .slice(0, 50)
     .map((r) => ({ id: r.id, title: r.title || "Untitled", kind: r.kind as TrashKind, deletedAt: r.deletedAt!.toISOString() }));
   return { items, days: TRASH_DAYS };
+}
+
+/** Permanently deletes a trashed doc, whiteboard, table, or course (#69). */
+export async function purgeTrashedDoc(deps: Deps, actor: SuiteActor, docId: string) {
+  assertPolishOn(deps, actor.orgId);
+  assertWritable(actor);
+  if (!ID.test(docId)) throw notFound("Page");
+  const d = await deps.db
+    .select({ id: docs.id, kind: docs.kind, title: docs.title, deletedAt: docs.deletedAt })
+    .from(docs)
+    .where(and(eq(docs.id, docId), eq(docs.orgId, actor.orgId)))
+    .get();
+  if (!d || !isTrashKind(d.kind)) throw notFound("Page");
+  if (!d.deletedAt) throw new HttpError(409, "not_trashed", "Move this item to the trash before deleting it forever.");
+  await assertKindOn(deps, actor.orgId, d.kind);
+  if (!canTrash(actor, d.kind, await ownerOf(deps, actor.orgId, d.kind, docId))) throw refuse(d.kind);
+
+  await deps.db.delete(docShares).where(and(eq(docShares.orgId, actor.orgId), eq(docShares.docId, docId)));
+  await deps.db.delete(docVersions).where(and(eq(docVersions.orgId, actor.orgId), eq(docVersions.docId, docId)));
+  await deps.db.delete(docComments).where(and(eq(docComments.orgId, actor.orgId), eq(docComments.docId, docId)));
+  await deps.db.delete(docLinks).where(and(eq(docLinks.orgId, actor.orgId), or(eq(docLinks.sourceDocId, docId), and(eq(docLinks.targetType, "doc"), eq(docLinks.targetId, docId)))));
+  await deps.db.delete(entityLinks).where(and(eq(entityLinks.orgId, actor.orgId), or(and(eq(entityLinks.fromType, "doc"), eq(entityLinks.fromId, docId)), and(eq(entityLinks.toType, "doc"), eq(entityLinks.toId, docId)))));
+  await deps.db.delete(shareLinks).where(and(eq(shareLinks.orgId, actor.orgId), eq(shareLinks.kind, "doc"), eq(shareLinks.targetId, docId)));
+
+  if (d.kind === "table") {
+    await deps.db.delete(tableRows).where(and(eq(tableRows.orgId, actor.orgId), eq(tableRows.docId, docId)));
+    await deps.db.delete(tableFields).where(and(eq(tableFields.orgId, actor.orgId), eq(tableFields.docId, docId)));
+    await deps.db.delete(tableViews).where(and(eq(tableViews.orgId, actor.orgId), eq(tableViews.docId, docId)));
+    await deps.db.delete(docTables).where(and(eq(docTables.orgId, actor.orgId), eq(docTables.docId, docId)));
+  } else if (d.kind === "course") {
+    await deps.db.delete(courseLearners).where(and(eq(courseLearners.orgId, actor.orgId), eq(courseLearners.docId, docId)));
+    await deps.db.delete(courseLessons).where(and(eq(courseLessons.orgId, actor.orgId), eq(courseLessons.docId, docId)));
+    await deps.db.delete(docCourses).where(and(eq(docCourses.orgId, actor.orgId), eq(docCourses.docId, docId)));
+  }
+
+  await deps.db.delete(docs).where(and(eq(docs.id, docId), eq(docs.orgId, actor.orgId)));
+  await recordWrite(deps, actor, { entityType: "doc", entityId: docId, op: "delete", verb: "purged", data: { title: d.title, kind: d.kind, permanent: true } });
+  return { ok: true, id: docId, kind: d.kind };
 }

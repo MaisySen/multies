@@ -326,11 +326,14 @@ const testFilter = (deps: Deps) => (deps.config.socialTestNetwork === true ? und
 export async function listInbox(deps: Deps, auth: AuthContext, q: Record<string, string | undefined>): Promise<InboxListResponse> {
   requireP2b(deps);
   const { status, view, app, search } = parseInboxQuery(q);
-  const where = and(
-    eq(socialInboxItems.orgId, auth.orgId), eq(socialInboxItems.status, status), testFilter(deps),
-    view === "mine" ? eq(socialInboxItems.assigneeId, auth.userId) : view === "unassigned" ? isNull(socialInboxItems.assigneeId) : undefined,
+  const scope = and(
+    eq(socialInboxItems.orgId, auth.orgId), testFilter(deps),
     app ? eq(socialInboxItems.app, app) : undefined,
     search ? or(sql`instr(lower(${socialInboxItems.text}), ${search.toLowerCase()}) > 0`, sql`instr(lower(coalesce(${socialInboxItems.authorName}, '')), ${search.toLowerCase()}) > 0`) : undefined,
+  );
+  const where = and(
+    scope, eq(socialInboxItems.status, status),
+    view === "mine" ? eq(socialInboxItems.assigneeId, auth.userId) : view === "unassigned" ? isNull(socialInboxItems.assigneeId) : undefined,
   );
   const [rows, countRows, states, test, people] = await Promise.all([
     deps.db.select().from(socialInboxItems).where(where).orderBy(desc(socialInboxItems.receivedAt)).limit(INBOX_PAGE).all(),
@@ -339,7 +342,7 @@ export async function listInbox(deps: Deps, auth: AuthContext, q: Record<string,
       n: sql<number>`count(*)`,
       mine: sql<number>`sum(case when ${socialInboxItems.assigneeId} = ${auth.userId} then 1 else 0 end)`,
       none: sql<number>`sum(case when ${socialInboxItems.assigneeId} is null then 1 else 0 end)`,
-    }).from(socialInboxItems).where(and(eq(socialInboxItems.orgId, auth.orgId), testFilter(deps))).groupBy(socialInboxItems.status).all(),
+    }).from(socialInboxItems).where(scope).groupBy(socialInboxItems.status).all(),
     deps.db.select().from(socialAccountState).where(eq(socialAccountState.orgId, auth.orgId)).limit(50).all(),
     testAccount(deps, auth.orgId),
     deps.db.select({ id: users.id, name: users.name }).from(members).innerJoin(users, eq(users.id, members.userId))

@@ -37,6 +37,7 @@ import { Hono, type Context } from "hono";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { renderSVG } from "uqr";
 import { z } from "zod";
+import { visitorHeaders } from "../services/forms/visitor-headers";
 import type { AppEnv, Deps } from "../context";
 import { formFieldErrors, formPartialsTd7, formReachTd7, formStatsTd7, formSubmissions, formVersions, forms } from "../db/schema";
 import { hmacSha256Hex, randomToken, safeEqual } from "../lib/crypto";
@@ -1677,12 +1678,7 @@ export function formsV2PublicRoutes() {
           defer,
           td7: { access: raw.td7Access, resume: raw.td7Resume },
           password,
-          headers: {
-            userAgent: c.req.header("user-agent") ?? null,
-            acceptLanguage: c.req.header("accept-language") ?? null,
-            referer: c.req.header("referer") ?? null,
-            country: c.req.header("cf-ipcountry") ?? null,
-          },
+          headers: visitorHeaders(c.req.raw),
           isSimulator: raw.isSimulator === true,
           isHuman: typeof raw.isHuman === "boolean" ? raw.isHuman : undefined,
           partialId: typeof raw.partialId === "string" ? raw.partialId : undefined,

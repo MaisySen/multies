@@ -6,17 +6,20 @@ import { useProgressiveList } from "@/web/components/ui/progressive-list";
 import { useDebounced } from "@/web/lib/search";
 import { CONTACT_TABS as TAB_LABEL } from "@/web/layouts/shell-nav";
 import { useConfig } from "@/web/lib/queries"; // R126
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { IconArrowLeft, IconReceipt, IconBuilding, IconHandshake, IconMail, IconPhone, IconPlus, IconTasks, IconTeam, IconUpload, IconVideo } from "@/web/components/ui/icon";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { IconArrowLeft, IconDownload, IconReceipt, IconBuilding, IconHandshake, IconMail, IconMore, IconPhone, IconPlus, IconTasks, IconTeam, IconTrash, IconUpload, IconVideo } from "@/web/components/ui/icon";
 import { startMeeting } from "./meeting-start";
 import { api } from "@/web/lib/api";
 import { showError } from "@/web/lib/show-error";
 import { Button } from "@/web/components/ui/button";
 import { requireText, useDialogs } from "@/web/components/ui/confirm";
+import { formatLeadPhone } from "./leads/lead-format";
+import { useRemoveCrmRecord } from "./crm-remove";
+import { Menu, MenuItem } from "@/web/components/ui/menu";
 import { Dialog } from "@/web/components/ui/dialog";
 import { Field, Input, Textarea } from "@/web/components/ui/input";
 import { Avatar, Badge, Card, EmptyState, PageHeader, Skeleton } from "@/web/components/ui/misc";
-import { initials, mailDate, shortDate, timeAgo } from "@/web/lib/format";
+import { formatBytes, initials, mailDate, shortDate, timeAgo } from "@/web/lib/format";
 import { cn } from "@/web/lib/cn";
 import type { Contact, Task } from "./data";
 import { NoContactsArt, NoSearchResultsArt } from "@/web/components/illustrations"; // R36
@@ -40,7 +43,8 @@ interface Company { id: string; name: string; domain: string | null; contactCoun
 interface ThreadRow { threadId: string; subject: string; lastAt: string; firstAt: string; count: number; lastDirection: "inbound" | "outbound"; snippet: string; messageId: string }
 interface Deal { id: string; title: string; stage: string; value: number; contactId: string | null; companyId: string | null; expectedClose: string | null }
 type TimelineItem = { kind: "thread"; at: string; thread: ThreadRow } | { kind: "task"; at: string; task: Task } | { kind: "deal"; at: string; deal: Deal };
-interface ContactDetail { contact: Contact; threads: ThreadRow[]; tasks: Task[]; deals: Deal[]; timeline: TimelineItem[] }
+type DirectoryContact = Contact & { isLead?: boolean; phoneE164?: string | null };
+interface ContactDetail { contact: DirectoryContact; threads: ThreadRow[]; tasks: Task[]; deals: Deal[]; timeline: TimelineItem[] }
 
 
 export function ContactsPage() {
@@ -67,7 +71,8 @@ export function ContactsPage() {
   // R94: segments, filters, import and companies by hand (CRM_TIMELINE).
   const crm = useCrmTimelineOn();
   const [segment, setSegment] = useState<Segment | null>(null);
-  const [filters, setFilters] = useState<SegFilters>({});
+  const [directoryFilters, setFilters] = useState<SegFilters>({ membership: "contact" });
+  const filters = crmLeadsOn ? directoryFilters : { ...directoryFilters, membership: undefined };
   const [importing, setImporting] = useState(false);
   const [newCompany, setNewCompany] = useState(false);
   const [confirmCleanup, setConfirmCleanup] = useState(false);
@@ -80,9 +85,10 @@ export function ContactsPage() {
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams(filtered && !segment ? filtersQuery(filters, q) : "");
       if (filtered && segment) params.set("segment", segment.id);
+      if (!segment && filters.membership) params.set("membership", filters.membership);
       if (q) params.set("q", q);
       if (pageParam) params.set("offset", String(pageParam));
-      return api.get<{ contacts: Contact[]; total: number }>(`${filtered ? "/crm" : ""}/contacts${params.size ? "?" + params : ""}`);
+      return api.get<{ contacts: DirectoryContact[]; total: number }>(`${filtered ? "/crm" : ""}/contacts${params.size ? "?" + params : ""}`);
     },
     getNextPageParam: (last, _pages, offset) => {
       const next = offset + last.contacts.length;
@@ -92,7 +98,7 @@ export function ContactsPage() {
       total: pages[0].total,
       contacts: Array.from(new Map(pages.flatMap(p => p.contacts.map(c => [c.id, c] as const))).values()),
     }),
-    enabled: tab === "people" && !contactParam,
+    enabled: !!cfg && tab === "people" && !contactParam,
   });
   const cleanup = useQuery({
     queryKey: ["contacts", "cleanup"],
@@ -159,8 +165,8 @@ export function ContactsPage() {
               <Link key={c.id} to={`/app/contacts/${c.id}`} data-crm-row className="flex items-center gap-3 px-4 py-3 hover:bg-hover">
                 <Avatar label={initials(contactName(c).replace(/^\+/, ""))} />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[14px] font-medium">{contactName(c)}</div>
-                  <div className="truncate text-[12.5px] text-muted">{c.name || c.displayName ? c.email || c.phone : c.email && c.phone}{c.company && <> · {c.company.name}</>}</div>
+                  <div className="flex items-center gap-2"><span className="truncate text-[14px] font-medium">{contactName(c)}</span>{crmLeadsOn && c.isLead === true && <Badge>Lead</Badge>}</div>
+                  <div className="truncate text-[12.5px] text-muted">{c.name || c.displayName ? c.email || formatLeadPhone(c.phoneE164 || c.phone) : c.email && formatLeadPhone(c.phoneE164 || c.phone)}{c.company && <> · {c.company.name}</>}</div>
                 </div>
                 <div className="hidden text-right text-[12px] text-subtle sm:block">
                   <div>{c.messageCount} {c.messageCount === 1 ? "email" : "emails"}</div>
@@ -237,8 +243,8 @@ export function ContactsPage() {
   );
 }
 
-function contactName(c: Contact) {
-  return c.displayName?.trim() || c.name?.trim() || c.email || c.phone || "Unnamed contact";
+function contactName(c: DirectoryContact) {
+  return c.displayName?.trim() || c.name?.trim() || c.email || formatLeadPhone(c.phoneE164 || c.phone) || "Unnamed contact";
 }
 
 function AddContact({ onClose }: { onClose: () => void }) {
@@ -284,8 +290,21 @@ export function ContactPage() {
   const q = useQuery({ queryKey: ["contact", id], queryFn: () => api.get<ContactDetail>(`/contacts/${id}`) });
   const [notes, setNotes] = useState<string | null>(null);
   const crm = useCrmTimelineOn(); // R94
-  const showCanonicalTimeline = useConfig().data?.crmTimeline !== false;
+  const config = useConfig().data;
+  const showCanonicalTimeline = config?.crmTimeline !== false;
   const maps = useMapsOn(); // R115
+  const removal = useRemoveCrmRecord("contact", id, q.data ? contactName(q.data.contact) : "", () => navigate("/app/contacts"));
+  const promote = useMutation({
+    mutationFn: (contactId: string) => api.post<{ contactId: string; isLead: true }>(`/crm/leads/contacts/${encodeURIComponent(contactId)}/promote`),
+    onSuccess: ({ contactId, isLead }) => {
+      qc.setQueryData<ContactDetail>(["contact", contactId], (detail) => detail && { ...detail, contact: { ...detail.contact, isLead } });
+      for (const key of [["contact", contactId], ["contacts"], ["crm-leads"], ["crm-leads-stats-by-source"]]) {
+        void qc.invalidateQueries({ queryKey: key });
+      }
+      toast.success("Added to Leads");
+    },
+    onError: (err) => showError(err as Error),
+  });
   if (q.isPending) return <div className="space-y-3"><Skeleton className="h-10 w-1/2" /><Skeleton className="h-64" /></div>;
   if (q.error && !isServerLoadError(q.error)) return <EmptyState icon={<IconTeam />} title={tr("contacts.contact_not_found")} body="It may have been removed." action={<Button onClick={() => navigate("/app/contacts")}>{tr("contacts.all_contacts")}</Button>} />;
   if (!q.data) return <LoadError onRetry={() => q.refetch()} />; // T1G (T1-8): a server failure is not "not found"
@@ -302,6 +321,7 @@ export function ContactPage() {
   return (
     <div>
       {dialogs}
+      {removal.dialogs}
       <Link to="/app/contacts" className="mb-4 inline-flex items-center gap-1 text-[12.5px] max-sm:mb-2 max-sm:min-h-11 text-subtle hover:text-fg"><IconArrowLeft className="h-3.5 w-3.5" />{tr("nav.contacts")}</Link>
       <div className="mb-6 flex flex-wrap items-center gap-4">
         <Avatar label={initials(contactName(c).replace(/^\+/, ""))} className="h-12 w-12 text-sm" />
@@ -310,7 +330,16 @@ export function ContactPage() {
           <p className="text-[13.5px] text-muted">{[c.email, c.phone].filter((v) => v && v !== contactName(c)).join(" · ")}{c.title && <> · {c.title}</>}{c.company && <> · {crm.on ? <Link to={`/app/contacts/companies/${c.company.id}`} className="hover:text-fg hover:underline">{c.company.name}</Link> : c.company.name}</>}</p>
         </div>
         <div data-testid="contact-actions" className="ml-auto flex flex-wrap gap-2 max-lg:w-full max-sm:grid max-sm:grid-cols-2 max-sm:[&>*]:min-h-11 max-sm:[&>*]:justify-center max-sm:[&>*]:px-2">
+          <Menu trigger={<Button variant="secondary" aria-label="More contact actions"><IconMore className="h-4 w-4" /></Button>}>
+            <MenuItem danger disabled={removal.pending} onSelect={() => void removal.remove()} icon={<IconTrash />}>Delete contact</MenuItem>
+          </Menu>
           <ContactPortalButton contactId={c.id} />
+          {config?.crmLeadsV2 && c.isLead === false && (
+            <Button variant="secondary" loading={promote.isPending} disabled={promote.isPending} onClick={() => promote.mutate(c.id)}>Add to Leads</Button>
+          )}
+          {config?.crmLeadsV2 && c.isLead === true && (
+            <Link to={`/app/leads?contact=${encodeURIComponent(c.id)}`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3.5 text-sm hover:bg-elevated">View in Leads</Link>
+          )}
           {c.phone && /\d/.test(c.phone) && <a href={`tel:${c.phone.trim().replace(/(?!^)\+|[^+0-9]/g, "")}`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3.5 text-sm hover:bg-elevated"><IconPhone className="h-4 w-4" />Call</a>}
           {c.email && <Link to={`/app/mail?compose=${encodeURIComponent(c.email)}`} className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3.5 text-sm hover:bg-elevated max-sm:h-11"><IconMail className="h-4 w-4" />{tr("common.email")}</Link>}
           <Button variant="secondary" onClick={() => void startMeeting({ type: "contact", id: c.id }, navigate)}><IconVideo className="h-4 w-4" />{tr("mywork.meeting")}</Button>
@@ -367,11 +396,35 @@ export function ContactPage() {
             <label htmlFor="contact-notes" className="text-[12px] font-semibold uppercase tracking-wide text-subtle">{tr("contacts.notes")}</label>
             <Textarea id="contact-notes" className="mt-2 min-h-28 text-[13px]" value={notes ?? c.notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} placeholder={tr("contacts.what_matters_about_this_person")} />
           </div>
+          <ContactFiles key={c.id} id={c.id} />
           <ReferencesPanel type="contact" id={c.id} className="mt-0" />
         </aside>
       </div>
     </div>
   );
+}
+
+function ContactFiles({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  const q = useQuery({
+    queryKey: ["contact-files", id], enabled: open,
+    queryFn: () => api.get<{ files: { id: string; filename: string; sizeBytes: number; date: string; messageId: string; available: boolean }[] }>(`/contacts/${encodeURIComponent(id)}/files`),
+  });
+  return <Card className="overflow-hidden">
+    <button type="button" className="flex min-h-11 w-full items-center justify-between px-4 text-sm font-medium hover:bg-hover"
+      onClick={() => setOpen((v) => !v)} aria-expanded={open}>Files <span className="text-xs text-muted">{open ? "Hide" : "Show"}</span></button>
+    {open && <div className="max-h-72 overflow-auto border-t border-line px-4" data-testid="contact-files">
+      <p className="pt-3 text-xs text-muted">Recent attachments from mail you can open.</p>
+      {q.isPending ? <Skeleton className="my-2 h-8" /> : q.isError ? <LoadError compact onRetry={() => void q.refetch()} /> :
+        q.data.files.length ? <ul className="divide-y divide-line">{q.data.files.map((f) => <li key={f.id} className="flex items-center justify-between gap-2 py-2">
+          <div className="min-w-0"><span className="block break-words text-sm">{f.filename}</span>
+            <Link className="text-xs text-muted underline" to={`/app/mail?m=${encodeURIComponent(f.messageId)}`}>{mailDate(f.date)} · {formatBytes(f.sizeBytes)}</Link>
+            {!f.available && <div className="text-xs text-muted">Download unavailable</div>}
+          </div>
+          {f.available && <a className="grid h-10 w-10 shrink-0 place-items-center rounded-lg hover:bg-hover" href={`/api/mail/attachments/${encodeURIComponent(f.id)}`} download={f.filename} aria-label={`Download ${f.filename}`}><IconDownload className="h-4 w-4" aria-hidden /></a>}
+        </li>)}</ul> : <p className="py-3 text-sm text-muted">No email attachments for this contact yet.</p>}
+    </div>}
+  </Card>;
 }
 
 function LinkedContactDocs({ id }: { id: string }) {

@@ -16,10 +16,9 @@ import { IconCheck, IconClipboardCheck, IconDownload, IconTag, IconUndo } from "
 import { useConfig, useMe } from "@/web/lib/queries";
 import { tone } from "@/web/components/app-bits";
 import { cleanTags, dropStopAt, idleAway, IDLE_AFTER_MS } from "@/shared/tasks-plus-r95";
-import type { TimeEntry } from "./time";
+import { hoursText as hm, type TimeEntry } from "@/web/components/timer-chip";
 
 export const useTasksPlus = () => !!useConfig().data?.tasksPlus;
-const hm = (s: number) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`; };
 
 /** The idle threshold; e2e sets a short one in localStorage. */
 function idleMs() {

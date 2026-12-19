@@ -1,3 +1,4 @@
+import { planHasFeature } from "@/shared/plan-features";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -169,23 +170,23 @@ function OverviewTab({ data, role }: { data: AdminOverview; role: WorkspaceRole 
         <StatTile label="Seats used" value={`${data.seats.used} / ${data.seats.limit}`} hint={`${c.pendingInvites} pending invites, ${c.guests} guests`} to="/app/settings/team" />
         <StatTile label="Teams and spaces" value={c.units} hint="Departments, teams, and groups" to="/app/settings/team?tab=structure" />
         <StatTile label="Domains and mail" value={`${c.verifiedDomains} / ${c.domains}`} hint={`${c.teamMailboxes} team, ${c.personalMailboxes} personal, ${c.orphanMailboxes} orphan`} to="/app/settings/mailboxes" />
-        <StatTile label="MFA enrollment" value={`${c.mfaEnrolledMembers} / ${c.members}`} hint={`${c.activeSessions} active sessions`} />
+        <StatTile label="Multies-managed MFA" value={`${c.mfaEnrolledMembers} / ${c.members}`} hint="Does not include MFA managed by a sign-in provider." />
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Card className="p-4">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold">Licences</h3>
-            <Link to="/app/settings/team?tab=licences" className="text-xs font-medium text-brand-hover hover:underline">Manage</Link>
+            {planHasFeature(data.organization.effectivePlan, "per_seat_licences") && <Link to="/app/settings/team?tab=licences" className="text-xs font-medium text-brand-hover hover:underline">Manage</Link>}
           </div>
-          <ul className="mt-3 space-y-1.5 text-xs">
+          {planHasFeature(data.organization.effectivePlan, "per_seat_licences") ? <ul className="mt-3 space-y-1.5 text-xs">
             {data.licences.map((l) => (
               <li key={l.tier} className="flex items-center justify-between">
                 <span className="text-muted">{l.label}</span>
                 <span className="font-medium tabular-nums">{l.used}{l.limit > 0 ? ` / ${l.limit}` : " (unlimited)"}</span>
               </li>
             ))}
-          </ul>
+          </ul> : <p className="mt-3 text-xs text-muted">Seats are included in your plan. Per-seat licence tiers are not available on this plan.</p>}
         </Card>
 
         <Card className="p-4">

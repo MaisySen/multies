@@ -114,7 +114,7 @@ export function IconRail({ sections, active, counts, footer }: { sections: Secti
   );
 }
 
-interface ShellProject { id: string; name: string; color: string; archived: boolean; unitId?: string | null; counts: Record<string, number> }
+interface ShellProject { id: string; name: string; color: string; archived: boolean; unitId?: string | null; counts: Record<string, number>; visibleCounts?: Record<string, number> }
 interface ShellSpace { unit: { id: string; name: string; color: string | null; kind: string } }
 
 /** The open section's sidebar: favourites, then (for Tasks) the projects tree, then the section's pages. */
@@ -150,7 +150,11 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
     return groups;
   }, [live]);
   const fold = (id: string) => setLayout({ folded: folded(id) ? layout.folded.filter((x) => x !== id) : [...layout.folded, id] });
-  const open = (p: ShellProject) => (p.counts.todo ?? 0) + (p.counts.doing ?? 0);
+  // Match the open tasks in the main views, excluding ordinary subtasks filed under their parent.
+  const open = (p: ShellProject) => {
+    const c = p.visibleCounts ?? p.counts;
+    return (c.todo ?? 0) + (c.doing ?? 0);
+  };
   const archiveProject = async (p: ShellProject) => {
     try {
       await api.patch(`/projects/${p.id}`, { archived: true });
@@ -226,6 +230,10 @@ export function ContextSidebar({ section, counts, logo, header, footer }: { sect
               </NavLink>
             );
           })}
+          {section.id === "tasks" && <Link to="/app/automations" className={cn(row, "text-fg/85 hover:bg-hover hover:text-fg")}>
+            <IconZap className="h-4 w-4 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{tl("nav", "Automations")}</span>
+          </Link>}
         </div>
 
         {layout.favourites.length > 0 && <>
