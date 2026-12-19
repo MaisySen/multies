@@ -96,7 +96,6 @@ export function WebmailPage() {
   const folder = (params.get("folder") ?? "inbox") as View;
   const q = params.get("q") ?? "";
   const allFolders = params.get("searchScope") === "all";
-  const folderScope = folder.startsWith("f:") ? { remote: folder } : isScheduleView(folder) ? {} : { folder };
   const searchFolder = FOLDER_UI.find((f) => f.id === folder)?.label ?? (folder.startsWith("f:") ? folder.slice(2) : null);
   const selected = params.get("m");
   // R85: a label view (any folder) narrows the list to threads with that label.
@@ -137,8 +136,17 @@ export function WebmailPage() {
     // R33: the first page of each mailbox folder keeps a stored copy for offline (offline-lists.ts); search does not.
     networkMode: "offlineFirst",
     queryFn: ({ pageParam }) => {
+      const query = new URLSearchParams({ mailboxId });
+      if (q) query.set("q", q);
+      if (!label && (!q || !allFolders)) {
+        if (folder.startsWith("f:")) query.set("remote", folder);
+        else if (!isScheduleView(folder)) query.set("folder", folder);
+      }
+      if (split) query.set("split", split);
+      if (label) query.set("label", label);
+      if (pageParam) query.set("cursor", pageParam);
       const read = () => api.get<{ messages: MessageListItem[]; nextCursor: string | null; asOf?: string }>(
-        `/mail/messages?${new URLSearchParams({ mailboxId, ...(q ? { q } : {}), ...(!label && (!q || !allFolders) ? folderScope : {}), ...(split ? { split } : {}), ...(label ? { label } : {}), ...(pageParam ? { cursor: pageParam } : {}) })}`,
+        `/mail/messages?${query}`,
       );
       return !pageParam && !q && !label ? withOfflineCopy(`mail:${mailboxId}:${folder}:${split}`, read)() : read();
     },
