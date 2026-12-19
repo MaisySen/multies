@@ -36,12 +36,14 @@ test("select everything, snooze asks first, Esc cancels, Enter runs the job, Und
   const db = new Database(path.resolve(".data/e2e.db"), { fileMustExist: true });
   const orgId = (db.prepare("select org_id from mailboxes where id = ?").get(mb.id) as { org_id: string }).org_id;
   const now = Date.now();
+  // A per-attempt prefix: a CI retry (or --repeat-each) runs against the same database, so fixed ids collide.
+  const seed = `msg_r34snz_${test.info().retry}_${test.info().repeatEachIndex}_${now.toString(36)}_`;
   const ins = db.prepare("insert into messages (id, org_id, mailbox_id, folder, thread_id, from_address, from_name, subject, snippet, date, created_at) values (?, ?, ?, 'inbox', ?, ?, ?, ?, ?, ?, ?)");
   db.transaction(() => {
-    for (let i = 0; i < 600; i++) ins.run(`msg_r34snz_${i}`, orgId, mb.id, `thr_r34snz_${i}`, `sender${i}@r34-snooze.test`, `Sender ${i}`, `Snooze note ${i}`, "Seeded for the snooze test", now - 3_600_000 - i * 1000, now - 60_000);
+    for (let i = 0; i < 600; i++) ins.run(`${seed}${i}`, orgId, mb.id, `thr_${seed}${i}`, `sender${i}@r34-snooze.test`, `Sender ${i}`, `Snooze note ${i}`, "Seeded for the snooze test", now - 3_600_000 - i * 1000, now - 60_000);
   })();
   db.close();
-  const seeded = (await list(page, mb.id, "folder=inbox&split=other")).filter((m) => m.id.startsWith("msg_r34snz_"));
+  const seeded = (await list(page, mb.id, "folder=inbox&split=other")).filter((m) => m.id.startsWith(seed));
   const split = seeded.length === 600 ? "other" : "important";
   const before = (await list(page, mb.id, `folder=inbox&split=${split}`)).length;
   expect(before).toBeGreaterThan(500);
@@ -53,6 +55,13 @@ test("select everything, snooze asks first, Esc cancels, Enter runs the job, Und
   await page.keyboard.press("ControlOrMeta+a");
   await page.getByTestId("bulk-select-everything").click();
   await expect(page.getByTestId("bulk-count")).toContainText("All");
+  // The confirm depends on the folder total (or, inside a split, on there being more pages). Wait until the bar
+  // knows this is a big job before pressing the key, instead of racing the counts read after the seed.
+  await expect.poll(async () => {
+    const text = (await page.getByTestId("bulk-count").textContent()) ?? "";
+    const n = /All ([\d,]+) selected/.exec(text)?.[1];
+    return /All selected/.test(text) || (n ? Number(n.replace(/,/g, "")) > 500 : false);
+  }, { timeout: 20_000 }).toBe(true);
 
   // Archive asks first; Esc cancels and nothing moves.
   await page.keyboard.press("e");
@@ -76,7 +85,7 @@ test("select everything, snooze asks first, Esc cancels, Enter runs the job, Und
   await page.screenshot({ path: `${SHOTS_ROOT}/multies-r34/mail-everything-confirm.png` });
   await page.keyboard.press("Enter");
   await expect(page.getByText(/Snoozed [\d,]+ conversations/)).toBeVisible({ timeout: 60_000 });
-  await expect.poll(async () => (await list(page, mb.id, `folder=inbox&split=${split}`)).filter((m) => m.id.startsWith("msg_r34snz_")).length, { timeout: 60_000 }).toBe(0);
+  await expect.poll(async () => (await list(page, mb.id, `folder=inbox&split=${split}`)).filter((m) => m.id.startsWith(seed)).length, { timeout: 60_000 }).toBe(0);
 
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByText("Undone")).toBeVisible({ timeout: 60_000 });
